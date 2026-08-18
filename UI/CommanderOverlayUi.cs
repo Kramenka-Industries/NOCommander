@@ -326,6 +326,12 @@ internal sealed class CommanderOverlayUi
             GUI.Box(moneyRect, $"FACTION FUNDS   {spawnService.GetFactionFundsLabel()}", CommanderUiTheme.Money);
         }
 
+        if (advanced && !string.IsNullOrEmpty(CommanderSupplyDemandService.StatusText))
+        {
+            Rect supplyStatusRect = new(moneyRect.x, moneyRect.yMax + 4f, moneyRect.width, 22f);
+            GUI.Box(supplyStatusRect, CommanderSupplyDemandService.StatusText, CommanderUiTheme.Money);
+        }
+
         if (panelVisible)
         {
             panelRect = GUI.Window(WindowId, panelRect, DrawPanelWindow, "COMMANDER", CommanderUiTheme.Window);

@@ -60,6 +60,21 @@ internal sealed class CommanderFactionVehicleService
         return Math.Max(0f, definition.value);
     }
 
+    internal float GetCommanderSpawnCost(VehicleDefinition definition)
+    {
+        if (!CommanderSettings.SpawnCostEnabled)
+        {
+            return GetPurchaseCost(definition);
+        }
+
+        if (CommanderSettings.SpawnCostOverride >= 0f)
+        {
+            return CommanderSettings.SpawnCostOverride;
+        }
+
+        return Math.Max(0f, definition.value * CommanderSettings.SpawnCostMultiplier);
+    }
+
     internal bool CanAcquire(VehicleDefinition definition, out string reason)
     {
         if (GetReserveCount(definition) > 0)
@@ -68,7 +83,7 @@ internal sealed class CommanderFactionVehicleService
             return true;
         }
 
-        float cost = GetPurchaseCost(definition);
+        float cost = GetCommanderSpawnCost(definition);
         if (FactionFunds >= cost)
         {
             reason = string.Empty;
@@ -93,7 +108,7 @@ internal sealed class CommanderFactionVehicleService
             return;
         }
 
-        hq.AddFunds(-GetPurchaseCost(definition));
+        hq.AddFunds(-GetCommanderSpawnCost(definition));
     }
 
     internal bool ShouldBlockAutomaticDeployment(VehicleDepot depot, VehicleDefinition definition)

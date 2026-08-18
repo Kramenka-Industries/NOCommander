@@ -20,6 +20,7 @@ internal sealed partial class CommanderAirCommandService
     private readonly List<AirbaseOption> airbases = new();
     private readonly Dictionary<Aircraft, AirMission> missions = new();
     private readonly List<Aircraft> staleAircraft = new();
+    private readonly Dictionary<AirCommandMode, float> nextMissionAllowedAt = new();
 
     private PendingAreaSelection? pendingAreaSelection;
     private Aircraft? pendingMissionRelocation;
@@ -106,6 +107,7 @@ internal sealed partial class CommanderAirCommandService
         nextMissionPruneAt = CommanderScheduler.Stagger("air-command.prune", MissionPruneIntervalSeconds, 0.7f);
         nextAirbaseRefreshAt = Time.unscaledTime;
         RefreshMissionMapVisuals();
+        InitializeCooldowns();
     }
 
     internal void Deactivate()
@@ -127,6 +129,7 @@ internal sealed partial class CommanderAirCommandService
         ClearMissionMapVisuals();
         missions.Clear();
         staleAircraft.Clear();
+        nextMissionAllowedAt.Clear();
         mapClickTracker.Reset();
         selectedPrimaryWeaponIndex = -1;
         selectedSecondaryWeaponIndex = -1;
@@ -989,6 +992,17 @@ internal sealed partial class CommanderAirCommandService
             return;
         }
 
+        if (CommanderSettings.AirCooldownEnabled)
+        {
+            float cooldown = GetCooldownForMode(option.Mode);
+            if (nextMissionAllowedAt.TryGetValue(option.Mode, out float allowedAt) && Time.unscaledTime < allowedAt)
+            {
+                float remaining = allowedAt - Time.unscaledTime;
+                SetStatus($"Cooldown active for {GetModeLabel(option.Mode)}. {remaining:0}s remaining.");
+                return;
+            }
+        }
+
         bool purchased = false;
         if (hq.GetUnitSupply(option.Definition) <= 0)
         {
@@ -1048,6 +1062,10 @@ internal sealed partial class CommanderAirCommandService
         }
 
         SetStatus($"{GetModeLabel(option.Mode)} mission launched: {GetAircraftLabel(option.Definition)} / {option.LoadoutName}.");
+        if (CommanderSettings.AirCooldownEnabled)
+        {
+            nextMissionAllowedAt[option.Mode] = Time.unscaledTime + GetCooldownForMode(option.Mode);
+        }
     }
 
     private void TryAssignPendingAircraft(FactionHQ hq, Unit unit)
@@ -1095,6 +1113,46 @@ internal sealed partial class CommanderAirCommandService
         {
             RemoveMission(staleAircraft[i]);
         }
+    }
+
+    private void InitializeCooldowns()
+    {
+        float now = Time.unscaledTime;
+        foreach (AirCommandMode mode in Enum.GetValues(typeof(AirCommandMode)))
+        {
+            if (!nextMissionAllowedAt.ContainsKey(mode))
+            {
+                nextMissionAllowedAt[mode] = now;
+            }
+        }
+    }
+
+    internal float GetRemainingCooldown(AirCommandMode mode)
+    {
+        if (!CommanderSettings.AirCooldownEnabled)
+        {
+            return 0f;
+        }
+
+        if (nextMissionAllowedAt.TryGetValue(mode, out float allowedAt) && Time.unscaledTime < allowedAt)
+        {
+            return allowedAt - Time.unscaledTime;
+        }
+
+        return 0f;
+    }
+
+    private static float GetCooldownForMode(AirCommandMode mode)
+    {
+        return mode switch
+        {
+            AirCommandMode.Cas => CommanderSettings.CasCooldownSeconds,
+            AirCommandMode.AirGuard => CommanderSettings.AirGuardCooldownSeconds,
+            AirCommandMode.Arad => CommanderSettings.AradCooldownSeconds,
+            AirCommandMode.StrategicStrike => CommanderSettings.StrikeCooldownSeconds,
+            AirCommandMode.AwacsJammer => CommanderSettings.AwacsCooldownSeconds,
+            _ => 120f,
+        };
     }
 
     private static bool TryFindBestLoadout(

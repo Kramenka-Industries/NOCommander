@@ -133,6 +133,19 @@ internal static class CommanderFreeCameraInputPatch
             customVelocity = Vector3.zero;
         }
         cam.transform.position += customVelocity * Time.unscaledDeltaTime;
+
+        if (!povActive && CommanderSettings.FogOfWarEnabled)
+        {
+            Vector3 pos = cam.transform.position;
+            float maxAlt = CommanderSettings.MaxFreeCameraAltitude;
+            if (pos.y > maxAlt)
+            {
+                pos.y = maxAlt;
+                cam.transform.position = pos;
+                customVelocity.y = Mathf.Min(customVelocity.y, 0f);
+            }
+        }
+
         __state.ReportedVelocity = povActive
             ? Vector3.zero
             : customVelocity;

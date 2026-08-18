@@ -344,8 +344,8 @@ internal sealed class CommanderSpawnService
     internal string GetVehicleSpawnLabel(VehicleDefinition definition)
     {
         int reserve = factionVehicleService.GetReserveCount(definition);
-        string cost = UnitConverter.ValueReading(factionVehicleService.GetPurchaseCost(definition))
-            ?? factionVehicleService.GetPurchaseCost(definition).ToString("F1");
+        string cost = UnitConverter.ValueReading(factionVehicleService.GetCommanderSpawnCost(definition))
+            ?? factionVehicleService.GetCommanderSpawnCost(definition).ToString("F1");
         return $"{CommanderGameAccess.GetVehicleLabel(definition)}  |  Reserve {reserve}  |  {cost}";
     }
 

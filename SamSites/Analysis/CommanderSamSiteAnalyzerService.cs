@@ -537,6 +537,12 @@ internal sealed class CommanderSamSiteAnalyzerService
             return false;
         }
 
+        if (CommanderSettings.CoverageOverlayRequiresActiveRadar && CommanderRadarService.IsUnitRadarOffline(source))
+        {
+            statusText = "Radar is offline. Toggle radar on to generate coverage overlay.";
+            return false;
+        }
+
         CoverageOverlayEnabled = true;
         GlobalPosition emitterPosition = ResolveRadarEmitterPosition(source, position);
         SiteCandidate candidate = new(

@@ -85,7 +85,17 @@ internal static class CommanderGameAccess
         }
 
         TrackingInfo? tracking = localHq.GetTrackingData(unit.persistentID);
-        return tracking != null && Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        if (tracking == null)
+        {
+            return false;
+        }
+
+        if (!CommanderSettings.FogOfWarEnabled)
+        {
+            return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        }
+
+        return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= CommanderSettings.IntelDecaySeconds;
     }
 
     internal static bool ShouldAllowCommanderSelection(Unit? unit, FactionHQ? localHq)
@@ -106,7 +116,17 @@ internal static class CommanderGameAccess
         }
 
         TrackingInfo? tracking = localHq.GetTrackingData(unit.persistentID);
-        return tracking != null && Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        if (tracking == null)
+        {
+            return false;
+        }
+
+        if (!CommanderSettings.FogOfWarEnabled)
+        {
+            return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        }
+
+        return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= CommanderSettings.IntelDecaySeconds;
     }
 
     internal static bool ShouldRetainCommanderMarker(Unit? unit, FactionHQ? localHq)
@@ -122,7 +142,17 @@ internal static class CommanderGameAccess
         }
 
         TrackingInfo? tracking = localHq.GetTrackingData(unit.persistentID);
-        return tracking != null && Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        if (tracking == null)
+        {
+            return false;
+        }
+
+        if (!CommanderSettings.FogOfWarEnabled)
+        {
+            return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= 8f;
+        }
+
+        return Time.timeSinceLevelLoad - tracking.lastSpottedTime <= CommanderSettings.IntelDecaySeconds;
     }
 
     private static bool IsCommanderMarkerUnit(Unit unit, FactionHQ localHq)

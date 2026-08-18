@@ -528,8 +528,9 @@ internal sealed partial class CommanderSamSiteService
 
         if (site.FoundationBuildAt <= 0f)
         {
-            site.FoundationBuildAt = Time.timeSinceLevelLoad + ConstructionDuration;
-            site.Status = "Constructing control tower and landing platform (30 seconds).";
+            float buildDuration = ComputeConstructionDuration(site.Layout[0].Position, site.Hq);
+            site.FoundationBuildAt = Time.timeSinceLevelLoad + buildDuration;
+            site.Status = $"Constructing control tower and landing platform ({buildDuration:0} seconds).";
             return;
         }
 
@@ -781,10 +782,11 @@ internal sealed partial class CommanderSamSiteService
                 site.Status = $"Removed destroyed {GetRoleLabel(site.ActiveBuild.Marker.Role)}; preparing replacement.";
             }
             site.WorkerPhase = WorkerPhase.Constructing;
-            site.ConstructionCompletesAt = Time.timeSinceLevelLoad + ConstructionDuration;
+            float buildDuration = ComputeConstructionDuration(site.Layout[0].Position, site.Hq);
+            site.ConstructionCompletesAt = Time.timeSinceLevelLoad + buildDuration;
             if (site.ActiveBuild?.Wreck == null)
             {
-                site.Status = $"Constructing {GetRoleLabel(site.ActiveBuild!.Marker.Role)} (30 seconds).";
+                site.Status = $"Constructing {GetRoleLabel(site.ActiveBuild!.Marker.Role)} ({buildDuration:0} seconds).";
             }
             return;
         }
@@ -1137,6 +1139,59 @@ internal sealed partial class CommanderSamSiteService
             capacity += Mathf.Max(0f, rearmers[i].Capacity);
         }
         return capacity;
+    }
+
+    private static float ComputeConstructionDuration(GlobalPosition sitePosition, FactionHQ hq)
+    {
+        if (!CommanderSettings.ConstructionTimeScalingEnabled)
+        {
+            return CommanderSettings.BaseConstructionDuration;
+        }
+
+        float duration = CommanderSettings.BaseConstructionDuration;
+
+        float nearestAirbaseDistance = FindNearestFriendlyAirbaseDistance(sitePosition, hq);
+        float distanceFactor = Mathf.Clamp01(nearestAirbaseDistance / 50000f);
+        duration *= Mathf.Lerp(1f, CommanderSettings.DistanceDifficultyMultiplierMax, distanceFactor);
+
+        float riskFactor = 0f;
+        if (CommanderSamSiteAnalyzerService.TryEvaluateLogisticsRisk(
+            sitePosition,
+            sitePosition,
+            hq,
+            out float influenceRisk,
+            out _))
+        {
+            riskFactor = Mathf.Clamp01(influenceRisk);
+        }
+
+        float riskMultiplier = Mathf.Lerp(1f, CommanderSettings.TerrainDifficultyMultiplierMax, riskFactor);
+        duration *= riskMultiplier;
+
+        return Mathf.Max(duration, CommanderSettings.BaseConstructionDuration);
+    }
+
+    private static float FindNearestFriendlyAirbaseDistance(GlobalPosition sitePosition, FactionHQ hq)
+    {
+        float nearestDistance = float.MaxValue;
+        foreach (Airbase airbase in hq.GetAirbases())
+        {
+            if (airbase == null || airbase.disabled)
+            {
+                continue;
+            }
+
+            Transform center = airbase.center != null ? airbase.center : airbase.transform;
+            float distance = CommanderGameAccess.HorizontalDistance(
+                center.GlobalPosition().ToLocalPosition(),
+                sitePosition.ToLocalPosition());
+            if (distance < nearestDistance)
+            {
+                nearestDistance = distance;
+            }
+        }
+
+        return nearestDistance == float.MaxValue ? 10000f : nearestDistance;
     }
 
     private static void SetCoreSupply(ConstructionSite site, float capacity)

@@ -24,6 +24,7 @@ internal sealed class CommanderModeController : MonoBehaviour
     private CommanderSpawnService? spawnService;
     private CommanderMarkerService? markerService;
     private CommanderMoveService? moveService;
+    private CommanderSupplyDemandService? supplyDemandService;
     private CommanderOverlayUi? overlayUi;
     private CommanderInputController? inputController;
     private CommanderPersistentOperations? persistentOperations;
@@ -53,6 +54,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         samSiteService = new CommanderSamSiteService(
             samSiteAnalyzerService,
             supplyHeliService);
+        supplyDemandService = new CommanderSupplyDemandService(supplyHeliService);
         spawnService = new CommanderSpawnService(selectionService, factionVehicleService, tacticalMapService);
         persistentOperations = new CommanderPersistentOperations(
             spawnService,
@@ -98,6 +100,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         if (CommanderFeatureGate.AdvancedFeaturesEnabled)
         {
             persistentOperations?.Tick();
+            supplyDemandService?.TickPersistent();
         }
         if (!IsActive)
         {

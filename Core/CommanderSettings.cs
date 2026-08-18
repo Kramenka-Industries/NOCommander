@@ -58,6 +58,33 @@ internal static class CommanderSettings
     internal static float AradRadiusKm { get => Get("Air Command", "AradRadiusKm", 50f); set => Set("Air Command", "AradRadiusKm", value); }
     internal static float StrikeRadiusKm { get => Get("Air Command", "StrikeRadiusKm", 80f); set => Set("Air Command", "StrikeRadiusKm", value); }
 
+    internal static bool SpawnCostEnabled { get => Get("Balance.VehicleSpawn", "Enabled", true); set => Set("Balance.VehicleSpawn", "Enabled", value); }
+    internal static float SpawnCostMultiplier { get => Get("Balance.VehicleSpawn", "CostMultiplier", 1.0f); set => Set("Balance.VehicleSpawn", "CostMultiplier", value); }
+    internal static float SpawnCostOverride { get => Get("Balance.VehicleSpawn", "CostOverride", -1f); set => Set("Balance.VehicleSpawn", "CostOverride", value); }
+
+    internal static bool AirCooldownEnabled { get => Get("Balance.AirCommand", "CooldownEnabled", true); set => Set("Balance.AirCommand", "CooldownEnabled", value); }
+    internal static float CasCooldownSeconds { get => Get("Balance.AirCommand", "CasCooldownSeconds", 180f); set => Set("Balance.AirCommand", "CasCooldownSeconds", value); }
+    internal static float AirGuardCooldownSeconds { get => Get("Balance.AirCommand", "AirGuardCooldownSeconds", 120f); set => Set("Balance.AirCommand", "AirGuardCooldownSeconds", value); }
+    internal static float AradCooldownSeconds { get => Get("Balance.AirCommand", "AradCooldownSeconds", 240f); set => Set("Balance.AirCommand", "AradCooldownSeconds", value); }
+    internal static float StrikeCooldownSeconds { get => Get("Balance.AirCommand", "StrikeCooldownSeconds", 300f); set => Set("Balance.AirCommand", "StrikeCooldownSeconds", value); }
+    internal static float AwacsCooldownSeconds { get => Get("Balance.AirCommand", "AwacsCooldownSeconds", 180f); set => Set("Balance.AirCommand", "AwacsCooldownSeconds", value); }
+
+    internal static float AmmoLowThresholdPercent { get => Get("Balance.Supply", "AmmoLowThresholdPercent", 0.3f); set => Set("Balance.Supply", "AmmoLowThresholdPercent", value); }
+    internal static bool AutoResupplyEnabled { get => Get("Balance.Supply", "AutoResupplyEnabled", true); set => Set("Balance.Supply", "AutoResupplyEnabled", value); }
+    internal static float ResupplyCooldownSeconds { get => Get("Balance.Supply", "ResupplyCooldownSeconds", 60f); set => Set("Balance.Supply", "ResupplyCooldownSeconds", value); }
+
+    internal static bool ConstructionTimeScalingEnabled { get => Get("Balance.SAMConstruction", "TimeScalingEnabled", true); set => Set("Balance.SAMConstruction", "TimeScalingEnabled", value); }
+    internal static float BaseConstructionDuration { get => Get("Balance.SAMConstruction", "BaseDuration", 30f); set => Set("Balance.SAMConstruction", "BaseDuration", value); }
+    internal static float TerrainDifficultyMultiplierMax { get => Get("Balance.SAMConstruction", "TerrainDifficultyMax", 2.0f); set => Set("Balance.SAMConstruction", "TerrainDifficultyMax", value); }
+    internal static float DistanceDifficultyMultiplierMax { get => Get("Balance.SAMConstruction", "DistanceDifficultyMax", 1.5f); set => Set("Balance.SAMConstruction", "DistanceDifficultyMax", value); }
+    internal static bool ConstructionVulnerabilityEnabled { get => Get("Balance.SAMConstruction", "VulnerabilityEnabled", true); set => Set("Balance.SAMConstruction", "VulnerabilityEnabled", value); }
+
+    internal static bool FogOfWarEnabled { get => Get("Balance.Information", "FogOfWarEnabled", true); set => Set("Balance.Information", "FogOfWarEnabled", value); }
+    internal static float IntelDecaySeconds { get => Get("Balance.Information", "IntelDecaySeconds", 30f); set => Set("Balance.Information", "IntelDecaySeconds", value); }
+    internal static bool TacticalMapFogEnabled { get => Get("Balance.Information", "TacticalMapFogEnabled", true); set => Set("Balance.Information", "TacticalMapFogEnabled", value); }
+    internal static bool CoverageOverlayRequiresActiveRadar { get => Get("Balance.Information", "CoverageOverlayRequiresActiveRadar", true); set => Set("Balance.Information", "CoverageOverlayRequiresActiveRadar", value); }
+    internal static float MaxFreeCameraAltitude { get => Get("Balance.Information", "MaxFreeCameraAltitude", 15000f); set => Set("Balance.Information", "MaxFreeCameraAltitude", value); }
+
     internal static void Initialize(ConfigFile configFile)
     {
         config = configFile;
@@ -86,6 +113,28 @@ internal static class CommanderSettings
         _ = AirGuardRadiusKm;
         _ = AradRadiusKm;
         _ = StrikeRadiusKm;
+        _ = SpawnCostEnabled;
+        _ = SpawnCostMultiplier;
+        _ = SpawnCostOverride;
+        _ = AirCooldownEnabled;
+        _ = CasCooldownSeconds;
+        _ = AirGuardCooldownSeconds;
+        _ = AradCooldownSeconds;
+        _ = StrikeCooldownSeconds;
+        _ = AwacsCooldownSeconds;
+        _ = AmmoLowThresholdPercent;
+        _ = AutoResupplyEnabled;
+        _ = ResupplyCooldownSeconds;
+        _ = ConstructionTimeScalingEnabled;
+        _ = BaseConstructionDuration;
+        _ = TerrainDifficultyMultiplierMax;
+        _ = DistanceDifficultyMultiplierMax;
+        _ = ConstructionVulnerabilityEnabled;
+        _ = FogOfWarEnabled;
+        _ = IntelDecaySeconds;
+        _ = TacticalMapFogEnabled;
+        _ = CoverageOverlayRequiresActiveRadar;
+        _ = MaxFreeCameraAltitude;
     }
 
     private static KeyboardShortcut GetShortcut(string key, KeyCode defaultKey, string description)
