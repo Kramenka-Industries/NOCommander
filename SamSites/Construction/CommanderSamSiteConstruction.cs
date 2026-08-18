@@ -1158,7 +1158,7 @@ internal sealed partial class CommanderSamSiteService
         if (CommanderSamSiteAnalyzerService.TryEvaluateLogisticsRisk(
             sitePosition,
             sitePosition,
-            hq,
+            null,
             out float influenceRisk,
             out _))
         {

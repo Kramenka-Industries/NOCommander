@@ -54,7 +54,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         samSiteService = new CommanderSamSiteService(
             samSiteAnalyzerService,
             supplyHeliService);
-        supplyDemandService = new CommanderSupplyDemandService(supplyHeliService);
+        supplyDemandService = new CommanderSupplyDemandService(selectionService, supplyHeliService);
         spawnService = new CommanderSpawnService(selectionService, factionVehicleService, tacticalMapService);
         persistentOperations = new CommanderPersistentOperations(
             spawnService,

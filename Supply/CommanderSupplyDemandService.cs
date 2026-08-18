@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
@@ -28,6 +29,11 @@ internal sealed class CommanderSupplyDemandService
     internal int LowAmmoCount => lowAmmoUnits.Count;
 
     internal IReadOnlyDictionary<Unit, float> LowAmmoUnits => lowAmmoUnits;
+
+    internal static string StatusText =>
+        Instance != null && Instance.LowAmmoCount > 0
+            ? $"LOW AMMO: {Instance.LowAmmoCount} UNIT{(Instance.LowAmmoCount == 1 ? string.Empty : "S")}"
+            : string.Empty;
 
     internal void Activate()
     {
@@ -182,7 +188,19 @@ internal sealed class CommanderSupplyDemandService
                 continue;
             }
 
-            int maxAmmo = station.MaxAmmo;
+            int maxAmmo = 0;
+            if (station.Weapons != null)
+            {
+                for (int weaponIndex = 0; weaponIndex < station.Weapons.Count; weaponIndex++)
+                {
+                    Weapon weapon = station.Weapons[weaponIndex];
+                    if (weapon != null)
+                    {
+                        maxAmmo += weapon.GetFullAmmo();
+                    }
+                }
+            }
+
             if (maxAmmo <= 0)
             {
                 continue;
