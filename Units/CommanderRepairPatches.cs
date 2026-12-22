@@ -55,11 +55,12 @@ internal static class CommanderRepairPatches
         UnitToRepairField.SetValue(__instance, nearest);
         if (nearest != null && !ReferenceEquals(previous, nearest) && repairerUnit is ICommandable commandable)
         {
-            Vector3 direction = nearest.GlobalPosition() - repairerUnit.GlobalPosition();
+            GlobalPosition targetPosition = (nearest as IRepairable)?.RepairPosition ?? nearest.GlobalPosition();
+            Vector3 direction = targetPosition - repairerUnit.GlobalPosition();
             direction.y = 0f;
             if (direction.sqrMagnitude > 0.01f)
             {
-                GlobalPosition waypoint = nearest.startPosition - nearest.maxRadius * 2f * direction.normalized;
+                GlobalPosition waypoint = targetPosition - nearest.maxRadius * 2f * direction.normalized;
                 commandable.UnitCommand?.SetDestination(waypoint, playerCommand: false);
             }
         }
@@ -93,7 +94,8 @@ internal static class CommanderRepairPatches
                 continue;
             }
 
-            float distance = FastMath.SquareDistance(repairerUnit.GlobalPosition(), candidate.startPosition);
+            GlobalPosition candidatePosition = repairable.RepairPosition;
+            float distance = FastMath.SquareDistance(repairerUnit.GlobalPosition(), candidatePosition);
             if (distance < nearestDistance)
             {
                 nearestDistance = distance;

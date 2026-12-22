@@ -1757,7 +1757,7 @@ internal sealed class CommanderSamSiteAnalyzerService
     {
         LevelInfo? level = NetworkSceneSingleton<LevelInfo>.i;
         return level?.roadNetwork != null
-            && level.roadNetwork.TryGetNearestPoint(position, out GlobalPosition nearestRoad, out _)
+            && level.roadNetwork.TryGetNearestPoint(position, out GlobalPosition nearestRoad, out _, out _)
             && HorizontalSquareDistance(position, nearestRoad) <= maxDistance * maxDistance;
     }
 
@@ -2705,12 +2705,14 @@ internal sealed class CommanderSamSiteAnalyzerService
 
     private static string BuildMapKey(MapSettings settings)
     {
-        int prefix = settings.NetworkMap != null ? settings.NetworkMap.MapPrefix : 0;
+        string mapIdentity = settings.MapDetails != null
+            ? $"{settings.MapDetails.JsonKey.Path}:{settings.MapDetails.MapName}"
+            : settings.name;
         return string.Join(
             "|",
             Application.version,
             settings.name,
-            prefix,
+            mapIdentity,
             settings.MapSize.x.ToString("R"),
             settings.MapSize.y.ToString("R"),
             settings.GridSizeX,

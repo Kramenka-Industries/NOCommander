@@ -45,13 +45,13 @@ internal sealed partial class CommanderSupplyHeliService
         }
 
         CargoAircraftOption? aircraft = FindNavalSupplyAircraft();
-        if (aircraft == null || !TryFindNavalCargo(aircraft, out CargoSlotOption? slot, out WeaponMount? mount))
+        if (aircraft == null || !TryFindNavalCargo(aircraft, out CargoSlotOption? slot, out CargoOption? cargoOption))
         {
             SetStatus("No UH-90K naval-supply loadout is available.");
             return;
         }
 
-        Airbase? airbase = FindNearestNavalSupplyAirbase(hq!, aircraft.Definition, mount!, ship.transform.position);
+        Airbase? airbase = FindNearestNavalSupplyAirbase(hq!, aircraft.Definition, cargoOption!.Mount, ship.transform.position);
         if (airbase == null)
         {
             SetStatus("No friendly airfield can currently spawn a UH-90K naval-supply run.");
@@ -74,7 +74,7 @@ internal sealed partial class CommanderSupplyHeliService
         }
 
         Loadout loadout = CreateEmptyLoadout(aircraft.HardpointSets.Length);
-        PlaceCargoAndClearNonCargo(loadout, aircraft.HardpointSets, slot!.HardpointIndex, mount!);
+        PlaceCargoAndClearNonCargo(loadout, aircraft.HardpointSets, slot!.HardpointIndex, cargoOption!);
         pendingAircraftSpawn = new PendingAircraftSpawn(
             hq,
             aircraft.Definition,
@@ -97,6 +97,7 @@ internal sealed partial class CommanderSupplyHeliService
             aircraft.Definition,
             new LiveryKey(liveryIndex),
             loadout,
+            null,
             aircraft.Definition.aircraftParameters.DefaultFuelLevel);
         if (!result.Allowed)
         {
@@ -124,7 +125,11 @@ internal sealed partial class CommanderSupplyHeliService
             return false;
         }
 
-        LastLandingSpotCheckField?.SetValue(state, Time.timeSinceLevelLoad);
+        if (mission.ExpectedCargoLoads <= 0)
+        {
+            mission.ExpectedCargoLoads = CountDeployableCargo(aircraft);
+        }
+
         TimeWithoutMissionField?.SetValue(state, 0f);
         AirdropField?.SetValue(state, true);
         TransportModeField?.SetValue(state, AIHeloTransportState.TransportMode.NavalSupply);
@@ -134,16 +139,12 @@ internal sealed partial class CommanderSupplyHeliService
             pilot.flightInfo.EnemyContact = true;
         }
 
-        object? destination = TransportDestinationField?.GetValue(state);
-        if (destination == null || UpdateLzForUnitMethod == null)
-        {
-            return false;
-        }
-
-        DestinationValidMissionField?.SetValue(destination, true);
-        DestinationDropConditionsField?.SetValue(destination, false);
-        UpdateLzForUnitMethod.Invoke(destination, new object[] { aircraft, ship });
-        TransportDestinationField?.SetValue(state, destination);
+        // 0.35.x AIHeloTransportState derives destination, altitude and the release
+        // trigger from transportPosition in RunTransportMode, so only the moving
+        // lead point for the target ship has to be supplied here.
+        Vector3 shipVelocity = ship.rb != null ? ship.rb.linearVelocity : Vector3.zero;
+        GlobalPosition releasePosition = ship.GlobalPosition() + 30f * shipVelocity;
+        TransportPositionField?.SetValue(state, releasePosition);
         return true;
     }
 
@@ -169,25 +170,25 @@ internal sealed partial class CommanderSupplyHeliService
         return null;
     }
 
-    private static bool TryFindNavalCargo(CargoAircraftOption option, out CargoSlotOption? selectedSlot, out WeaponMount? selectedMount)
+    private static bool TryFindNavalCargo(CargoAircraftOption option, out CargoSlotOption? selectedSlot, out CargoOption? selectedOption)
     {
         for (int slotIndex = 0; slotIndex < option.CargoSlots.Count; slotIndex++)
         {
             CargoSlotOption slot = option.CargoSlots[slotIndex];
-            for (int mountIndex = 0; mountIndex < slot.Mounts.Count; mountIndex++)
+            for (int optionIndex = 0; optionIndex < slot.Options.Count; optionIndex++)
             {
-                WeaponMount mount = slot.Mounts[mountIndex];
-                if (mount?.info?.rearmShip == true)
+                CargoOption cargoOption = slot.Options[optionIndex];
+                if (cargoOption.IsNavalSupply)
                 {
                     selectedSlot = slot;
-                    selectedMount = mount;
+                    selectedOption = cargoOption;
                     return true;
                 }
             }
         }
 
         selectedSlot = null;
-        selectedMount = null;
+        selectedOption = null;
         return false;
     }
 
@@ -225,7 +226,22 @@ internal sealed partial class CommanderSupplyHeliService
         for (int i = 0; i < aircraft.weaponStations.Count; i++)
         {
             WeaponStation station = aircraft.weaponStations[i];
-            if (station?.WeaponInfo?.rearmShip == true && station.Ammo > 0)
+            if (station == null || station.Ammo <= 0)
+            {
+                continue;
+            }
+
+            bool navalSupply = station.WeaponInfo?.rearmShip == true;
+            if (!navalSupply)
+            {
+                UnitDefinition? definition = station.GetNextCargo()?.shownDefinition;
+                Rearmer? rearmer = definition?.unitPrefab != null
+                    ? definition.unitPrefab.GetComponentInChildren<Rearmer>(true)
+                    : null;
+                navalSupply = rearmer != null && rearmer.Naval;
+            }
+
+            if (navalSupply)
             {
                 aircraft.weaponManager.currentWeaponStation = station;
                 return true;

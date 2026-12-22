@@ -21,18 +21,20 @@ internal static class CommanderSupplyHeliPatches
         CommanderSupplyHeliService.NotifyFactionUnitRegistered(__instance, unit);
     }
 
-    [HarmonyPatch(typeof(AIHeloTransportState), "SearchForLandingSpot")]
-    [HarmonyPrefix]
-    private static bool SearchForLandingSpotPrefix(AIHeloTransportState __instance)
-    {
-        return !CommanderSupplyHeliService.TryOverrideTransportTarget(__instance);
-    }
-
     [HarmonyPatch(typeof(AIHeloTransportState), nameof(AIHeloTransportState.FixedUpdateState))]
     [HarmonyPrefix]
     private static void TransportFixedUpdatePrefix(AIHeloTransportState __instance)
     {
         CommanderSupplyHeliService.TryOverrideTransportTarget(__instance);
+    }
+
+    [HarmonyPatch(typeof(AIHeloTransportState), "ChooseTransportMode")]
+    [HarmonyPrefix]
+    private static bool ChooseTransportModePrefix(AIHeloTransportState __instance)
+    {
+        // Assigned supply missions drive destination/targetAlt directly; skip the
+        // basegame 1s mission selector so it cannot switch state or mode.
+        return !CommanderSupplyHeliService.HasAssignedMission(__instance);
     }
 
     [HarmonyPatch(typeof(AIHeloTransportState), "EjectionCheck")]
@@ -91,18 +93,39 @@ internal static class CommanderSupplyHeliPatches
         CommanderSupplyHeliService.TryOverrideAssignedNearestAirbase(__instance);
     }
 
-    [HarmonyPatch(typeof(MountedCargo), nameof(MountedCargo.ActivateCargoVehicle))]
+    [HarmonyPatch(typeof(GroundVehicle), nameof(GroundVehicle.DeployFromRamp))]
     [HarmonyPostfix]
-    private static void ActivateCargoVehiclePostfix(
-        MountedCargo __instance,
-        Unit cargoUnit,
-        Collider cargoCollider,
-        PhysicMaterial cargoColliderMaterial)
+    private static void GroundVehicleDeployFromRampPostfix(GroundVehicle __instance, Unit ownerUnit)
     {
-        if (__instance.attachedUnit is Aircraft aircraft && cargoUnit != null)
-        {
-            CommanderSupplyHeliService.NotifyCargoActivated(aircraft, cargoUnit);
-        }
+        CommanderSupplyHeliService.NotifyCargoDeployed(__instance, ownerUnit);
+    }
+
+    [HarmonyPatch(typeof(GroundVehicle), nameof(GroundVehicle.RpcAirdrop))]
+    [HarmonyPostfix]
+    private static void GroundVehicleAirdropPostfix(GroundVehicle __instance, Unit ownerUnit)
+    {
+        CommanderSupplyHeliService.NotifyCargoDeployed(__instance, ownerUnit);
+    }
+
+    [HarmonyPatch(typeof(Container), nameof(Container.DeployFromRamp))]
+    [HarmonyPostfix]
+    private static void ContainerDeployFromRampPostfix(Container __instance, Unit parentUnit)
+    {
+        CommanderSupplyHeliService.NotifyCargoDeployed(__instance, parentUnit);
+    }
+
+    [HarmonyPatch(typeof(Container), nameof(Container.RpcAirdrop))]
+    [HarmonyPostfix]
+    private static void ContainerAirdropPostfix(Container __instance, Unit parentUnit)
+    {
+        CommanderSupplyHeliService.NotifyCargoDeployed(__instance, parentUnit);
+    }
+
+    [HarmonyPatch(typeof(UnitCargo), nameof(UnitCargo.DeployNext))]
+    [HarmonyPostfix]
+    private static void CargoDeployNextPostfix(UnitCargo __instance)
+    {
+        CommanderSupplyHeliService.NotifyCargoReleased(__instance);
     }
 
     [HarmonyPatch(

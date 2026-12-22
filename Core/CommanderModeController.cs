@@ -196,7 +196,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         if (Time.unscaledTime >= nextInactiveEntryProbeAt)
         {
             nextInactiveEntryProbeAt = Time.unscaledTime + 0.75f;
-            aircraftSelectionMenuPresent = UnityEngine.Object.FindObjectOfType<AircraftSelectionMenu>() != null;
+            aircraftSelectionMenuPresent = UnityEngine.Object.FindFirstObjectByType<AircraftSelectionMenu>() != null;
         }
         return aircraftSelectionMenuPresent;
     }
@@ -241,7 +241,7 @@ internal sealed class CommanderModeController : MonoBehaviour
             return;
         }
 
-        AircraftSelectionMenu? aircraftSelectionMenu = UnityEngine.Object.FindObjectOfType<AircraftSelectionMenu>();
+        AircraftSelectionMenu? aircraftSelectionMenu = UnityEngine.Object.FindFirstObjectByType<AircraftSelectionMenu>();
         if (aircraftSelectionMenu != null && aircraftSelectionMenu.gameObject.activeInHierarchy)
         {
             aircraftSelectionMenu.ReturnToMap();

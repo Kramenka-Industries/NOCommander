@@ -114,7 +114,8 @@ internal sealed class CommanderFactionVehicleService
     internal bool ShouldBlockAutomaticDeployment(VehicleDepot depot, VehicleDefinition definition)
     {
         FactionHQ? deploymentHq = AutomaticDeploymentHq;
-        if (deploymentHq == null || depot.NetworkHQ != deploymentHq)
+        FactionHQ? depotHq = depot.HQ != null ? depot.HQ : depot.attachedUnit?.NetworkHQ;
+        if (deploymentHq == null || depotHq != deploymentHq)
         {
             return false;
         }

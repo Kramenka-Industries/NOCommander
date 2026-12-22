@@ -173,7 +173,7 @@ internal sealed class CommanderNavalPurchaseService
         RoadNetwork? seaLanes = NetworkSceneSingleton<LevelInfo>.i?.seaLanes;
         if (seaLanes == null
             || !seaLanes.Exists()
-            || !seaLanes.TryGetNearestPoint(requestedRally, out GlobalPosition rallyPoint, out _)
+            || !seaLanes.TryGetNearestPoint(requestedRally, out GlobalPosition rallyPoint, out _, out _)
             || FastMath.Distance(requestedRally, rallyPoint) > MaximumRallySnapMeters)
         {
             SetStatus("No sea lane is close enough to that rally point. Select open navigable water.");

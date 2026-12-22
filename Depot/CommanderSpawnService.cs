@@ -623,7 +623,7 @@ internal sealed class CommanderSpawnService
     {
         depots.Clear();
 
-        VehicleDepot[] sceneDepots = UnityEngine.Object.FindObjectsOfType<VehicleDepot>();
+        VehicleDepot[] sceneDepots = UnityEngine.Object.FindObjectsByType<VehicleDepot>(FindObjectsSortMode.None);
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
         for (int i = 0; i < sceneDepots.Length; i++)
         {
@@ -832,7 +832,7 @@ internal sealed class CommanderSpawnService
         foreach (KeyValuePair<VehicleDepot, DepotSpawnQueue> entry in depotQueues)
         {
             DepotSpawnQueue queue = entry.Value;
-            if (queue.Depot == null || queue.Depot.disabled)
+            if (queue.Depot == null || queue.Depot.Disabled)
             {
                 queuesToRemove.Add(entry.Key);
                 continue;

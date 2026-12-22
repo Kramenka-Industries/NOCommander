@@ -411,9 +411,14 @@ internal static class CommanderGameAccess
         return depot != null && IsFriendlyUnit(GetDepotOwner(depot), localHq);
     }
 
-    internal static Unit? GetDepotOwner(VehicleDepot depot)
+    internal static Unit? GetDepotOwner(VehicleDepot? depot)
     {
-        return depot.GetComponentInParent<Unit>();
+        if (depot == null)
+        {
+            return null;
+        }
+
+        return depot.attachedUnit != null ? depot.attachedUnit : depot.GetComponentInParent<Unit>();
     }
 
     internal static VehicleDepot? GetFriendlyDepotFromUnit(Unit? unit, FactionHQ? localHq)
@@ -421,11 +426,6 @@ internal static class CommanderGameAccess
         if (unit == null)
         {
             return null;
-        }
-
-        if (unit is VehicleDepot directDepot && IsFriendlyDepot(directDepot, localHq))
-        {
-            return directDepot;
         }
 
         VehicleDepot? childDepot = unit.GetComponentInChildren<VehicleDepot>();
@@ -572,7 +572,7 @@ internal static class CommanderGameAccess
             return false;
         }
 
-        Factory[] factories = UnityEngine.Object.FindObjectsOfType<Factory>();
+        Factory[] factories = UnityEngine.Object.FindObjectsByType<Factory>(FindObjectsSortMode.None);
         for (int i = 0; i < factories.Length; i++)
         {
             Factory factory = factories[i];
@@ -712,7 +712,23 @@ internal static class CommanderGameAccess
         }
 
         object? eventOwner = OnFollowingUnitSetField.IsStatic ? null : SceneSingleton<CameraStateManager>.i;
-        System.Action<Unit>? callback = OnFollowingUnitSetField.GetValue(eventOwner) as System.Action<Unit>;
-        callback?.Invoke(unit!);
+        object? eventValue = OnFollowingUnitSetField.GetValue(eventOwner);
+        if (eventValue is System.Action<Unit> legacyCallback)
+        {
+            legacyCallback(unit!);
+            return;
+        }
+
+        // 0.35.3 changed CameraStateManager.onFollowingUnitSet from a C# event to
+        // NuclearOption.SafeEvent<Unit>. Raise it through SafeEvent<T>.Invoke.
+        if (eventValue == null)
+        {
+            return;
+        }
+
+        MethodInfo? invokeMethod = eventValue.GetType().GetMethod(
+            "Invoke",
+            new[] { typeof(Unit) });
+        invokeMethod?.Invoke(eventValue, new object?[] { unit });
     }
 }

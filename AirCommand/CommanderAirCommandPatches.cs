@@ -33,9 +33,10 @@ internal static class CommanderAirCommandPatches
     private static bool LookForMissileTargetsPrefix(
         Aircraft aircraft,
         WeaponStation weaponStation,
+        List<Unit> outTargets,
         ref int __result)
     {
-        if (!CommanderAirCommandService.TryBuildAradSaturationTargets(aircraft, weaponStation, out int targetCount))
+        if (!CommanderAirCommandService.TryBuildAradSaturationTargets(aircraft, weaponStation, outTargets, out int targetCount))
         {
             return true;
         }

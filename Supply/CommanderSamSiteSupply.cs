@@ -62,20 +62,20 @@ internal sealed partial class CommanderSupplyHeliService
                 for (int slotIndex = 0; slotIndex < aircraft.CargoSlots.Count; slotIndex++)
                 {
                     CargoSlotOption slot = aircraft.CargoSlots[slotIndex];
-                    for (int mountIndex = 0; mountIndex < slot.Mounts.Count; mountIndex++)
+                    for (int optionIndex = 0; optionIndex < slot.Options.Count; optionIndex++)
                     {
-                        WeaponMount mount = slot.Mounts[mountIndex];
-                        if (!WeaponChecker.MountAllowedHQ(mount, hq)
-                            || !WeaponChecker.MountAllowedAirbase(mount, airbase))
+                        CargoOption cargoOption = slot.Options[optionIndex];
+                        if (!WeaponChecker.MountAllowedHQ(cargoOption.Mount, hq)
+                            || !WeaponChecker.MountAllowedAirbase(cargoOption.Mount, airbase))
                         {
                             continue;
                         }
 
-                        bool mountSupportsSupply = TryGetAmmunitionCargoCapacity(mount, out _);
-                        bool mountSupportsJacknife = IsJacknifeCargo(mount);
-                        supportsSupply |= mountSupportsSupply;
-                        supportsJacknife |= mountSupportsJacknife;
-                        ready |= aircraftReady && (mountSupportsSupply || mountSupportsJacknife);
+                        bool optionSupportsSupply = TryGetAmmunitionCargoCapacity(cargoOption, out _);
+                        bool optionSupportsJacknife = cargoOption.IsJacknife;
+                        supportsSupply |= optionSupportsSupply;
+                        supportsJacknife |= optionSupportsJacknife;
+                        ready |= aircraftReady && (optionSupportsSupply || optionSupportsJacknife);
                     }
                 }
             }
@@ -144,19 +144,19 @@ internal sealed partial class CommanderSupplyHeliService
                     continue;
                 }
 
-                var mounts = new List<(CargoSlotOption slot, WeaponMount mount, float capacity)>();
+                var mounts = new List<(CargoSlotOption slot, CargoOption option, float capacity)>();
                 var supportedSlots = new HashSet<int>();
                 for (int slotIndex = 0; slotIndex < aircraft.CargoSlots.Count; slotIndex++)
                 {
                     CargoSlotOption slot = aircraft.CargoSlots[slotIndex];
-                    for (int mountIndex = 0; mountIndex < slot.Mounts.Count; mountIndex++)
+                    for (int optionIndex = 0; optionIndex < slot.Options.Count; optionIndex++)
                     {
-                        WeaponMount mount = slot.Mounts[mountIndex];
-                        if (WeaponChecker.MountAllowedHQ(mount, hq)
-                            && WeaponChecker.MountAllowedAirbase(mount, airbase)
-                            && TryGetAmmunitionCargoCapacity(mount, out float capacity))
+                        CargoOption cargoOption = slot.Options[optionIndex];
+                        if (WeaponChecker.MountAllowedHQ(cargoOption.Mount, hq)
+                            && WeaponChecker.MountAllowedAirbase(cargoOption.Mount, airbase)
+                            && TryGetAmmunitionCargoCapacity(cargoOption, out float capacity))
                         {
-                            mounts.Add((slot, mount, capacity));
+                            mounts.Add((slot, cargoOption, capacity));
                             supportedSlots.Add(slot.HardpointIndex);
                         }
                     }
@@ -169,7 +169,7 @@ internal sealed partial class CommanderSupplyHeliService
                         aircraft,
                         airbase,
                         firstMount.slot,
-                        firstMount.mount,
+                        firstMount.option,
                         firstMount.capacity,
                         supportedSlots.Count));
                     for (int second = first + 1; second < mounts.Count; second++)
@@ -187,11 +187,11 @@ internal sealed partial class CommanderSupplyHeliService
                             aircraft,
                             airbase,
                             firstMount.slot,
-                            firstMount.mount,
+                            firstMount.option,
                             firstMount.capacity,
                             supportedSlots.Count,
                             secondMount.slot,
-                            secondMount.mount,
+                            secondMount.option,
                             secondMount.capacity));
                     }
                 }
@@ -243,16 +243,16 @@ internal sealed partial class CommanderSupplyHeliService
             loadout,
             choice.aircraft.HardpointSets,
             choice.FirstSlot.HardpointIndex,
-            choice.FirstMount);
-        if (choice.SecondSlot != null && choice.SecondMount != null)
+            choice.FirstOption);
+        if (choice.SecondSlot != null && choice.SecondOption != null)
         {
             PlaceCargoAndClearNonCargo(
                 loadout,
                 choice.aircraft.HardpointSets,
                 choice.SecondSlot.HardpointIndex,
-                choice.SecondMount);
+                choice.SecondOption);
         }
-        string cargoLabel = GetCargoLabel(choice.FirstMount, string.Empty);
+        string cargoLabel = choice.FirstOption.Label;
         CommanderPlugin.Log.LogInfo(
             $"SAM supply loadout selected: aircraft={choice.aircraft.Label}, cargo={choice.CargoCount}, "
             + $"capacity={choice.TotalCapacity:0}, freeAtRequest={requestedSupply:0}, "
@@ -277,34 +277,34 @@ internal sealed partial class CommanderSupplyHeliService
             CargoAircraftOption aircraft,
             Airbase airbase,
             CargoSlotOption firstSlot,
-            WeaponMount firstMount,
+            CargoOption firstOption,
             float firstCapacity,
             int supportedSlotCount,
             CargoSlotOption? secondSlot = null,
-            WeaponMount? secondMount = null,
+            CargoOption? secondOption = null,
             float secondCapacity = 0f)
         {
             this.aircraft = aircraft;
             this.airbase = airbase;
             FirstSlot = firstSlot;
-            FirstMount = firstMount;
+            FirstOption = firstOption;
             FirstCapacity = firstCapacity;
             SupportedSlotCount = supportedSlotCount;
             SecondSlot = secondSlot;
-            SecondMount = secondMount;
+            SecondOption = secondOption;
             SecondCapacity = secondCapacity;
         }
 
         internal readonly CargoAircraftOption aircraft;
         internal readonly Airbase airbase;
         internal CargoSlotOption FirstSlot { get; }
-        internal WeaponMount FirstMount { get; }
+        internal CargoOption FirstOption { get; }
         internal float FirstCapacity { get; }
         internal int SupportedSlotCount { get; }
         internal CargoSlotOption? SecondSlot { get; }
-        internal WeaponMount? SecondMount { get; }
+        internal CargoOption? SecondOption { get; }
         internal float SecondCapacity { get; }
-        internal int CargoCount => SecondSlot != null && SecondMount != null ? 2 : 1;
+        internal int CargoCount => SecondSlot != null && SecondOption != null ? 2 : 1;
         internal float TotalCapacity => FirstCapacity + SecondCapacity;
         internal bool IsTarantula => aircraft.Label.IndexOf("Tarantula", System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
@@ -329,7 +329,7 @@ internal sealed partial class CommanderSupplyHeliService
             CargoAircraftOption aircraft,
             Airbase airbase,
             CargoSlotOption slot,
-            WeaponMount mount)>();
+            CargoOption option)>();
         for (int aircraftIndex = 0; aircraftIndex < aircraftOptions.Count; aircraftIndex++)
         {
             CargoAircraftOption aircraft = aircraftOptions[aircraftIndex];
@@ -348,14 +348,14 @@ internal sealed partial class CommanderSupplyHeliService
                 for (int slotIndex = 0; slotIndex < aircraft.CargoSlots.Count; slotIndex++)
                 {
                     CargoSlotOption slot = aircraft.CargoSlots[slotIndex];
-                    for (int mountIndex = 0; mountIndex < slot.Mounts.Count; mountIndex++)
+                    for (int optionIndex = 0; optionIndex < slot.Options.Count; optionIndex++)
                     {
-                        WeaponMount mount = slot.Mounts[mountIndex];
-                        if (IsJacknifeCargo(mount)
-                            && WeaponChecker.MountAllowedHQ(mount, hq)
-                            && WeaponChecker.MountAllowedAirbase(mount, airbase))
+                        CargoOption cargoOption = slot.Options[optionIndex];
+                        if (cargoOption.IsJacknife
+                            && WeaponChecker.MountAllowedHQ(cargoOption.Mount, hq)
+                            && WeaponChecker.MountAllowedAirbase(cargoOption.Mount, airbase))
                         {
-                            choices.Add((aircraft, airbase, slot, mount));
+                            choices.Add((aircraft, airbase, slot, cargoOption));
                         }
                     }
                 }
@@ -376,11 +376,11 @@ internal sealed partial class CommanderSupplyHeliService
             loadout,
             choice.aircraft.HardpointSets,
             choice.slot.HardpointIndex,
-            choice.mount);
+            choice.option);
         SpawnCargoRun(
             choice.aircraft,
             loadout,
-            GetCargoLabel(choice.mount, string.Empty),
+            choice.option.Label,
             choice.airbase,
             useHighTerrainClearance: true,
             terrainClearanceMeters: 100f,

@@ -108,13 +108,19 @@ internal sealed class CommanderRadarService
                 return;
             }
 
-            if (AircraftRpcToggleRadarMethod != null && aircraft.IsServer)
+            if (aircraft.IsServer)
             {
-                AircraftRpcToggleRadarMethod.Invoke(aircraft, new object[] { enable });
-            }
-            else
-            {
+                // 0.35.3 Aircraft.RpcToggleRadar is a ClientRpc that excludes the
+                // server, so update the authoritative field before notifying clients.
                 aircraftRadar.activated = enable;
+                if (AircraftRpcToggleRadarMethod != null)
+                {
+                    AircraftRpcToggleRadarMethod.Invoke(aircraft, new object[] { enable });
+                }
+            }
+            else if (aircraftRadar.activated != enable)
+            {
+                aircraft.CmdToggleRadar();
             }
 
             state.IsRadarOnline = aircraftRadar.activated;
@@ -384,7 +390,7 @@ internal sealed class CommanderRadarService
 
     private static void ClearTargetsUsingRadar(Radar radar)
     {
-        FireControl[] fireControls = Object.FindObjectsOfType<FireControl>();
+        FireControl[] fireControls = Object.FindObjectsByType<FireControl>(FindObjectsSortMode.None);
         for (int i = 0; i < fireControls.Length; i++)
         {
             FireControl fireControl = fireControls[i];
@@ -405,7 +411,7 @@ internal sealed class CommanderRadarService
             }
         }
 
-        Turret[] sceneTurrets = Object.FindObjectsOfType<Turret>();
+        Turret[] sceneTurrets = Object.FindObjectsByType<Turret>(FindObjectsSortMode.None);
         for (int i = 0; i < sceneTurrets.Length; i++)
         {
             Unit? turretUnit = sceneTurrets[i]?.GetAttachedUnit();

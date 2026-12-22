@@ -36,7 +36,7 @@ internal static class CommanderFollowSonicBoomPatch
         {
             // SonicBoomManager only needs the listener velocity during this call.
             // Restoring it immediately avoids feeding aircraft speed into FreeCam.
-            camera.cameraVelocity = followed.rb.velocity;
+            camera.cameraVelocity = followed.rb.linearVelocity;
         }
     }
 

@@ -404,7 +404,7 @@ internal sealed class CommanderMobileEmplacementService
             Vector3.down,
             out RaycastHit groundHit,
             1000f,
-            8256,
+            PhysicsLayers.StaticsMask,
             QueryTriggerInteraction.Ignore))
         {
             groundLocal = groundHit.point;

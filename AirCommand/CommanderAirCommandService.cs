@@ -508,7 +508,7 @@ internal sealed partial class CommanderAirCommandService
 
         if (mission.Returning)
         {
-            result = new CombatAI.TargetSearchResults(null!, null!, 0f, true);
+            result = new CombatAI.TargetSearchResults(null!, null!, 0f, outOfAmmo: true, waitingForAlliedAttacks: false);
             return true;
         }
 
@@ -537,6 +537,7 @@ internal sealed partial class CommanderAirCommandService
     internal static bool TryBuildAradSaturationTargets(
         Aircraft aircraft,
         WeaponStation station,
+        List<Unit> outTargets,
         out int targetCount)
     {
         targetCount = 0;
@@ -551,10 +552,9 @@ internal sealed partial class CommanderAirCommandService
             return false;
         }
 
-        WeaponManager manager = aircraft.weaponManager;
         if (station.SalvoInProgress)
         {
-            targetCount = manager.GetTargetList().Count;
+            targetCount = aircraft.weaponManager.GetTargetList().Count;
             return true;
         }
 
@@ -562,7 +562,7 @@ internal sealed partial class CommanderAirCommandService
         WeaponInfo? info = station.WeaponInfo;
         if (hq == null || info == null || station.Ammo <= 0)
         {
-            manager.ClearTargetList();
+            outTargets.Clear();
             return true;
         }
 
@@ -596,7 +596,7 @@ internal sealed partial class CommanderAirCommandService
             candidates.Add(target);
         }
 
-        manager.ClearTargetList();
+        outTargets.Clear();
         if (candidates.Count == 0)
         {
             return true;
@@ -605,7 +605,7 @@ internal sealed partial class CommanderAirCommandService
         int missileCount = Mathf.Min(station.Ammo, 32);
         for (int i = 0; i < missileCount; i++)
         {
-            manager.AddTargetList(candidates[i % candidates.Count]);
+            outTargets.Add(candidates[i % candidates.Count]);
         }
 
         targetCount = missileCount;
@@ -707,7 +707,7 @@ internal sealed partial class CommanderAirCommandService
         FactionHQ? hq = aircraft.NetworkHQ;
         if (hq == null)
         {
-            return new CombatAI.TargetSearchResults(null!, null!, 0f, true);
+            return new CombatAI.TargetSearchResults(null!, null!, 0f, outOfAmmo: true, waitingForAlliedAttacks: false);
         }
 
         for (int stationIndex = 0; stationIndex < stations.Count; stationIndex++)
@@ -756,6 +756,7 @@ internal sealed partial class CommanderAirCommandService
                     station,
                     aircraft,
                     tracking,
+                    out _,
                     0f,
                     range,
                     maxRangeMultiplier: 100f);
@@ -773,7 +774,7 @@ internal sealed partial class CommanderAirCommandService
             }
         }
 
-        return new CombatAI.TargetSearchResults(bestTarget!, bestStation!, bestOpportunity, outOfAmmo);
+        return new CombatAI.TargetSearchResults(bestTarget!, bestStation!, bestOpportunity, outOfAmmo, false);
     }
 
     private void RefreshOptions()
@@ -1048,6 +1049,7 @@ internal sealed partial class CommanderAirCommandService
             option.Definition,
             new LiveryKey(liveryIndex),
             loadout,
+            null,
             option.Definition.aircraftParameters.DefaultFuelLevel);
         if (!result.Allowed)
         {
@@ -1201,9 +1203,9 @@ internal sealed partial class CommanderAirCommandService
         float radarRange = 0f;
         float jammerRange = 0f;
         int remainingLaserTargets = GetLaserTargetCapacity(loadout, aircraftDefinition);
-        for (int i = 0; i < loadout.weapons.Count; i++)
+        for (int i = 0; i < CommanderLoadoutUtility.MountCount(loadout); i++)
         {
-            WeaponMount? mount = loadout.weapons[i];
+            WeaponMount? mount = CommanderLoadoutUtility.GetWeaponMount(loadout, i);
             if (mount == null)
             {
                 continue;
@@ -1340,9 +1342,9 @@ internal sealed partial class CommanderAirCommandService
         {
             capacity = Mathf.Max(capacity, builtIn.GetMaxTargets());
         }
-        for (int i = 0; i < loadout.weapons.Count; i++)
+        for (int i = 0; i < CommanderLoadoutUtility.MountCount(loadout); i++)
         {
-            LaserDesignator? mounted = loadout.weapons[i]?.prefab?.GetComponentInChildren<LaserDesignator>(true);
+            LaserDesignator? mounted = CommanderLoadoutUtility.GetWeaponMount(loadout, i)?.prefab?.GetComponentInChildren<LaserDesignator>(true);
             if (mounted != null)
             {
                 capacity = Mathf.Max(capacity, mounted.GetMaxTargets());
@@ -1449,15 +1451,8 @@ internal sealed partial class CommanderAirCommandService
         Aircraft? aircraft = definition.unitPrefab != null
             ? definition.unitPrefab.GetComponent<Aircraft>()
             : null;
-        int hardpointCount = aircraft?.weaponManager?.hardpointSets?.Length ?? loadout.weapons.Count;
-        while (loadout.weapons.Count < hardpointCount)
-        {
-            loadout.weapons.Add(null!);
-        }
-        if (loadout.weapons.Count > hardpointCount)
-        {
-            loadout.weapons.RemoveRange(hardpointCount, loadout.weapons.Count - hardpointCount);
-        }
+        int hardpointCount = aircraft?.weaponManager?.hardpointSets?.Length ?? CommanderLoadoutUtility.MountCount(loadout);
+        CommanderLoadoutUtility.EnsureLength(loadout, hardpointCount);
     }
 
     private static bool HasPlanePilot(AircraftDefinition definition)
@@ -1638,18 +1633,14 @@ internal sealed partial class CommanderAirCommandService
 
         internal Loadout BuildLoadout()
         {
-            Loadout loadout = new();
-            for (int i = 0; i < HardpointSets.Length; i++)
-            {
-                loadout.weapons.Add(null!);
-            }
+            Loadout loadout = CommanderLoadoutUtility.CreateEmpty(HardpointSets.Length);
             for (int i = 0; i < HardpointGroups.Count; i++)
             {
                 AirHardpointGroup group = HardpointGroups[i];
                 WeaponMount? mount = group.SelectedMount;
                 for (int index = 0; index < group.HardpointIndices.Count; index++)
                 {
-                    loadout.weapons[group.HardpointIndices[index]] = mount!;
+                    CommanderLoadoutUtility.SetWeaponMount(loadout, group.HardpointIndices[index], mount);
                 }
             }
             return loadout;

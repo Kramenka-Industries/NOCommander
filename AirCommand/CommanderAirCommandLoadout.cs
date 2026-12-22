@@ -739,9 +739,9 @@ internal sealed partial class CommanderAirCommandService
             return false;
         }
 
-        for (int i = 0; i < loadout.weapons.Count; i++)
+        for (int i = 0; i < CommanderLoadoutUtility.MountCount(loadout); i++)
         {
-            WeaponMount? mount = loadout.weapons[i];
+            WeaponMount? mount = CommanderLoadoutUtility.GetWeaponMount(loadout, i);
             if (mount == null)
             {
                 continue;
@@ -766,7 +766,7 @@ internal sealed partial class CommanderAirCommandService
     private static float ScoreMount(WeaponMount mount, AirCommandMode mode)
     {
         Loadout loadout = new();
-        loadout.weapons.Add(mount);
+        CommanderLoadoutUtility.AddWeaponMount(loadout, mount);
         return ScoreLoadout(loadout, mode);
     }
 

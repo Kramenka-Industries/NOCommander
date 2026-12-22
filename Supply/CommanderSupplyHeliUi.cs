@@ -413,7 +413,7 @@ internal sealed class CommanderSupplyHeliUi
 
     private void DrawCargoButton(Rect rect, int slotIndex, CommanderSupplyHeliService.CargoSlotOption slot)
     {
-        GUIStyle style = slot.SelectedMount != null ? CommanderUiTheme.SelectedButton : CommanderUiTheme.Button;
+        GUIStyle style = slot.SelectedOption != null ? CommanderUiTheme.SelectedButton : CommanderUiTheme.Button;
         if (GUI.Button(rect, service.GetCargoSlotButtonLabel(slot) + "   v", style))
         {
             openCargoSlot = openCargoSlot == slotIndex ? -1 : slotIndex;
@@ -440,17 +440,17 @@ internal sealed class CommanderSupplyHeliUi
         }
 
         Rect view = new(popup.x + 10f, popup.y + 38f, popup.width - 20f, popup.height - 48f);
-        Rect inner = new(0f, 0f, view.width - 20f, Mathf.Max(view.height, (slot.Mounts.Count + 1) * 36f + 4f));
+        Rect inner = new(0f, 0f, view.width - 20f, Mathf.Max(view.height, (slot.Options.Count + 1) * 36f + 4f));
         dropdownScroll = GUI.BeginScrollView(view, dropdownScroll, inner);
         if (GUI.Button(new Rect(4f, 2f, inner.width - 8f, 32f), "NONE", CommanderUiTheme.DangerButton))
         {
             service.SelectCargoMount(openCargoSlot, -1);
             openCargoSlot = -1;
         }
-        for (int i = 0; i < slot.Mounts.Count; i++)
+        for (int i = 0; i < slot.Options.Count; i++)
         {
             if (GUI.Button(new Rect(4f, 38f + i * 36f, inner.width - 8f, 32f),
-                service.GetCargoMountLabel(slot.Mounts[i]), CommanderUiTheme.Button))
+                service.GetCargoMountLabel(slot.Options[i]), CommanderUiTheme.Button))
             {
                 service.SelectCargoMount(openCargoSlot, i);
                 openCargoSlot = -1;

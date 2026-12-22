@@ -410,7 +410,7 @@ internal sealed class CommanderOverlayUi
 
     private void MaintainAllUiHidden()
     {
-        Canvas[] canvases = UnityEngine.Object.FindObjectsOfType<Canvas>();
+        Canvas[] canvases = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
         for (int i = 0; i < canvases.Length; i++)
         {
             Canvas canvas = canvases[i];

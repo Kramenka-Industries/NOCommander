@@ -168,7 +168,7 @@ internal sealed class CommanderMoveService
                 continue;
             }
 
-            unit.rb.velocity = Vector3.zero;
+            unit.rb.linearVelocity = Vector3.zero;
             unit.rb.angularVelocity = Vector3.zero;
         }
     }
