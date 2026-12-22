@@ -1,13 +1,20 @@
-/bin/
-/obj/
+# Build results
+[Bb]in/
+[Oo]bj/
+
+# IDE and user files
 /.vs/
 /.idea/
 *.csproj.user
 *.suo
 *.user
+
+# Logs and local scripts
 *.log
 *.cache
-*.dll
 /build.ps1
 /deploy.ps1
 /GamePath.ps1
+
+# Local binaries
+*.dll
