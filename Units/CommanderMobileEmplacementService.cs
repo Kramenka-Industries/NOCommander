@@ -330,10 +330,25 @@ internal sealed class CommanderMobileEmplacementService
             && Instance.reservedHaulers.Contains(vehicle);
     }
 
-    internal static bool ShouldBlockDestination(UnitCommand command)
+    /// <summary>
+    /// True when a destination order on this command component must be swallowed because the
+    /// vehicle is a hauler this service drives itself. Called from a Harmony prefix on
+    /// <c>UnitCommand.SetDestination</c>, which the base game invokes from AI code paths
+    /// (<c>RearmVehicleAI.LeaveDepot</c>) that can outlive the command component: a destroyed or
+    /// never-attached command must read as "not a reserved hauler" instead of throwing, and the
+    /// prefix must never abort the vanilla call.
+    /// </summary>
+    internal static bool ShouldBlockDestination(UnitCommand? command)
     {
         CommanderMobileEmplacementService? service = Instance;
         if (service == null || service.issuingInternalHaulerCommand)
+        {
+            return false;
+        }
+
+        // NetworkBehaviour derives from UnityEngine.Object, so this also covers a component that
+        // was destroyed while its vehicle's AI kept running.
+        if (command == null)
         {
             return false;
         }
