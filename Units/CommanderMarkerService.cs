@@ -197,7 +197,7 @@ internal sealed class CommanderMarkerService
                 continue;
             }
 
-            Unit selectedUnit = CommanderSamSiteCoreRegistry.ResolveSelection(pair.Key) ?? pair.Key;
+            Unit selectedUnit = pair.Key;
             pair.Value.Update(camera, selectionService.IsSelected(selectedUnit));
         }
 
@@ -278,7 +278,7 @@ internal sealed class CommanderMarkerService
             if (hitDistance < nearestDistance)
             {
                 nearestDistance = hitDistance;
-                unit = CommanderSamSiteCoreRegistry.ResolveSelection(pair.Key) ?? pair.Key;
+                unit = pair.Key;
             }
         }
 

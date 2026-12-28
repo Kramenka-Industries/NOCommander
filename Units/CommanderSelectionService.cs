@@ -7,19 +7,18 @@ namespace NuclearOptionCommander;
 internal sealed class CommanderSelectionService
 {
     private readonly List<Unit> selectedUnits = new();
-    private readonly List<Unit> pinnedUnits = new();
-    private readonly List<Unit> missionUnits = new();
-    private readonly List<Unit> samSiteUnits = new();
-    private readonly Dictionary<Unit, MissionPinInfo> missionInfo = new();
-    private readonly Dictionary<Unit, string> samSiteLabels = new();
     private DynamicMap? boundMap;
     private Unit? commanderDetailUnit;
+    private uint selectedPendingOrderId;
+    private Unit? lastIdleUnit;
 
     internal IReadOnlyList<Unit> SelectedUnits => selectedUnits;
-    internal IReadOnlyList<Unit> PinnedUnits => pinnedUnits;
-    internal IReadOnlyList<Unit> MissionUnits => missionUnits;
-    internal IReadOnlyList<Unit> SamSiteUnits => samSiteUnits;
     internal static CommanderSelectionService? Instance { get; private set; }
+
+    /// <summary>The pending factory order selected by clicking its amber footprint, or 0 (UI-3).</summary>
+    internal uint SelectedPendingOrderId => selectedPendingOrderId;
+
+    internal bool HasPendingOrder => selectedPendingOrderId != 0u;
 
     private readonly List<Unit>[] controlGroups = new List<Unit>[9];
 
@@ -31,12 +30,13 @@ internal sealed class CommanderSelectionService
             controlGroups[i] = new List<Unit>();
         }
     }
-    internal Unit? PrimarySelection => selectedUnits.Count > 0 ? selectedUnits[0] : null;
     internal Unit? FocusedSelection => GetDetailTargetUnit();
 
     internal void Activate()
     {
         commanderDetailUnit = null;
+        selectedPendingOrderId = 0u;
+        lastIdleUnit = null;
         BindMap();
         DeselectAll();
     }
@@ -53,41 +53,35 @@ internal sealed class CommanderSelectionService
     {
         BindMap();
         PruneDisabledUnits();
+        PrunePendingOrderSelection();
         SyncDetailUi();
     }
 
     internal void ResetSession()
     {
         DeselectAll();
-        pinnedUnits.Clear();
-        missionUnits.Clear();
-        samSiteUnits.Clear();
-        missionInfo.Clear();
-        samSiteLabels.Clear();
+        selectedPendingOrderId = 0u;
+        lastIdleUnit = null;
+        for (int i = 0; i < controlGroups.Length; i++)
+        {
+            controlGroups[i].Clear();
+        }
+
         UnbindMap();
     }
 
-    internal bool IsCurrentSelectionPinned
+    /// <summary>Selects a pending factory order (a third selection kind beside units and buildings, UI-3).</summary>
+    internal void SelectPendingOrder(uint orderId)
     {
-        get
+        if (orderId == 0u)
         {
-            if (selectedUnits.Count == 0)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < selectedUnits.Count; i++)
-            {
-                if (!pinnedUnits.Contains(selectedUnits[i])
-                    && !missionUnits.Contains(selectedUnits[i])
-                    && !samSiteUnits.Contains(selectedUnits[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return;
         }
+
+        selectedUnits.Clear();
+        SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
+        selectedPendingOrderId = orderId;
+        SyncDetailUi();
     }
 
     internal bool CanDeleteSelection
@@ -111,111 +105,6 @@ internal sealed class CommanderSelectionService
         }
     }
 
-    internal void TogglePinSelected()
-    {
-        if (selectedUnits.Count == 0)
-        {
-            return;
-        }
-
-        bool remove = IsCurrentSelectionPinned;
-        for (int i = 0; i < selectedUnits.Count; i++)
-        {
-            Unit unit = selectedUnits[i];
-            if (remove)
-            {
-                pinnedUnits.Remove(unit);
-                missionUnits.Remove(unit);
-                samSiteUnits.Remove(unit);
-                missionInfo.Remove(unit);
-                samSiteLabels.Remove(unit);
-            }
-            else if (!pinnedUnits.Contains(unit))
-            {
-                pinnedUnits.Add(unit);
-            }
-        }
-    }
-
-    internal void SelectPinnedUnit(Unit unit)
-    {
-        if (unit == null || unit.disabled)
-        {
-            if (unit != null)
-            {
-                RemovePinnedUnit(unit);
-            }
-            return;
-        }
-
-        SelectUnit(unit, false);
-    }
-
-    internal void RemovePinnedUnit(Unit unit)
-    {
-        pinnedUnits.Remove(unit);
-        missionUnits.Remove(unit);
-        missionInfo.Remove(unit);
-        samSiteUnits.Remove(unit);
-        samSiteLabels.Remove(unit);
-    }
-
-    internal static void PinMissionUnit(Unit unit, string source, string mission)
-    {
-        if (Instance == null || unit == null || unit.disabled)
-        {
-            return;
-        }
-        if (!Instance.missionUnits.Contains(unit))
-        {
-            Instance.pinnedUnits.Remove(unit);
-            Instance.samSiteUnits.Remove(unit);
-            Instance.samSiteLabels.Remove(unit);
-            Instance.missionUnits.Add(unit);
-        }
-        Instance.missionInfo[unit] = new MissionPinInfo(source, mission);
-    }
-
-    internal static void PinSamSiteUnit(Unit unit, string label)
-    {
-        if (Instance == null || unit == null || unit.disabled)
-        {
-            return;
-        }
-
-        Instance.pinnedUnits.Remove(unit);
-        Instance.missionUnits.Remove(unit);
-        Instance.missionInfo.Remove(unit);
-        if (!Instance.samSiteUnits.Contains(unit))
-        {
-            Instance.samSiteUnits.Add(unit);
-        }
-        Instance.samSiteLabels[unit] = label;
-    }
-
-    internal static void RemoveSamSiteUnit(Unit? unit)
-    {
-        if (Instance == null || unit == null)
-        {
-            return;
-        }
-
-        Instance.samSiteUnits.Remove(unit);
-        Instance.samSiteLabels.Remove(unit);
-    }
-
-    internal string GetSamSiteLabel(Unit unit)
-    {
-        return samSiteLabels.TryGetValue(unit, out string label) ? label : "SAM SITE";
-    }
-
-    internal MissionPinInfo GetMissionInfo(Unit unit)
-    {
-        return missionInfo.TryGetValue(unit, out MissionPinInfo? info)
-            ? info
-            : new MissionPinInfo("MISSION", "Active mission");
-    }
-
     internal void DeleteSelectedUnits()
     {
         if (selectedUnits.Count == 0)
@@ -233,11 +122,6 @@ internal sealed class CommanderSelectionService
                 continue;
             }
 
-            pinnedUnits.Remove(unit);
-            missionUnits.Remove(unit);
-            samSiteUnits.Remove(unit);
-            missionInfo.Remove(unit);
-            samSiteLabels.Remove(unit);
             unit.DisableUnit();
         }
     }
@@ -249,7 +133,6 @@ internal sealed class CommanderSelectionService
 
     internal void SelectUnit(Unit unit, bool additive)
     {
-        unit = CommanderSamSiteCoreRegistry.ResolveSelection(unit) ?? unit;
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
         if (!CommanderGameAccess.ShouldAllowCommanderSelection(unit, localHq))
         {
@@ -262,6 +145,7 @@ internal sealed class CommanderSelectionService
             return;
         }
 
+        selectedPendingOrderId = 0u;
         if (!additive)
         {
             selectedUnits.Clear();
@@ -280,6 +164,7 @@ internal sealed class CommanderSelectionService
             return;
         }
 
+        selectedPendingOrderId = 0u;
         selectedUnits.Clear();
         SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
 
@@ -306,6 +191,175 @@ internal sealed class CommanderSelectionService
                 SelectUnit(unit, true);
             }
         }
+    }
+
+    /// <summary>
+    /// Double-click selection (UI-3): every friendly unit of the same type as <paramref name="reference"/> that is
+    /// currently on screen. Same definition key, so variants of the same vehicle count together.
+    /// </summary>
+    internal void SelectUnitsOfTypeOnScreen(Unit reference)
+    {
+        Camera? camera = SceneSingleton<CameraStateManager>.i?.mainCamera;
+        FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
+        if (camera == null || localHq == null || localHq.factionUnits == null || reference == null)
+        {
+            return;
+        }
+
+        string key = CommanderGameAccess.GetDefinitionKey(reference.definition);
+        if (key.Length == 0)
+        {
+            return;
+        }
+
+        DeselectAll();
+        foreach (PersistentID unitId in localHq.factionUnits)
+        {
+            if (!unitId.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
+            {
+                continue;
+            }
+
+            if (!CommanderGameAccess.ShouldAllowCommanderSelection(unit, localHq)
+                || !string.Equals(CommanderGameAccess.GetDefinitionKey(unit.definition), key, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Vector3 screen = camera.WorldToScreenPoint(unit.transform.position);
+            if (screen.z <= 0f || screen.x < 0f || screen.x > Screen.width || screen.y < 0f || screen.y > Screen.height)
+            {
+                continue;
+            }
+
+            SelectUnit(unit, true);
+        }
+
+        CommanderCameraFollowService.Instance?.CenterOnSelectionIfFollowing();
+    }
+
+    /// <summary>Tab cycle (UI-3): selects the next idle friendly unit, moving the camera to it.</summary>
+    internal bool SelectNextIdleUnit()
+    {
+        FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
+        if (localHq?.factionUnits == null)
+        {
+            return false;
+        }
+
+        var candidates = new List<Unit>();
+        foreach (PersistentID unitId in localHq.factionUnits)
+        {
+            if (unitId.TryGetUnit(out Unit unit)
+                && unit != null
+                && !unit.disabled
+                && CommanderGameAccess.ShouldAllowCommanderMove(unit)
+                && IsIdleUnit(unit))
+            {
+                candidates.Add(unit);
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+
+        int nextIndex = 0;
+        if (lastIdleUnit != null)
+        {
+            int current = candidates.IndexOf(lastIdleUnit);
+            if (current >= 0)
+            {
+                nextIndex = (current + 1) % candidates.Count;
+            }
+        }
+
+        Unit next = candidates[nextIndex];
+        lastIdleUnit = next;
+        DeselectAll();
+        SelectUnit(next, true);
+        CommanderCameraFollowService.Instance?.CenterOnSelection();
+        return true;
+    }
+
+    /// <summary>The first selected unit that can build (CEV / jackknife), for right-click reassignment (UI-3).</summary>
+    internal bool TryGetSelectedBuilder(out Unit builder)
+    {
+        builder = null!;
+        for (int i = 0; i < selectedUnits.Count; i++)
+        {
+            if (CommanderConstructionService.IsBuilder(selectedUnits[i]))
+            {
+                builder = selectedUnits[i];
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsIdleUnit(Unit unit)
+    {
+        if (unit is GroundVehicle vehicle && vehicle.NetworkholdPosition)
+        {
+            return true;
+        }
+
+        if (!CommanderGameAccess.TryGetCurrentCommandPosition(unit, out GlobalPosition destination))
+        {
+            return true;
+        }
+
+        return CommanderGameAccess.HorizontalDistance(unit.transform.position, destination.ToLocalPosition()) <= 15f;
+    }
+
+    private void PrunePendingOrderSelection()
+    {
+        if (selectedPendingOrderId == 0u)
+        {
+            return;
+        }
+
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state != null)
+        {
+            for (int i = 0; i < state.PendingBuilds.Count; i++)
+            {
+                if (state.PendingBuilds[i].OrderId == selectedPendingOrderId)
+                {
+                    return;
+                }
+            }
+        }
+
+        selectedPendingOrderId = 0u;
+        SyncDetailUi();
+    }
+
+    internal int ControlGroupCount => controlGroups.Length;
+
+    /// <summary>
+    /// Live unit count of a control group, after pruning any that died. The group card reads this so a group that
+    /// lost all its units shows as empty instead of a stale number.
+    /// </summary>
+    internal int GetControlGroupCount(int groupIndex)
+    {
+        if (groupIndex < 0 || groupIndex >= controlGroups.Length)
+        {
+            return 0;
+        }
+
+        List<Unit> group = controlGroups[groupIndex];
+        for (int i = group.Count - 1; i >= 0; i--)
+        {
+            if (group[i] == null || group[i].disabled)
+            {
+                group.RemoveAt(i);
+            }
+        }
+
+        return group.Count;
     }
 
     internal void AssignControlGroup(int groupIndex)
@@ -353,6 +407,7 @@ internal sealed class CommanderSelectionService
     {
         SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
         selectedUnits.Clear();
+        selectedPendingOrderId = 0u;
         NotifyCoverageSelectionChanged();
         SyncDetailUi();
     }
@@ -388,14 +443,6 @@ internal sealed class CommanderSelectionService
 
     private void OnUnitSelected(Unit unit)
     {
-        Unit resolvedUnit = CommanderSamSiteCoreRegistry.ResolveSelection(unit) ?? unit;
-        if (!ReferenceEquals(resolvedUnit, unit))
-        {
-            boundMap?.DeselectIcon(unit);
-            boundMap?.SelectIcon(resolvedUnit);
-            return;
-        }
-
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
         if (!CommanderGameAccess.ShouldAllowCommanderSelection(unit, localHq))
         {
@@ -427,7 +474,6 @@ internal sealed class CommanderSelectionService
 
     private void NotifyCoverageSelectionChanged()
     {
-        CommanderSamSiteAnalyzerService.Instance?.RetainCoverageForSelection(selectedUnits);
     }
 
     private void PruneDisabledUnits()
@@ -448,40 +494,6 @@ internal sealed class CommanderSelectionService
             NotifyCoverageSelectionChanged();
         }
 
-        for (int i = pinnedUnits.Count - 1; i >= 0; i--)
-        {
-            Unit unit = pinnedUnits[i];
-            if (unit == null || unit.disabled)
-            {
-                pinnedUnits.RemoveAt(i);
-            }
-        }
-
-        for (int i = missionUnits.Count - 1; i >= 0; i--)
-        {
-            Unit unit = missionUnits[i];
-            if (unit == null || unit.disabled)
-            {
-                missionUnits.RemoveAt(i);
-                if (!ReferenceEquals(unit, null))
-                {
-                    missionInfo.Remove(unit);
-                }
-            }
-        }
-
-        for (int i = samSiteUnits.Count - 1; i >= 0; i--)
-        {
-            Unit unit = samSiteUnits[i];
-            if (unit == null || unit.disabled)
-            {
-                samSiteUnits.RemoveAt(i);
-                if (!ReferenceEquals(unit, null))
-                {
-                    samSiteLabels.Remove(unit);
-                }
-            }
-        }
     }
 
     private void SyncDetailUi()
@@ -528,15 +540,4 @@ internal sealed class CommanderSelectionService
         commanderDetailUnit = null;
     }
 
-    internal sealed class MissionPinInfo
-    {
-        internal MissionPinInfo(string source, string mission)
-        {
-            Source = source;
-            Mission = mission;
-        }
-
-        internal string Source { get; }
-        internal string Mission { get; }
-    }
 }

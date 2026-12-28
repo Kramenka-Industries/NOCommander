@@ -123,11 +123,6 @@ internal static class CommanderKeepTacticalMapOpenPatch
             return true;
         }
 
-        if (CommanderAirCommandUi.Instance?.HandleMapKey() == true)
-        {
-            return false;
-        }
-
         return CommanderTacticalMapService.Instance?.HandleMapKey() != true;
     }
 }
@@ -137,12 +132,52 @@ internal static class CommanderTacticalMapIconScalePatch
 {
     private static void Postfix(UnitMapIcon __instance)
     {
-        if (CommanderPlugin.Instance?.IsCommanderModeActive == true
-            && CommanderTacticalMapService.Instance?.IsOpen == true
-            && __instance.iconImage != null)
+        if (CommanderPlugin.Instance?.IsCommanderModeActive != true)
+        {
+            return;
+        }
+
+        if (__instance.unit != null && __instance.iconImage != null && __instance.iconImage.sprite == null)
+        {
+            // Ships (and freshly spawned prefabs) can carry no mapIcon sprite; without one the icon is invisible
+            // and unclickable on the map.
+            __instance.iconImage.sprite = CommanderGameAccess.GetMapSprite(__instance.unit);
+            __instance.iconImage.enabled = true;
+        }
+
+        if (__instance.unit != null && CommanderGameAccess.IsCommanderOwned(__instance.unit))
+        {
+            // Ownership can arrive a few frames after the icon was created (spawn id not assigned yet); force
+            // the icon colour to refresh instead of leaving it friendly blue.
+            __instance.UpdateColor();
+        }
+
+        if (CommanderTacticalMapService.Instance?.IsOpen == true && __instance.iconImage != null)
         {
             __instance.iconImage.transform.localScale *= 1.4f;
         }
+    }
+}
+
+[HarmonyPatch(typeof(UnitMapIcon), "GetColor")]
+internal static class CommanderOwnedMapIconColorPatch
+{
+    private static readonly System.Reflection.FieldInfo? IsSelectedField = AccessTools.Field(typeof(MapIcon), "isSelected");
+
+    private static void Postfix(UnitMapIcon __instance, ref Color __result)
+    {
+        Unit? unit = __instance.unit;
+        if (unit == null || !CommanderGameAccess.IsCommanderOwned(unit))
+        {
+            return;
+        }
+
+        bool selected = IsSelectedField?.GetValue(__instance) is bool value && value;
+        Color owned = selected
+            ? CommanderGameAccess.CommanderOwnedSelectedColor
+            : CommanderGameAccess.CommanderOwnedColor;
+        owned.a = __result.a;
+        __result = owned;
     }
 }
 
@@ -156,36 +191,8 @@ internal static class CommanderAirbaseMapClickPatch
             return true;
         }
 
-        CommanderAirCommandService? airCommand = CommanderAirCommandService.Instance;
-        if (airCommand?.IsUiVisible == true)
-        {
-            airCommand.TrySelectAirbaseFromMap(__instance.airbase);
-            return false;
-        }
-
         // The compact Tactical Map is for command interaction and should never open
         // the Basegame aircraft-selection panel.
         return CommanderTacticalMapService.Instance?.IsOpen != true;
-    }
-}
-
-[HarmonyPatch(typeof(AirbaseMapIcon), nameof(AirbaseMapIcon.UpdateIcon))]
-internal static class CommanderAirCommandAirbaseIconPatch
-{
-    private static void Postfix(AirbaseMapIcon __instance)
-    {
-        CommanderAirCommandService? airCommand = CommanderAirCommandService.Instance;
-        if (CommanderPlugin.Instance?.IsCommanderModeActive != true
-            || airCommand?.IsUiVisible != true)
-        {
-            return;
-        }
-
-        bool selectable = airCommand.IsSelectableAirbase(__instance.airbase);
-        __instance.gameObject.SetActive(DynamicMap.mapMaximized && selectable);
-        if (selectable && __instance.iconImage != null && airCommand.IsSelectedAirbase(__instance.airbase))
-        {
-            __instance.iconImage.color = GameAssets.i.HUDFriendlySelected;
-        }
     }
 }

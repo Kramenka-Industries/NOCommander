@@ -14,7 +14,6 @@ internal sealed class CommanderRadarService
     private static readonly FieldInfo? FireControlModeField = AccessTools.Field(typeof(FireControl), "targetAcquisitionMode");
     private static readonly FieldInfo? FireControlTurretsField = AccessTools.Field(typeof(FireControl), "turrets");
     private static readonly FieldInfo? TurretModeField = AccessTools.Field(typeof(Turret), "targetAcquisitionMode");
-    private static readonly MethodInfo? AircraftRpcToggleRadarMethod = AccessTools.Method(typeof(Aircraft), "RpcToggleRadar");
 
     private readonly CommanderSelectionService selectionService;
     private readonly HashSet<Unit> offlineRadarUnits = new();
@@ -100,36 +99,6 @@ internal sealed class CommanderRadarService
         }
 
         bool enable = !state.IsRadarOnline;
-        if (state.Unit is Aircraft aircraft && aircraft.radar is Radar aircraftRadar)
-        {
-            if (enable && !aircraftRadar.IsOperational())
-            {
-                SetStatus("The selected radar is damaged and cannot be activated.");
-                return;
-            }
-
-            if (aircraft.IsServer)
-            {
-                // 0.35.3 Aircraft.RpcToggleRadar is a ClientRpc that excludes the
-                // server, so update the authoritative field before notifying clients.
-                aircraftRadar.activated = enable;
-                if (AircraftRpcToggleRadarMethod != null)
-                {
-                    AircraftRpcToggleRadarMethod.Invoke(aircraft, new object[] { enable });
-                }
-            }
-            else if (aircraftRadar.activated != enable)
-            {
-                aircraft.CmdToggleRadar();
-            }
-
-            state.IsRadarOnline = aircraftRadar.activated;
-            if (state.IsRadarOnline) offlineRadarUnits.Remove(state.Unit);
-            else offlineRadarUnits.Add(state.Unit);
-            SetStatus(state.IsRadarOnline ? "Aircraft radar online." : "Aircraft radar offline.");
-            return;
-        }
-
         if (enable && !HasOperationalRadar(state.Radars))
         {
             SetStatus("The selected radar is damaged and cannot be activated.");
@@ -210,9 +179,7 @@ internal sealed class CommanderRadarService
             return;
         }
 
-        focusedState.IsRadarOnline = unit is Aircraft aircraft && aircraft.radar is Radar aircraftRadar
-            ? aircraftRadar.IsOperational() && aircraftRadar.activated
-            : IsAnyRadarOnline(focusedState.Radars);
+        focusedState.IsRadarOnline = IsAnyRadarOnline(focusedState.Radars);
         if (focusedState.Radars.Length > 0 && !focusedState.IsRadarOnline)
         {
             offlineRadarUnits.Add(unit);
@@ -435,9 +402,7 @@ internal sealed class CommanderRadarService
             Unit = unit;
             Radars = radars;
             BatteryController = batteryController;
-            IsRadarOnline = unit is Aircraft aircraft && aircraft.radar is Radar aircraftRadar
-                ? aircraftRadar.IsOperational() && aircraftRadar.activated
-                : IsAnyRadarOnline(radars);
+            IsRadarOnline = IsAnyRadarOnline(radars);
         }
 
         internal Unit Unit { get; }

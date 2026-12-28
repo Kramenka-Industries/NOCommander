@@ -16,13 +16,12 @@ internal sealed class CommanderMarkerView
     private readonly Unit unit;
     private readonly Image image;
     private readonly RectTransform rectTransform;
-    private readonly Sprite? sprite;
-    private readonly Color color;
-    private readonly Color selectedColor;
-    private readonly float baseScale;
-    private readonly bool depotMarker;
-    private readonly bool friendly;
-    private readonly TrackingInfo? trackingInfo;
+    private readonly FactionHQ localHq;
+    private Sprite? sprite;
+    private float baseScale;
+    private bool depotMarker;
+    private bool friendly;
+    private TrackingInfo? trackingInfo;
     private Image? ammoStatusImage;
     private Image? reconStatusImage;
     private bool visible;
@@ -32,22 +31,29 @@ internal sealed class CommanderMarkerView
         this.unit = unit;
         this.image = image;
         rectTransform = (RectTransform)image.transform;
-        friendly = CommanderGameAccess.IsFriendlyUnit(unit, localHq);
-        trackingInfo = friendly ? null : localHq.GetTrackingData(unit.persistentID);
-        sprite = friendly ? CommanderGameAccess.GetFriendlySprite(unit) : CommanderGameAccess.GetHostileSprite(unit);
-        color = friendly ? CommanderGameAccess.GetFriendlyColor() : CommanderGameAccess.GetHostileColor();
-        selectedColor = friendly ? CommanderGameAccess.GetSelectedFriendlyColor() : CommanderGameAccess.GetSelectedHostileColor();
-        depotMarker = CommanderGameAccess.HasFriendlyDepot(unit, unit.NetworkHQ);
-        baseScale = CommanderGameAccess.GetBaseScale(unit) * (depotMarker ? 1.25f : 1f);
-
+        this.localHq = localHq;
+        ResolveState();
         this.image.sprite = sprite;
-        this.image.color = depotMarker ? Color.Lerp(color, Color.white, 0.25f) : color;
+        this.image.color = depotMarker
+            ? Color.Lerp(GetBaseColor(selected: false), Color.white, 0.25f)
+            : GetBaseColor(selected: false);
         this.image.raycastTarget = false;
         this.image.enabled = false;
     }
 
+    /// <summary>Resolves friendly/hostile, sprite, depot and tracking state fresh: HQ and ownership can arrive after the marker is created.</summary>
+    private void ResolveState()
+    {
+        friendly = CommanderGameAccess.IsFriendlyUnit(unit, localHq);
+        trackingInfo = friendly ? null : localHq.GetTrackingData(unit.persistentID);
+        sprite = friendly ? CommanderGameAccess.GetFriendlySprite(unit) : CommanderGameAccess.GetHostileSprite(unit);
+        depotMarker = CommanderGameAccess.HasFriendlyDepot(unit, unit.NetworkHQ);
+        baseScale = CommanderGameAccess.GetBaseScale(unit) * (depotMarker ? 1.25f : 1f);
+    }
+
     internal void Update(Camera camera, bool selected)
     {
+        ResolveState();
         float alpha = GetDatalinkAlpha();
         GlobalPosition markerPosition = friendly || trackingInfo == null ? unit.GlobalPosition() : trackingInfo.GetPosition();
         if (sprite == null || alpha <= 0f || !CommanderGameAccess.TryGetWorldMarkerState(markerPosition, camera, out Vector3 screenPosition, out float distanceScale))
@@ -61,7 +67,9 @@ internal sealed class CommanderMarkerView
         rectTransform.position = screenPosition;
         rectTransform.localScale = Vector3.one * (baseScale * distanceScale);
         image.sprite = sprite;
-        Color markerColor = selected ? selectedColor : (depotMarker ? Color.Lerp(color, Color.white, 0.25f) : color);
+        Color markerColor = selected
+            ? GetBaseColor(selected: true)
+            : (depotMarker ? Color.Lerp(GetBaseColor(selected: false), Color.white, 0.25f) : GetBaseColor(selected: false));
         markerColor.a *= alpha;
         image.color = markerColor;
         image.enabled = true;
@@ -74,6 +82,33 @@ internal sealed class CommanderMarkerView
             SetStatusImagesEnabled(false);
         }
         visible = true;
+    }
+
+    /// <summary>
+    /// Marker colour is resolved every frame instead of once at construction: the starting force (and dispensed
+    /// units) are registered as Commander-owned a moment after they appear, and a client receives the ownership
+    /// list in a snapshot, so a cached colour would stay friendly blue.
+    /// </summary>
+    private Color GetBaseColor(bool selected)
+    {
+        if (!friendly)
+        {
+            return selected
+                ? CommanderGameAccess.GetSelectedHostileColor()
+                : CommanderGameAccess.GetHostileColor();
+        }
+
+        bool commanderOwned = CommanderGameAccess.IsCommanderOwned(unit);
+        if (commanderOwned)
+        {
+            return selected
+                ? CommanderGameAccess.CommanderOwnedSelectedColor
+                : CommanderGameAccess.CommanderOwnedColor;
+        }
+
+        return selected
+            ? CommanderGameAccess.GetSelectedFriendlyColor()
+            : CommanderGameAccess.GetFriendlyColor();
     }
 
     private float GetDatalinkAlpha()

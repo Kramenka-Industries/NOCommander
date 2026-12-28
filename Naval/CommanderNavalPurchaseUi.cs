@@ -51,7 +51,7 @@ internal sealed class CommanderNavalPurchaseUi
             WindowId,
             windowRect,
             DrawWindow,
-            "NAVAL REINFORCEMENTS",
+            "NAVAL RESERVE",
             CommanderUiTheme.Window);
     }
 
@@ -60,11 +60,6 @@ internal sealed class CommanderNavalPurchaseUi
         return visible && windowRect.Contains(CommanderUiScale.ScreenToGui(screenPoint));
     }
 
-    internal void ResetPosition()
-    {
-        positionInitialized = false;
-        EnsurePosition();
-    }
 
     private void DrawWindow(int windowId)
     {
@@ -72,7 +67,7 @@ internal sealed class CommanderNavalPurchaseUi
         {
             CommanderUiTheme.DrawHelpOverlay(
                 new Rect(12f, 34f, windowRect.width - 24f, 92f),
-                "Purchase a ship with faction funds, then select a water rally point on the fullscreen map. The ship enters from a clear Sea Lane near the friendly map edge and uses normal Basegame ship navigation.");
+                "Launch a ship from the naval reserve, then select a water rally point on the fullscreen map. The ship enters at our sea spawn point: the deep water at the map edge farthest from the enemy. Ships are produced by a Large Factory (shipyard).");
         }
         if (GUI.Button(
             new Rect(windowRect.width - 34f, 3f, 26f, 22f),
@@ -87,7 +82,7 @@ internal sealed class CommanderNavalPurchaseUi
         ShipDefinition? selected = service.SelectedDefinition;
         GUI.Label(
             new Rect(12f, y, windowRect.width - 24f, 24f),
-            selected != null ? $"SELECTED  {selected.unitName}" : "NO SHIPS AVAILABLE",
+            selected != null ? $"SELECTED  {selected.unitName}" : "NAVAL RESERVE EMPTY",
             CommanderUiTheme.Header);
         y += 30f;
 
@@ -117,7 +112,7 @@ internal sealed class CommanderNavalPurchaseUi
         GUI.enabled = oldEnabled && selected != null;
         if (GUI.Button(
             new Rect(12f, buttonY, windowRect.width - 24f, 38f),
-            service.AwaitingRallySelection ? "CANCEL RALLY SELECTION" : "SELECT RALLY & PURCHASE",
+            service.AwaitingRallySelection ? "CANCEL RALLY SELECTION" : "LAUNCH & SELECT RALLY",
             service.AwaitingRallySelection ? CommanderUiTheme.DangerButton : CommanderUiTheme.PrimaryButton))
         {
             if (service.AwaitingRallySelection)

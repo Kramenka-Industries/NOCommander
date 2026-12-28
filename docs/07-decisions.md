@@ -1,0 +1,537 @@
+# 07 - Decision log
+
+Every question that was open in the two question rounds is answered here. The owner's answer is quoted verbatim,
+followed by what it commits us to. Round 2 answers (D23-D39) are sectioned at the bottom, and each round-1 entry
+links to the round-2 entry that closed its open point. The ordered work plan is
+[08-implementation-plan.md](08-implementation-plan.md).
+
+## Summary table
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| D1 | Commander wallet | Mod-owned wallet, not `Player.Allocation` |
+| D2 | Multiplayer | Must work as client and server from day one |
+| D3 | Commander role ownership | One Commander per faction |
+| D4 | Starting resources | Small cash grant plus starting units, including a builder |
+| D5 | Kill rewards | 100% of the reward to the Commander, nothing to faction or player |
+| D6 | Factory prefabs | `factory_tall` (Vertical Factory) and `factory_large` (Large Factory) |
+| D7 | Production model | One fixed product per factory; a factory produces only that unit type |
+| D8 | Resupply | Ground logistics with the base game's trucks; no aircraft |
+| D9 | Naval production | Naval reserve, launched from the faction's sea spawn point (the map edge farthest from the enemy) |
+| D10 | Existing mission factories | Usable, but the Commander pays full price into his own reserve |
+| D11 | Factory construction | Instant placement first, builder-built over time is the goal |
+| D12 | Caps | 20 in reserve, 150 active units, 100 buildings, with disband to free slots |
+| D13 | Mission-placed units | Free, earn no kill income |
+| D14 | Extra infrastructure | Forward depots, helipads and airbases later |
+| D15 | SAM sites | Produced as units and driven to the area; jackknife builds only emplacements and hull-down |
+| D16 | Losses and refunds | Destroyed refunds nothing; disband/recycle returns 50% |
+| D17 | Air picture | Air units are visible, never commandable |
+| D18 | Score | Separate Commander score |
+| D19 | Enemy AI | Keep base-game AI; parity later if needed |
+| D20 | Persistence | Commander progress must save/load with the `nocampaign` save mod |
+| D21 | Cash-flow HUD | Yes, styled like the base game's credit/kill feed |
+| D22 | Infrastructure-scaled limits | Considered, deferred |
+| D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
+
+## Decisions in detail
+
+### D1 - Commander wallet is mod-owned
+
+> "B is good."
+
+The Commander's money is a mod-owned wallet, not `Player.Allocation`. See [02-economy.md](02-economy.md) for the
+data model and the reason (a shared wallet lets the Commander fund airframes, and the base wallet API is
+server-only).
+
+### D2 - Works as client and server from day one
+
+> "Make it client or server from day 0."
+
+This is the single most expensive decision in the whole design, so it shapes everything:
+
+- **Authority stays on the host.** Every state-changing action is an RPC to the server: construct, produce,
+  disband, spawn from reserve, launch ship, claim Commander.
+- **All Commander state is server-authoritative and synced**: wallet, reserve counts, production queues and
+  progress, construction progress, owned factories, owned units, caps, Commander score.
+- **The client only sends intents and renders state.** No client-side spawning, no client-side money.
+- **Base-game APIs are server-only** (`Spawner.SpawnBuilding`, `Spawner.SpawnShip`, `AddFunds`,
+  `AddSupplyUnit`, `AddAllocation`, `Factory` state writes) so any code path that touches them must run on the
+  host and be triggered by an RPC.
+- **Use the existing in-house pattern for custom messages**: the `nocampaign` mod already implements a modded
+  handshake (server chat command descriptor + hello message) plus `Mirage` custom messages that are only sent to
+  peers that announced themselves. Reuse that shape instead of inventing a new one; sending an unregistered
+  message id to a vanilla client makes Mirage disconnect them. See
+  [05-basegame-reference.md](05-basegame-reference.md#mod-message-pattern-needed-for-d2).
+- **An unmodded client in the session must not break**: it simply never sends intents and never receives
+  Commander state.
+
+The role's claim and disconnect mechanics were settled in round 2 (D23); the transport pattern in D24. The
+detailed first step is in [08-implementation-plan.md](08-implementation-plan.md).
+
+### D3 - One Commander per faction
+
+> "One commander per faction only."
+
+Faction-scoped role, server-side ownership of the slot. No shared wallets, no second Commander UI in the same
+faction.
+
+### D4 - Starting grant and starting units
+
+> "Yes he gets a small starting grant, maybe even some units (like a CEV [combat engineering vehicle, the
+> builder) to get started with building factories."
+
+At mission start the Commander gets:
+
+- A cash grant (`StartingCash`).
+- A small starting force, spawned at a friendly depot, which must include at least one builder (CEV: `HLT-E`,
+  optionally the modded `Aryx_HeavyCEV`; the Jackknife `UGVDozer1` is the second builder, see D15).
+
+These starting units are paid for by the grant, so they count as Commander-owned for kill income (unlike
+mission-placed units, D13). The composition is settled in D30.
+
+The composition is settled in D30.
+
+### D5 - Commander kills pay 100% to the Commander
+
+> "Yes a kill from a Commander unit should get 100% of the reward to the commander."
+
+The base game splits a kill reward into a faction share (`reward * playerTaxRate`) and a player share
+(`reward * (1 - playerTaxRate)`). For a kill made by a Commander-owned unit, the entire reward goes to the
+Commander wallet, nothing to `factionFunds`, nothing to the player's `Allocation`.
+
+Consequence for implementation: the kill-reward hook can no longer merely post-process the base payout; it must
+**suppress** the base payout for the Commander's damage share and pay the wallet instead. See
+[02-economy.md](02-economy.md#3-kill-rewards-d5).
+
+### D6 - Factory prefabs
+
+> "Yes, Vertical Factory (factory_tall) and Large Factory (factory_large) should be used for production."
+
+Both prefabs exist in the game's resources and are used by missions with `factoryOptions`
+(`productionType`, `productionTime`). What each may produce, and that `factory_large` doubles as the shipyard, is
+settled in D26.
+
+### D7 - One fixed product per factory
+
+> "Yes A, the commander will task the builder with 'Build Linebreaker Tank Factory' and this factory then
+> produces only tanks."
+
+The base-game model is confirmed: a factory has a single `productionUnit`. The construction order therefore
+carries two choices: the factory prefab (D6) and the product (the unit it will build). A factory can be retooled
+later only by an explicit new order, not by a free-switching queue.
+
+This also means the number of factories is the number of distinct unit types the Commander can build at once,
+which makes factories meaningful targets (already the intent of idea 3 in the brainstorm list).
+
+### D8 - Ground logistics for resupply
+
+> "Yes B. There are already ammo trucks (HLT-M, Truck2-M), fuel trucks (HLT-FT, Truck2-FT), flatbed trucks
+> (HLT-L, Truck2-L) and pulling tractor for pulling trailers (HLT-T, Truck2-T) (but no trailer pulling mechanic
+> exists yet) in the game. Also the engineering and repair vehicles Jackknife (UGVDozer1) and the way bigger
+> HLT CEV (HLT-E) and optional the modded armored CEV (Aryx_HeavyCEV)."
+
+Resupply is ground logistics using the base game's own truck families (amphibious `HLT-*` and wheeled
+`Truck2-*`):
+
+| Role | Units |
+| --- | --- |
+| Ammunition | `HLT-M`, `Truck2-M` |
+| Fuel | `HLT-FT`, `Truck2-FT` |
+| Flatbed / cargo | `HLT-L`, `Truck2-L` |
+| Tractor (trailer pulling) | `HLT-T`, `Truck2-T` (no base-game trailer pulling; the mod already implements trailer relocation) |
+| Engineering / repair / build | `UGVDozer1` (Jackknife), `HLT-E` (HLT CEV), optional modded `Aryx_HeavyCEV` |
+
+Useful base-game support found while checking this: ammo trucks carry a `Rearmer` plus `RearmVehicleAI` and are
+dispatched by `FactionHQ.RearmMissionController` to requesting units within range, so "ammo truck drives to the
+front and rearms the unit" is largely base-game behaviour the Commander only has to own and task. See
+[05-basegame-reference.md](05-basegame-reference.md#ground-logistics).
+
+Trailer pulling stays a mod responsibility (current `CommanderMobileEmplacementService`).
+
+### D9 - Naval reserve and sea spawn point
+
+> "Yes it goes into the naval reserve and is then called in from the sea-lane entry point of the faction (to be
+> defined where this is)."
+
+The pipeline is: shipyard produces → naval reserve → Commander orders launch → ship spawns at the faction's
+**sea spawn point** → ordered to the selected rally point.
+
+The **sea spawn point** is defined by the mod and is unrelated to the game's own `LevelInfo.seaLanes` network
+(that is the NPC ship navigation graph). It is the deep water on the map edge farthest from the enemy, computed by
+the mod itself (D29). The base game has **no naval factory at
+all** (`FactoryType.Ships` is declared but never used and `ShipDefinition` cannot enter the faction vehicle
+supply), so naval production is 100% mod-owned.
+
+### D10 - Existing mission factories are usable at full price
+
+> "Yes he can use them but pays full price for the units produced into his own reserve instead of the faction
+> reserve."
+
+A factory placed by the mission can be tasked by the Commander: production is redirected into the Commander
+reserve and charged at full price. Note this **diverts** the faction's own output (the unit goes to the
+Commander, not to the faction reserve), which is what "instead of the faction reserve" says. Confirmed in D27.
+
+### D11 - Construction: instant first, builder-built as the goal
+
+> "Yes, start with A but B is the goal, like any good RTS the builder will build the factory up over time,
+> gives the enemy time to react and the commander something to protect and worry about."
+
+First iteration: instant factory placement, money is the cost, unit production is the time cost.
+Goal: the builder (CEV / Jackknife) must physically construct the factory over a build time, and the site is
+vulnerable while it rises. The mod already has the scaffold for this (work phases, travel time, terrain
+difficulty, worker inventory in `CommanderSamSiteConstruction`), so the machinery exists — it only has to be
+retargeted from SAM sites to factories (D15).
+
+### D12 - Caps
+
+> "Lets use a cap of max 20 units in reserve and max 150 unit active on the field, max 100 buildings. This also
+> means we need an option to dispand a unit to get the slot back."
+
+Hard caps, all three configurable:
+
+| Limit | Value |
+| --- | --- |
+| Reserve | 20 units |
+| Active units on the field | 150 |
+| Buildings | 100 |
+
+Because the caps are hard, "disband" is a first-class action, not a convenience: the player must be able to
+free a slot. Disband is the recycle flow from D16 (drive a unit back into a depot, get 50% of production cost
+back). What counts against each cap is settled in D25: Commander-constructed units and buildings only.
+
+### D13 - Mission-placed units are free
+
+> "Yes they are free and earn no income."
+
+They still obey orders, still occupy a slot against the active-unit cap, and never earn kill income.
+
+### D14 - Extra infrastructure comes later
+
+> "Big Yes later, lets build the core first. Also helo and airbases should be possible at a later time to reuse
+> a piece of road as runway."
+
+Later construction list: forward depots, repair/ammo points, helipads, airbases (road as runway). These are
+faction infrastructure that the base game AI also uses — building an airbase is not "aircraft command" and does
+not conflict with [04-aircraft-exclusion.md](04-aircraft-exclusion.md).
+
+### D15 - SAM sites are produced units; jackknife builds emplacements and hull-down
+
+> "SAM sites are built as units and then driven from the vehicle depot to the area. Jackknife can only build
+> Emplacements and Hull Down fortifications."
+
+This **replaces** the current SAM site construction feature. Today the mod has jackknifes assemble a whole site
+(control tower, radars, launchers) at a chosen spot. Under the new design:
+
+- A SAM site is a *unit* (or a small group of units) produced by a factory, taken from the reserve at a depot,
+  and driven to the area under its own power — like any other ground unit.
+- The Jackknife's build capability is limited to **emplacements** (`Emplacement1_23mm`-style objects) and
+  **hull-down fortifications** (`HullDown2`-style objects), both of which exist in the base game's mission
+  assets.
+- Therefore the SAM site analyzer/construction system (`SamSites/`) is not "kept with the aircraft ammunition
+  removed" any more — most of it is superseded. It should be reduced to whatever is still needed for the
+  jackknife's earthworks role.
+
+### D16 - Refunds: nothing on destruction, 50% on disband
+
+> "Destroyed factories and units refund nothing. A dispanded unit (returning to a vehicle depot and getting
+> 'recycled') should return 50% of its production cost."
+
+Recycle flow: unit drives to a friendly depot → player orders disband → unit is removed from the world, the
+active-unit slot is freed, and the Commander wallet receives 50% of the cost paid to produce it. Nothing is
+refunded for destruction, and a destroyed factory loses its in-progress unit.
+
+### D17 - Air picture is read-only
+
+> "Yes he sees the air units but can not order them."
+
+Base-game intel visibility for aircraft stays; no Commander orders, missions, purchases, or rearm paths for
+aircraft. See [04-aircraft-exclusion.md](04-aircraft-exclusion.md).
+
+### D18 - Separate Commander score
+
+> "Yes do a separate commander score."
+
+A Commander score tracked by the mod (fed by the same reward-score values the base game computes for kills, and
+optionally by construction/production milestones), displayed in the Commander UI. It must not be written into
+`Player.PlayerScore`, which stays a record of the player's flying. Effect scope is settled in D38: display only.
+
+### D19 - Keep the base-game AI for now
+
+> "Yes keep base game AI for now, we might have to add some 'feature parity' later to keep the AI commander
+> competitve and challenging."
+
+No AI-side economy. Flag: a factory-driven human commander with hard caps may eventually out-produce or
+under-produce the base AI; parity work is a later milestone.
+
+### D20 - Persistence with the `nocampaign` save mod
+
+> "Yes, and there is a separate Save/Load mod here: '/home/rafael/Documents/dotnet/nocampaign' that we have to
+> take into account that our commander progress can be saved and loaded neatly (but if the mod is not present
+> nothing of that sort has to be done)"
+
+Commander state that must survive a save/load: wallet cash, reserve counts, owned-unit and owned-factory
+registries, production queues and progress, construction progress, Commander score, caps state, the Commander
+slot owner.
+
+How `nocampaign` saves: a mission JSON snapshot plus a `savegame_state.json` DTO (`SaveGameState`, version 1)
+with per-unit `UnitState` entries keyed by `UniqueName` (including a `FactoryState` for buildings) and per-player
+`PlayerState`. It has **no extension point for other mods' state yet**, so one has to be agreed: the cleanest is
+an opaque `Dictionary<string, string>` section keyed by mod id that other mods read and write through a small
+shared contract (NOCommander must not hard-reference the assembly — resolve it by reflection and no-op when
+absent).
+
+The contract is settled in D34: `nocampaign` gets the per-mod extension point, this mod resolves it by
+reflection.
+
+### D21 - Cash-flow HUD
+
+> "Yes, like the kill tracker of the base game."
+
+A scrolling feed in the Commander UI (the base game's `MessageFeed` is the reference for behaviour) with lines
+like `+1200 income`, `-4200 production: MBT`, `+380 kill: MBT`, `+2100 disband: MBT (50%)`.
+
+### D22 - Infrastructure-scaled limits
+
+> "Worth a consideration at a later date."
+
+Not in scope, but noted: D12 sets hard caps; an infrastructure-driven soft cap is a later refinement.
+
+## Brainstorm items that were not answered
+
+These remain as ideas only, neither confirmed nor rejected:
+
+1. **Factory as a strategic target** - implied yes by D11 ("the commander something to protect and worry about").
+2. **Damage-based kill credit** - still the natural implementation for D5.
+3. **Production as a signal** - recon can see a factory rising; consistent with D11.
+4. **Capture mechanics** - capturing an enemy factory and producing their vehicles.
+5. **Emergency measures** - a free emergency factory if the Commander is ever completely dead.
+
+---
+
+# Round 2 decisions (D23 - D39)
+
+These answer the round-2 questions. They are grouped by area and keep the owner's wording.
+
+## Role and networking
+
+### D23 - The Commander role is claimed, not assigned
+
+> "Yes as recommended."
+
+A player claims the role explicitly with a button; the server authorises it. The wallet, reserve and all other
+Commander state belong to the **faction**, not to the player: if the Commander disconnects, everything keeps
+running (income, production, timers) and the role is free to be claimed again. The role can also be released
+voluntarily.
+
+Consequence for the state model: the Commander state is keyed by faction, with a separate `CommanderPlayerId`
+(the claimant) that can be empty.
+
+### D24 - Own handshake and messages, copying the `nocampaign` pattern
+
+> "Yes keep it separate but reuse the nocampaign pattern."
+
+NOCommander registers its own server chat command descriptor plus its own Mirage message types. No dependency on
+`nocampaign` for networking; the only thing the two mods share is the persistence contract (D33).
+
+The pattern to copy is documented in [05-basegame-reference.md](05-basegame-reference.md#mod-message-pattern-needed-for-d2):
+`ChatCommands.RegisterServerCommand` as the discovery signal, a hello message from modded clients only, message
+ids registered through `MessagePacker.RegisterMessage<T>()` with writer/reader delegates, and a hard rule that a
+message is never sent to a peer that has not announced itself (Mirage disconnects a player whose error bucket
+overflows on unknown ids).
+
+## Caps
+
+### D25 - Caps count Commander-constructed units only
+
+> "The 150 are only the commander constructed units we do not count preset units by the map as this is wildly
+> different per map. Reserve is a single total. Buildings count only commander constructed."
+
+The three caps (D12) therefore bound one bookkeeping set: the units and buildings the Commander paid for.
+
+| Cap | Counts |
+| --- | --- |
+| 150 active units | Commander-produced units (and the starting force, see below) |
+| 20 reserve | One total across all definitions |
+| 100 buildings | Commander-constructed structures only |
+
+Excluded from every cap: units placed by the map at mission start, captured units, and base-game AI-deployed
+faction units (D37).
+
+Because the field cap now tracks the same set as the ownership registry (D5), the "live friendly census" risk from
+round 1 disappears: the cap is a count of `CommanderOwnedUnits` that are still alive.
+
+One clarification to settle in code: the starting force (D4) is spawned by the Commander, so it counts; it is only
+four units.
+
+## Factories
+
+### D26 - Factory prefabs: `factory_large` is also the shipyard
+
+> "Neither produces ships by default (only ground units, airframes and nuclear warheads (but those should be
+> produced in the enrichment plant enrichmentPlant1)), there also exists the refinery refinery_main. Use the
+> factory_large to produce ships."
+
+- `factory_tall` and `factory_large` both produce ground units (and, in the base game, airframes and warheads) -
+  the Commander only ever uses the ground path.
+- **The shipyard is `factory_large` with mod-owned ship production** (D9), since the base game has no ship
+  factory and `FactoryType.Ships` is unused.
+- Warheads belong to the base game's `enrichmentPlant1`, not to a Commander factory. `refinery_main` also exists.
+  Neither is in the Commander's construction list for now (see
+  [08-implementation-plan.md](08-implementation-plan.md#residual-questions)).
+
+### D27 - One product per factory, taken over factories divert their output
+
+> "Yes the output is diverted while tasked, no double production."
+
+Tasking a mission factory (D10) redirects everything it produces into the Commander reserve at full price. The
+faction receives nothing from it while tasked; it cannot serve both. It can be released again, which returns it to
+the base game's faction supply.
+
+### D28 - Every builder can build everything, at different rates
+
+> "Start with they all can build all kinds of buildings but at different rates (their current repair rates are
+> build rates) for later."
+
+No per-vehicle build-role restriction for now: `UGVDozer1` (Jackknife), `HLT-E` (HLT CEV) and the optional modded
+`Aryx_HeavyCEV` can all build any Commander structure, each at a speed taken from its own existing `Repairer`
+rate. That makes the build speed a per-prefab property the mod reads at runtime instead of a table it invents.
+
+This supersedes the D15 split ("jackknife only earthworks") as an *exclusive* rule: the earthworks stay a
+capability, but the restriction is deferred.
+
+### D29 - Sea spawn point: computed by the mod, one per faction
+
+> "Yes use the current computed entry point for now, B later."
+
+Launch ships from the faction's **sea spawn point**: the deep, unobstructed water on the map edge farthest from
+the enemy, tie-broken towards a friendly airbase and towards the border. The mod determines it itself by sampling
+the whole map border; the game's sea-lane network is not used for it (it holds inland and out-of-bounds waypoints).
+It is computed once per faction per map and cached; a manual per-faction override is a later improvement.
+
+## Starting force
+
+### D30 - Starting force composition
+
+> "One CEV, one flatbed, one AFV6 AA (6x6_1_AA) and one AFV6 AT (6x6_1_AT)."
+
+At mission start, at a friendly depot: one CEV (builder), one flatbed truck, one `6x6_1_AA` (anti-air AFV) and one
+`6x6_1_AT` (anti-tank AFV), plus the cash grant (D4). Both unit codes exist in the game's mission data.
+
+## Production list and nuclear launchers
+
+### D31 - Production list is the faction's vehicle list; nuclear launchers need warheads
+
+> "Yes whole vehicle list filtered by faction. Nuclear launcher need warheads that they consume and need to be
+> produced from a vehicle depot inside the range of an airbase with warheads (a nuclear ballistic missile
+> launcher consumes two warheads, the mod added hypersonic nuclear missile launcher consumes one warhead)."
+
+The factory product list is the faction's vehicle roster, not every definition in the encyclopedia.
+
+New mechanic for nuclear-capable launchers - they are produced like any other unit but with an extra condition:
+
+- The **depot** that dispenses the launcher must sit inside the radius of a friendly airbase that has warheads.
+- The launcher consumes its warhead cost (base-game nuclear ballistic launcher: 2; the mod-added hypersonic
+  nuclear missile launcher: 1) from that airbase's warhead stores on production/spawn.
+- No warheads in range, no launcher.
+
+Base-game facts behind it: warheads live in `WarheadStorage` buildings attached to an `Airbase`
+(`Airbase.stores`, `GetWarheads()`, `RemoveWarheads(n)`), the faction's total is
+`FactionHQ.GetWarheadStockpile()`, and the base game already applies the same "rearmer inside the airbase radius"
+rule when it loads nuclear rounds (`Rearmer` checks `nearestAirbase.GetWarheads()` inside the airbase radius).
+
+### D32 - Production times per category
+
+> "Yes per category production time with global multiplier. Later maybe a per unit production time. Use your
+> recommended times as first default to test."
+
+Per-category defaults, with a global `ProductionTimeMultiplier`, replacing the base game's 900 s default:
+
+| Category | Seconds |
+| --- | --- |
+| Truck | 60 |
+| Light vehicle | 90 |
+| AFV | 120 |
+| Artillery / SAM | 150 |
+| MBT | 180 |
+| Ship | 300 |
+
+A per-definition override is a later refinement; the data model should already allow it.
+
+### D40 - Wargame command schema supersedes earlier control decisions
+
+> Owner instruction: the new controls and features in [ui/wargame-commands.md](ui/wargame-commands.md) supersede all
+> previous decided plans where they conflict; if a newly assigned hotkey conflicts with an existing hotkey, the
+> existing hotkey is unbound.
+
+Consequences:
+
+- The per-unit order hotkeys are the wargame console defaults: `Q` ATTACK, `E` STOP, `T` FIRE POS, `F` MOVE FAST,
+  `G` REVERSE. Earlier per-unit hotkeys that conflict (`Q` STOP, `E` HOLD, `F` AI, `G` depot rally) are unbound on a
+  unit selection; contextual non-unit actions retain their own keys unless they collide.
+- Order input follows the wargame schema: right-click move/attack, right-drag facing, Shift-queue, STOP clears the
+  queue, Tab cycles by type, Ctrl+click selects same type, control groups 0-9 with Shift+Ctrl add.
+- Camera: WASD/arrows pan, wheel zoom including hover-unit follow zoom, middle-drag rotates, Space jumps to the last
+  flare or friendly unit loss. This supersedes UI-4's middle-drag pan/Alt+middle look defaults where they conflict.
+- New features scheduled under M11: unit console orders, ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, queued orders,
+  enemy right-click attack, right-drag facing, hover line-of-fire, `I` unit information panel, four flare types with
+  map/audio alerts.
+- Existing UI-4 bindings that conflict are unbound during M11 implementation, not silently double-bound.
+
+## Deletion policy
+
+### D33 - Lean slate: delete aggressively
+
+> "Delete as much as possible of dead code to work on a lean and clean slate, only keep if absolutely necessary
+> and useful."
+
+`SamSites/` (analyzer, site layout, logistics, core registry) is deleted rather than reduced; the
+`AirCommand/`, `Supply/` helicopter stack and `CommanderTerrainFlightPlanner` go with it. Only plumbing that is
+provably reused (for example the `Repairer` rate lookup for build speed, if the reader needs it) is extracted
+before deletion.
+
+## Persistence
+
+### D34 - The `nocampaign` extension point will be implemented
+
+> "Yes, implement the addition in nocampaign."
+
+`nocampaign` gets the opaque per-mod section in its savegame state (option A of the round-2 question), and
+NOCommander resolves it by reflection so nothing fails when `nocampaign` is absent. Coordinates with D20.
+
+### D35 - Refund is based on the price paid
+
+> "Yes."
+
+Each produced unit remembers the amount actually charged; disband returns 50% of that number (D16).
+
+## Disband, score, AI
+
+### D36 - Disband is ordered from the selection bar
+
+> "Yes as recommended"
+
+The disband order is given anywhere from the selection bar; the unit then drives to the nearest friendly depot,
+disappears on arrival and pays out. Dying on the way = no refund.
+
+### D37 - Base-game AI-deployed vehicles are friendly but not the Commander's
+
+> "They are friendly, commandable (but the AI faction commander probalby reorders them), no kill income and not
+> counting against cap just like the preplaced map units."
+
+Vehicles the base game AI deploys from the faction reserve can be commanded by the player (the AI may re-order
+them again), earn no kill income, and do not count against any cap. The faction's own `VehicleSupply` pipeline
+stays exactly as it is (D39).
+
+### D38 - Commander score is display-only
+
+> "Yes as recommended"
+
+The separate Commander score (D18) is shown in the Commander UI and has no gameplay effect. It stays a field so
+it can gate later.
+
+### D39 - The base-game faction vehicle supply is untouched
+
+> "Yes leave it untouched its a separate pipeline to our commander."
+
+`FactionHQ.VehicleSupply` + `DeployVehicles` keep running for the faction and its AI. The Commander's pipeline
+(production -> reserve -> depot) only ever intercepts the factories and depots it owns or has tasked.

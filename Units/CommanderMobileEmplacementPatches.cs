@@ -14,15 +14,7 @@ internal static class CommanderMobileEmplacementDestinationPatch
     {
         try
         {
-            // A destroyed or never-attached command component is not a blocked destination:
-            // the base game reaches SetDestination from AI code paths that can outlive it.
-            if (__instance == null)
-            {
-                return true;
-            }
-
-            return !CommanderMobileEmplacementService.ShouldBlockDestination(__instance)
-                && !CommanderSamSiteService.ShouldBlockConstructionDestination(__instance);
+            return !CommanderMobileEmplacementService.ShouldBlockDestination(__instance);
         }
         catch (System.Exception exception)
         {

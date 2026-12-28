@@ -1,5 +1,6 @@
 using BepInEx.Configuration;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
@@ -11,135 +12,280 @@ internal static class CommanderSettings
 
     internal static float UiScale { get; set; } = 1.5f;
     internal static bool ModEnabled { get => Get("General", "Enabled", true); set => Set("General", "Enabled", value); }
-    internal static bool LimitToFactoryVehicles { get => Get("Gameplay", "LimitToFactoryVehicles", false); set => Set("Gameplay", "LimitToFactoryVehicles", value); }
-    internal static bool ShowCommandButton { get => Get("UI", "ShowCommandButton", true); set => Set("UI", "ShowCommandButton", value); }
-    internal static bool ShowFactionMoney { get => Get("UI", "ShowFactionMoney", true); set => Set("UI", "ShowFactionMoney", value); }
+    // Multiplier on top of the automatic resolution preset (CommanderUiScale.DisplayScale). 2 doubles the
+    // whole HUD including its text, because everything is drawn through one GUI.matrix scale.
+    internal static float HudScale { get => Get("UI", "HudScale", 2f); set => Set("UI", "HudScale", value); }
     internal static bool ShowTacticalMap { get => Get("UI", "ShowTacticalMap", true); set => Set("UI", "ShowTacticalMap", value); }
-    internal static bool ShowSelectionBar { get => Get("UI", "ShowSelectionBar", true); set => Set("UI", "ShowSelectionBar", value); }
-    internal static bool ShowPinnedUnits { get => Get("UI", "ShowPinnedUnits", true); set => Set("UI", "ShowPinnedUnits", value); }
-    internal static bool ShowUnitSystems { get => Get("UI", "ShowUnitSystems", true); set => Set("UI", "ShowUnitSystems", value); }
-    internal static bool ShowDepotUi { get => Get("UI", "ShowDepotUi", true); set => Set("UI", "ShowDepotUi", value); }
-    internal static bool ShowSupplyUi { get => Get("UI", "ShowSupplyUi", true); set => Set("UI", "ShowSupplyUi", value); }
-    internal static bool ShowAirCommandUi { get => Get("UI", "ShowAirCommandUi", true); set => Set("UI", "ShowAirCommandUi", value); }
     internal static bool ShowNavalUi { get => Get("UI", "ShowNavalUi", true); set => Set("UI", "ShowNavalUi", value); }
-    internal static bool ShowSamAnalyzerUi { get => Get("UI", "ShowSamAnalyzerUi", true); set => Set("UI", "ShowSamAnalyzerUi", value); }
     internal static bool ShowWorldMarkers { get => Get("UI", "ShowWorldMarkers", true); set => Set("UI", "ShowWorldMarkers", value); }
     internal static float LineThickness { get => Get("UI", "LineThickness", 8f); set => Set("UI", "LineThickness", value); }
 
     internal static float MoveSpacing { get => Get("Controls", "MoveSpacing", 50f); set => Set("Controls", "MoveSpacing", value); }
     internal static string MoveFormation { get => Get("Controls", "MoveFormation", "Circular"); set => Set("Controls", "MoveFormation", value); }
-    internal static int SamScanQueriesPerFrame { get => Get("SAM Analyzer", "RaycastsPerFrame", 64); set => Set("SAM Analyzer", "RaycastsPerFrame", value); }
+
+    // RTS fixed-perspective camera (UI-4). WASD and edge scroll pan, the wheel zooms along the cursor ray,
+    // middle-mouse drag pans, and Ctrl+middle drag orbits the ground point under the screen centre at a fixed pitch.
+    internal static bool EdgeScrollEnabled { get => Get("Controls", "EdgeScrollEnabled", true); set => Set("Controls", "EdgeScrollEnabled", value); }
+    internal static float CameraPanSpeedMultiplier { get => Get("Controls", "CameraPanSpeedMultiplier", 15f); set => Set("Controls", "CameraPanSpeedMultiplier", value); }
+    internal static float EdgeScrollMarginPixels { get => Get("Controls", "EdgeScrollMarginPixels", 12f); set => Set("Controls", "EdgeScrollMarginPixels", value); }
+    internal static float CameraZoomStep { get => Get("Controls", "CameraZoomStep", 0.18f); set => Set("Controls", "CameraZoomStep", value); }
+    internal static float CameraMinAltitude { get => Get("Controls", "CameraMinAltitude", 120f); set => Set("Controls", "CameraMinAltitude", value); }
+    internal static float CameraMaxAltitude { get => Get("Controls", "CameraMaxAltitude", 4500f); set => Set("Controls", "CameraMaxAltitude", value); }
 
     internal static KeyboardShortcut PrimaryAction { get => GetShortcut("PrimaryAction", KeyCode.Mouse0, "Select units and place world targets."); set => Set("Keybinds", "PrimaryAction", value); }
     internal static KeyboardShortcut SecondaryAction { get => GetShortcut("SecondaryAction", KeyCode.Mouse1, "Issue move orders."); set => Set("Keybinds", "SecondaryAction", value); }
     internal static KeyboardShortcut AddToSelection { get => GetShortcut("AddToSelection", KeyCode.LeftShift, "Hold while selecting to add units."); set => Set("Keybinds", "AddToSelection", value); }
-    internal static KeyboardShortcut RepeatDeployment { get => GetShortcut("RepeatDeployment", KeyCode.LeftShift, "Hold while placing a supply target to repeat the deployment."); set => Set("Keybinds", "RepeatDeployment", value); }
-    internal static KeyboardShortcut DeleteUnitModifier { get => GetShortcut("DeleteUnitModifier", KeyCode.LeftAlt, "Hold to turn PIN into DEL."); set => Set("Keybinds", "DeleteUnitModifier", value); }
     internal static KeyboardShortcut CameraCenterFollow { get => GetShortcut("CameraCenterFollow", KeyCode.Space, "Tap to center; hold to center and follow."); set => Set("Keybinds", "CameraCenterFollow", value); }
-    internal static KeyboardShortcut ToggleUi { get => GetShortcut("ToggleUi", KeyCode.H, "Cycle visible, Commander UI hidden, and all UI hidden."); set => Set("Keybinds", "ToggleUi", value); }
-    internal static KeyboardShortcut CameraForward { get => GetShortcut("CameraForward", KeyCode.W, "Move the Commander camera forward."); set => Set("Keybinds", "CameraForward", value); }
-    internal static KeyboardShortcut CameraBackward { get => GetShortcut("CameraBackward", KeyCode.S, "Move the Commander camera backward."); set => Set("Keybinds", "CameraBackward", value); }
-    internal static KeyboardShortcut CameraLeft { get => GetShortcut("CameraLeft", KeyCode.A, "Move the Commander camera left."); set => Set("Keybinds", "CameraLeft", value); }
-    internal static KeyboardShortcut CameraRight { get => GetShortcut("CameraRight", KeyCode.D, "Move the Commander camera right."); set => Set("Keybinds", "CameraRight", value); }
-    internal static KeyboardShortcut CameraUp { get => GetShortcut("CameraUp", KeyCode.Q, "Move the Commander camera upward."); set => Set("Keybinds", "CameraUp", value); }
-    internal static KeyboardShortcut CameraDown { get => GetShortcut("CameraDown", KeyCode.E, "Move the Commander camera downward."); set => Set("Keybinds", "CameraDown", value); }
-    internal static KeyboardShortcut CameraFreeLook { get => GetShortcut("CameraFreeLook", KeyCode.Mouse2, "Hold while moving the mouse to look around in Commander mode."); set => Set("Keybinds", "CameraFreeLook", value); }
+    internal static KeyboardShortcut ToggleUi { get => GetShortcut("ToggleUi", KeyCode.U, "Cycle visible, Commander UI hidden, and all UI hidden."); set => Set("Keybinds", "ToggleUi", value); }
+    internal static KeyboardShortcut CameraForward { get => GetShortcut("CameraForward", KeyCode.W, "Pan the Commander camera forward."); set => Set("Keybinds", "CameraForward", value); }
+    internal static KeyboardShortcut CameraBackward { get => GetShortcut("CameraBackward", KeyCode.S, "Pan the Commander camera backward."); set => Set("Keybinds", "CameraBackward", value); }
+    internal static KeyboardShortcut CameraLeft { get => GetShortcut("CameraLeft", KeyCode.A, "Pan the Commander camera left."); set => Set("Keybinds", "CameraLeft", value); }
+    internal static KeyboardShortcut CameraRight { get => GetShortcut("CameraRight", KeyCode.D, "Pan the Commander camera right."); set => Set("Keybinds", "CameraRight", value); }
+    internal static KeyboardShortcut CameraRotateLeft { get => GetShortcut("CameraRotateLeft", KeyCode.None, "Rotate the Commander camera left (also Ctrl+middle drag)."); set => Set("Keybinds", "CameraRotateLeft", value); }
+    internal static KeyboardShortcut CameraRotateRight { get => GetShortcut("CameraRotateRight", KeyCode.None, "Rotate the Commander camera right (also Ctrl+middle drag)."); set => Set("Keybinds", "CameraRotateRight", value); }
+    internal static KeyboardShortcut CameraDragPan { get => GetShortcut("CameraDragPan", KeyCode.Mouse2, "Hold and drag to pan the Commander camera."); set => Set("Keybinds", "CameraDragPan", value); }
+    internal static KeyboardShortcut CameraFreeLook { get => GetShortcut("CameraFreeLook", KeyCode.Mouse2, "Hold with the modifier while moving the mouse to look around in Commander mode.", KeyCode.LeftAlt); set => Set("Keybinds", "CameraFreeLook", value); }
     internal static KeyboardShortcut CameraBoost { get => GetShortcut("CameraBoost", KeyCode.LeftShift, "Hold for faster Commander camera movement."); set => Set("Keybinds", "CameraBoost", value); }
 
-    internal static string AirCommandMode { get => Get("Air Command", "MissionMode", "AirGuard"); set => Set("Air Command", "MissionMode", value); }
-    internal static string AirLoadoutBalance { get => Get("Air Command", "LoadoutBalance", "Primary"); set => Set("Air Command", "LoadoutBalance", value); }
-    internal static float AirTargetAltitude { get => Get("Air Command", "TargetAltitude", 0f); set => Set("Air Command", "TargetAltitude", value); }
-    internal static bool AirGuardTargetOrdnance { get => Get("Air Command", "AirGuardTargetOrdnance", false); set => Set("Air Command", "AirGuardTargetOrdnance", value); }
-    internal static bool AradSaturationAttack { get => Get("Air Command", "AradSaturationAttack", false); set => Set("Air Command", "AradSaturationAttack", value); }
-    internal static bool AirIncludeInternalCannons { get => Get("Air Command", "IncludeInternalCannons", true); set => Set("Air Command", "IncludeInternalCannons", value); }
-    internal static float AwacsRadiusKm { get => Get("Air Command", "AwacsRadiusKm", 60f); set => Set("Air Command", "AwacsRadiusKm", value); }
-    internal static float CasRadiusKm { get => Get("Air Command", "CasRadiusKm", 20f); set => Set("Air Command", "CasRadiusKm", value); }
-    internal static float AirGuardRadiusKm { get => Get("Air Command", "AirGuardRadiusKm", 30f); set => Set("Air Command", "AirGuardRadiusKm", value); }
-    internal static float AradRadiusKm { get => Get("Air Command", "AradRadiusKm", 50f); set => Set("Air Command", "AradRadiusKm", value); }
-    internal static float StrikeRadiusKm { get => Get("Air Command", "StrikeRadiusKm", 80f); set => Set("Air Command", "StrikeRadiusKm", value); }
 
-    internal static bool SpawnCostEnabled { get => Get("Balance.VehicleSpawn", "Enabled", true); set => Set("Balance.VehicleSpawn", "Enabled", value); }
-    internal static float SpawnCostMultiplier { get => Get("Balance.VehicleSpawn", "CostMultiplier", 1.0f); set => Set("Balance.VehicleSpawn", "CostMultiplier", value); }
-    internal static float SpawnCostOverride { get => Get("Balance.VehicleSpawn", "CostOverride", -1f); set => Set("Balance.VehicleSpawn", "CostOverride", value); }
+    // Commander economy (docs/02-economy.md). The payout mirrors the base game's per-player share of
+    // regularIncome, which is 2.5 per 30 s in a typical mission, so IncomeMultiplier is the main tuning knob.
+    internal static float IncomeIntervalSeconds { get => Get("Balance.CommanderEconomy", "IncomeIntervalSeconds", 30f); set => Set("Balance.CommanderEconomy", "IncomeIntervalSeconds", value); }
+    internal static float IncomeMultiplier { get => Get("Balance.CommanderEconomy", "IncomeMultiplier", 1f); set => Set("Balance.CommanderEconomy", "IncomeMultiplier", value); }
+    internal static float IncomeFallbackRegular { get => Get("Balance.CommanderEconomy", "IncomeFallbackRegular", 5f); set => Set("Balance.CommanderEconomy", "IncomeFallbackRegular", value); }
+    // 350 covers any factory (120/200) with enough left for its first production cycle.
+    internal static float StartingCash { get => Get("Balance.CommanderEconomy", "StartingCash", 350f); set => Set("Balance.CommanderEconomy", "StartingCash", value); }
+    internal static float KillRewardMultiplier { get => Get("Balance.CommanderEconomy", "KillRewardMultiplier", 1f); set => Set("Balance.CommanderEconomy", "KillRewardMultiplier", value); }
+    internal static string StartingForce { get => Get("Balance.CommanderEconomy", "StartingForce", "HLT-E,Truck2-L,6x6_1_AA,6x6_1_AT"); set => Set("Balance.CommanderEconomy", "StartingForce", value); }
 
-    internal static bool AirCooldownEnabled { get => Get("Balance.AirCommand", "CooldownEnabled", true); set => Set("Balance.AirCommand", "CooldownEnabled", value); }
-    internal static float CasCooldownSeconds { get => Get("Balance.AirCommand", "CasCooldownSeconds", 180f); set => Set("Balance.AirCommand", "CasCooldownSeconds", value); }
-    internal static float AirGuardCooldownSeconds { get => Get("Balance.AirCommand", "AirGuardCooldownSeconds", 120f); set => Set("Balance.AirCommand", "AirGuardCooldownSeconds", value); }
-    internal static float AradCooldownSeconds { get => Get("Balance.AirCommand", "AradCooldownSeconds", 240f); set => Set("Balance.AirCommand", "AradCooldownSeconds", value); }
-    internal static float StrikeCooldownSeconds { get => Get("Balance.AirCommand", "StrikeCooldownSeconds", 300f); set => Set("Balance.AirCommand", "StrikeCooldownSeconds", value); }
-    internal static float AwacsCooldownSeconds { get => Get("Balance.AirCommand", "AwacsCooldownSeconds", 180f); set => Set("Balance.AirCommand", "AwacsCooldownSeconds", value); }
+    // Temporary M3 debug harness: the definition the debug key puts into the reserve.
+    internal static string DebugReserveUnit { get => Get("Debug", "ReserveUnit", "6x6_1_AT"); set => Set("Debug", "ReserveUnit", value); }
 
-    internal static float AmmoLowThresholdPercent { get => Get("Balance.Supply", "AmmoLowThresholdPercent", 0.3f); set => Set("Balance.Supply", "AmmoLowThresholdPercent", value); }
-    internal static bool AutoResupplyEnabled { get => Get("Balance.Supply", "AutoResupplyEnabled", true); set => Set("Balance.Supply", "AutoResupplyEnabled", value); }
-    internal static float ResupplyCooldownSeconds { get => Get("Balance.Supply", "ResupplyCooldownSeconds", 60f); set => Set("Balance.Supply", "ResupplyCooldownSeconds", value); }
+    // Temporary test-build gift: `Key:Count,Key:Count` put into the Commander reserve on the first claim, so the
+    // reinforce panel and naval launch can be tested without waiting for production. Set to empty to disable.
+    internal static string StartingReserve { get => Get("Debug", "StartingReserve", "Corvette1:2,MBT1:2"); set => Set("Debug", "StartingReserve", value); }
 
-    internal static bool ConstructionTimeScalingEnabled { get => Get("Balance.SAMConstruction", "TimeScalingEnabled", true); set => Set("Balance.SAMConstruction", "TimeScalingEnabled", value); }
-    internal static float BaseConstructionDuration { get => Get("Balance.SAMConstruction", "BaseDuration", 30f); set => Set("Balance.SAMConstruction", "BaseDuration", value); }
-    internal static float TerrainDifficultyMultiplierMax { get => Get("Balance.SAMConstruction", "TerrainDifficultyMax", 2.0f); set => Set("Balance.SAMConstruction", "TerrainDifficultyMax", value); }
-    internal static float DistanceDifficultyMultiplierMax { get => Get("Balance.SAMConstruction", "DistanceDifficultyMax", 1.5f); set => Set("Balance.SAMConstruction", "DistanceDifficultyMax", value); }
-    internal static bool ConstructionVulnerabilityEnabled { get => Get("Balance.SAMConstruction", "VulnerabilityEnabled", true); set => Set("Balance.SAMConstruction", "VulnerabilityEnabled", value); }
+    // Construction (D11). The money is the cost; build time is proportional to cost through
+    // ConstructionSecondsPerCash, with a floor so a cheap emplacement still takes a moment to build.
+    internal static float FactoryCostTall { get => Get("Balance.Construction", "FactoryCostTall", 120f); set => Set("Balance.Construction", "FactoryCostTall", value); }
+    internal static float FactoryCostLarge { get => Get("Balance.Construction", "FactoryCostLarge", 200f); set => Set("Balance.Construction", "FactoryCostLarge", value); }
+    internal static float StructureCostEmplacementMg { get => Get("Balance.Construction", "StructureCostEmplacementMG", 20f); set => Set("Balance.Construction", "StructureCostEmplacementMG", value); }
+    internal static float StructureCostEmplacement23mm { get => Get("Balance.Construction", "StructureCostEmplacement23mm", 35f); set => Set("Balance.Construction", "StructureCostEmplacement23mm", value); }
+    internal static float StructureCostEmplacementAtgm { get => Get("Balance.Construction", "StructureCostEmplacementATGM", 50f); set => Set("Balance.Construction", "StructureCostEmplacementATGM", value); }
+    internal static float StructureCostEmplacementManpads { get => Get("Balance.Construction", "StructureCostEmplacementManpads", 40f); set => Set("Balance.Construction", "StructureCostEmplacementManpads", value); }
+    internal static float ConstructionSecondsPerCash { get => Get("Balance.Construction", "ConstructionSecondsPerCash", 0.5f); set => Set("Balance.Construction", "ConstructionSecondsPerCash", value); }
+    internal static float MinimumConstructionSeconds { get => Get("Balance.Construction", "MinimumConstructionSeconds", 4f); set => Set("Balance.Construction", "MinimumConstructionSeconds", value); }
+
+    // Disband (D16): a unit driven back to a depot is recycled for this share of the price paid for it.
+    internal static float DisbandRefundPercent { get => Get("Balance.Caps", "DisbandRefundPercent", 0.5f); set => Set("Balance.Caps", "DisbandRefundPercent", value); }
+
+    // Hard caps (D12, D25). Only what the Commander paid for counts against them.
+    internal static int ReserveCap { get => Get("Balance.Caps", "ReserveCap", 20); set => Set("Balance.Caps", "ReserveCap", value); }
+    internal static int ActiveUnitCap { get => Get("Balance.Caps", "ActiveUnitCap", 150); set => Set("Balance.Caps", "ActiveUnitCap", value); }
+    internal static int BuildingCap { get => Get("Balance.Caps", "BuildingCap", 100); set => Set("Balance.Caps", "BuildingCap", value); }
+
+    // Production cost and time (D7, D32). Times are per category in seconds, multiplied by ProductionTimeMultiplier.
+    internal static float ProductionCostMultiplier { get => Get("Balance.Production", "CostMultiplier", 1f); set => Set("Balance.Production", "CostMultiplier", value); }
+    internal static float ProductionTimeMultiplier { get => Get("Balance.Production", "TimeMultiplier", 1f); set => Set("Balance.Production", "TimeMultiplier", value); }
+    internal static float ProductionTimeTruck { get => Get("Balance.Production", "TimeTruckSeconds", 60f); set => Set("Balance.Production", "TimeTruckSeconds", value); }
+    internal static float ProductionTimeLightVehicle { get => Get("Balance.Production", "TimeLightVehicleSeconds", 90f); set => Set("Balance.Production", "TimeLightVehicleSeconds", value); }
+    internal static float ProductionTimeAfv { get => Get("Balance.Production", "TimeAfvSeconds", 120f); set => Set("Balance.Production", "TimeAfvSeconds", value); }
+    internal static float ProductionTimeArtillerySam { get => Get("Balance.Production", "TimeArtillerySamSeconds", 150f); set => Set("Balance.Production", "TimeArtillerySamSeconds", value); }
+    internal static float ProductionTimeMbt { get => Get("Balance.Production", "TimeMbtSeconds", 180f); set => Set("Balance.Production", "TimeMbtSeconds", value); }
+    internal static float ProductionTimeShip { get => Get("Balance.Production", "TimeShipSeconds", 300f); set => Set("Balance.Production", "TimeShipSeconds", value); }
+
+
+
+
 
     internal static bool FogOfWarEnabled { get => Get("Balance.Information", "FogOfWarEnabled", true); set => Set("Balance.Information", "FogOfWarEnabled", value); }
     internal static float IntelDecaySeconds { get => Get("Balance.Information", "IntelDecaySeconds", 30f); set => Set("Balance.Information", "IntelDecaySeconds", value); }
-    internal static bool TacticalMapFogEnabled { get => Get("Balance.Information", "TacticalMapFogEnabled", true); set => Set("Balance.Information", "TacticalMapFogEnabled", value); }
-    internal static bool CoverageOverlayRequiresActiveRadar { get => Get("Balance.Information", "CoverageOverlayRequiresActiveRadar", true); set => Set("Balance.Information", "CoverageOverlayRequiresActiveRadar", value); }
     internal static float MaxFreeCameraAltitude { get => Get("Balance.Information", "MaxFreeCameraAltitude", 15000f); set => Set("Balance.Information", "MaxFreeCameraAltitude", value); }
 
     internal static void Initialize(ConfigFile configFile)
     {
         config = configFile;
         _ = ModEnabled;
-        _ = LimitToFactoryVehicles;
-        _ = ShowCommandButton;
         _ = PrimaryAction;
         _ = SecondaryAction;
         _ = AddToSelection;
-        _ = RepeatDeployment;
-        _ = DeleteUnitModifier;
         _ = CameraCenterFollow;
         _ = ToggleUi;
         _ = CameraForward;
         _ = CameraBackward;
         _ = CameraLeft;
         _ = CameraRight;
-        _ = CameraUp;
-        _ = CameraDown;
+        _ = CameraRotateLeft;
+        _ = CameraRotateRight;
+        _ = CameraDragPan;
         _ = CameraFreeLook;
         _ = CameraBoost;
-        _ = SamScanQueriesPerFrame;
-        _ = AirCommandMode;
-        _ = AwacsRadiusKm;
-        _ = CasRadiusKm;
-        _ = AirGuardRadiusKm;
-        _ = AradRadiusKm;
-        _ = StrikeRadiusKm;
-        _ = SpawnCostEnabled;
-        _ = SpawnCostMultiplier;
-        _ = SpawnCostOverride;
-        _ = AirCooldownEnabled;
-        _ = CasCooldownSeconds;
-        _ = AirGuardCooldownSeconds;
-        _ = AradCooldownSeconds;
-        _ = StrikeCooldownSeconds;
-        _ = AwacsCooldownSeconds;
-        _ = AmmoLowThresholdPercent;
-        _ = AutoResupplyEnabled;
-        _ = ResupplyCooldownSeconds;
-        _ = ConstructionTimeScalingEnabled;
-        _ = BaseConstructionDuration;
-        _ = TerrainDifficultyMultiplierMax;
-        _ = DistanceDifficultyMultiplierMax;
-        _ = ConstructionVulnerabilityEnabled;
+        _ = EdgeScrollEnabled;
+        _ = CameraPanSpeedMultiplier;
+        _ = EdgeScrollMarginPixels;
+        _ = CameraZoomStep;
+        _ = CameraMinAltitude;
+        _ = CameraMaxAltitude;
+        _ = IncomeIntervalSeconds;
+        _ = IncomeMultiplier;
+        _ = IncomeFallbackRegular;
+        _ = StartingCash;
+        _ = KillRewardMultiplier;
+        _ = StartingForce;
+        _ = DebugReserveUnit;
+        _ = StartingReserve;
+        _ = FactoryCostTall;
+        _ = FactoryCostLarge;
+        _ = StructureCostEmplacementMg;
+        _ = StructureCostEmplacement23mm;
+        _ = StructureCostEmplacementAtgm;
+        _ = StructureCostEmplacementManpads;
+        _ = ConstructionSecondsPerCash;
+        _ = MinimumConstructionSeconds;
+        _ = DisbandRefundPercent;
+        _ = ReserveCap;
+        _ = ActiveUnitCap;
+        _ = BuildingCap;
+        _ = ProductionCostMultiplier;
+        _ = ProductionTimeMultiplier;
+        _ = ProductionTimeTruck;
+        _ = ProductionTimeLightVehicle;
+        _ = ProductionTimeAfv;
+        _ = ProductionTimeArtillerySam;
+        _ = ProductionTimeMbt;
+        _ = ProductionTimeShip;
         _ = FogOfWarEnabled;
         _ = IntelDecaySeconds;
-        _ = TacticalMapFogEnabled;
-        _ = CoverageOverlayRequiresActiveRadar;
         _ = MaxFreeCameraAltitude;
+        MigrateBalanceDefaults(configFile);
     }
 
-    private static KeyboardShortcut GetShortcut(string key, KeyCode defaultKey, string description)
+    /// <summary>Settings entries from removed features that an older config file may still contain.</summary>
+    private static readonly string[,] ObsoleteEntries =
     {
-        if (config == null) return new KeyboardShortcut(defaultKey);
+        { "Air Command", "MissionMode" },
+        { "Air Command", "AwacsRadiusKm" },
+        { "Air Command", "CasRadiusKm" },
+        { "Air Command", "AirGuardRadiusKm" },
+        { "Air Command", "AradRadiusKm" },
+        { "Air Command", "StrikeRadiusKm" },
+        { "Air Command", "LoadoutBalance" },
+        { "Air Command", "TargetAltitude" },
+        { "Air Command", "IncludeInternalCannons" },
+        { "Air Command", "AirGuardTargetOrdnance" },
+        { "Air Command", "AradSaturationAttack" },
+        { "Balance.AirCommand", "CooldownEnabled" },
+        { "Balance.AirCommand", "CasCooldownSeconds" },
+        { "Balance.AirCommand", "AirGuardCooldownSeconds" },
+        { "Balance.AirCommand", "AradCooldownSeconds" },
+        { "Balance.AirCommand", "StrikeCooldownSeconds" },
+        { "Balance.AirCommand", "AwacsCooldownSeconds" },
+        { "Balance.Construction", "BuilderRangeMeters" },
+        { "Balance.Information", "TacticalMapFogEnabled" },
+        { "Balance.Information", "CoverageOverlayRequiresActiveRadar" },
+        { "Balance.SAMConstruction", "TimeScalingEnabled" },
+        { "Balance.SAMConstruction", "BaseDuration" },
+        { "Balance.SAMConstruction", "TerrainDifficultyMax" },
+        { "Balance.SAMConstruction", "DistanceDifficultyMax" },
+        { "Balance.SAMConstruction", "VulnerabilityEnabled" },
+        { "Balance.Supply", "AmmoLowThresholdPercent" },
+        { "Balance.Supply", "AutoResupplyEnabled" },
+        { "Balance.Supply", "ResupplyCooldownSeconds" },
+        { "Balance.VehicleSpawn", "Enabled" },
+        { "Balance.VehicleSpawn", "CostMultiplier" },
+        { "Balance.VehicleSpawn", "CostOverride" },
+        { "Controls", "SwapMouseButtons" },
+        { "Gameplay", "LimitToFactoryVehicles" },
+        { "Gameplay", "LimitVehiclesToOwnSide" },
+        { "Gameplay", "EnableMobileEmplacements" },
+        { "Gameplay", "EnableAirCommand" },
+        { "Keybinds", "RepeatDeployment" },
+        { "Keybinds", "DeleteUnitModifier" },
+        { "Keybinds", "CameraUp" },
+        { "Keybinds", "CameraDown" },
+        { "SAM Analyzer", "RaycastsPerFrame" },
+        { "UI", "ShowCommandButton" },
+        { "UI", "ShowFactionMoney" },
+        { "UI", "ShowSelectionBar" },
+        { "UI", "ShowPinnedUnits" },
+        { "UI", "ShowUnitSystems" },
+        { "UI", "ShowDepotUi" },
+        { "UI", "ShowSupplyUi" },
+        { "UI", "ShowAirCommandUi" },
+        { "UI", "ShowSamAnalyzerUi" },
+    };
+
+    /// <summary>
+    /// One-time migrations for config files created by older builds: BepInEx keeps old values when a default
+    /// changes, and orphaned keys from removed features stay in the file until bound and removed once.
+    /// </summary>
+    private static void MigrateBalanceDefaults(ConfigFile configFile)
+    {
+        // Bump this when a balance default changes or obsolete entries are added. Bind with default 0: binding with
+        // `currentVersion` would create the key already "migrated" and skip the migration.
+        const int currentVersion = 6;
+        ConfigEntry<int> version = configFile.Bind("Balance.CommanderEconomy", "BalanceVersion", 0);
+        if (version.Value >= currentVersion)
+        {
+            return;
+        }
+
+        ConfigEntry<float> startingCash = configFile.Bind("Balance.CommanderEconomy", "StartingCash", 350f);
+        if (Mathf.Abs(startingCash.Value - 100f) < 0.001f)
+        {
+            startingCash.Value = 350f;
+        }
+
+        // UI-4 (camera + order hotkeys): WASD pan, wheel zoom, middle drag pan, Ctrl+middle drag rotate, Alt+middle
+        // free look; Q/E/R/T/F/G are order hotkeys. Old default bindings are migrated once.
+        ConfigEntry<KeyboardShortcut> toggleUi = configFile.Bind("Keybinds", "ToggleUi", new KeyboardShortcut(KeyCode.U));
+        if (toggleUi.Value.MainKey == KeyCode.H && toggleUi.Value.Modifiers.Count() == 0)
+        {
+            toggleUi.Value = new KeyboardShortcut(KeyCode.U);
+        }
+
+        ReplaceShortcut(configFile, "CameraForward", KeyCode.UpArrow, new KeyboardShortcut(KeyCode.W));
+        ReplaceShortcut(configFile, "CameraBackward", KeyCode.DownArrow, new KeyboardShortcut(KeyCode.S));
+        ReplaceShortcut(configFile, "CameraLeft", KeyCode.LeftArrow, new KeyboardShortcut(KeyCode.A));
+        ReplaceShortcut(configFile, "CameraRight", KeyCode.RightArrow, new KeyboardShortcut(KeyCode.D));
+        ReplaceShortcut(configFile, "CameraRotateLeft", KeyCode.Q, new KeyboardShortcut(KeyCode.None));
+        ReplaceShortcut(configFile, "CameraRotateRight", KeyCode.E, new KeyboardShortcut(KeyCode.None));
+        ReplaceShortcut(configFile, "CameraFreeLook", KeyCode.Mouse2, new KeyboardShortcut(KeyCode.Mouse2, new[] { KeyCode.LeftAlt }));
+
+        // Bind each stale key once (moves an orphan into the bound entries) and drop it; Save then omits it.
+        bool previousSaveOnSet = configFile.SaveOnConfigSet;
+        configFile.SaveOnConfigSet = false;
+        try
+        {
+            for (int i = 0; i < ObsoleteEntries.GetLength(0); i++)
+            {
+                string section = ObsoleteEntries[i, 0];
+                string key = ObsoleteEntries[i, 1];
+                configFile.Bind(section, key, string.Empty);
+                configFile.Remove(new ConfigDefinition(section, key));
+            }
+        }
+        finally
+        {
+            configFile.SaveOnConfigSet = previousSaveOnSet;
+        }
+
+        version.Value = currentVersion;
+        configFile.Save();
+    }
+
+    private static void ReplaceShortcut(ConfigFile configFile, string key, KeyCode oldDefault, KeyboardShortcut replacement)
+    {
+        ConfigEntry<KeyboardShortcut> entry = configFile.Bind("Keybinds", key, replacement);
+        if (entry.Value.MainKey == oldDefault && entry.Value.Modifiers.Count() == 0)
+        {
+            entry.Value = replacement;
+        }
+    }
+
+    private static KeyboardShortcut GetShortcut(string key, KeyCode defaultKey, string description, params KeyCode[] defaultModifiers)
+    {
+        if (config == null) return new KeyboardShortcut(defaultKey, defaultModifiers);
         string lookup = "Keybinds/" + key;
         if (entries.TryGetValue(lookup, out ConfigEntryBase existing))
         {
@@ -149,7 +295,7 @@ internal static class CommanderSettings
         ConfigEntry<KeyboardShortcut> created = config.Bind(
             "Keybinds",
             key,
-            new KeyboardShortcut(defaultKey),
+            new KeyboardShortcut(defaultKey, defaultModifiers),
             new ConfigDescription(description + " Set the main key to None to disable it."));
         entries.Add(lookup, created);
         return created.Value;

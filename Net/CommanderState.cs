@@ -1,0 +1,342 @@
+using System.Collections.Generic;
+
+namespace NuclearOptionCommander;
+
+/// <summary>One line of the Commander reserve: a produced definition waiting there and how many are left.</summary>
+internal struct CommanderReserveEntry
+{
+    /// <summary>Definition key as the game looks units up (<c>IHasJsonKey.JsonKey</c>); never a scene reference.</summary>
+    internal string Definition;
+
+    internal int Count;
+
+    /// <summary>Cash actually paid for one of these, so a disband after dispensing refunds half of it (D35).</summary>
+    internal float Paid;
+}
+
+/// <summary>One unit the Commander paid to produce, carrying the price actually paid so a disband refunds half of it (D35).</summary>
+internal struct CommanderOwnedUnitEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the live unit; the kill-reward hook attributes by this id (D5).</summary>
+    internal uint UnitId;
+
+    /// <summary>Definition key (<c>IHasJsonKey.JsonKey</c>) of the unit.</summary>
+    internal string Definition;
+
+    /// <summary>The cash actually charged for this unit, multipliers included (D35).</summary>
+    internal float Paid;
+}
+
+/// <summary>One building the Commander paid for (D25 building cap, D11 factories and future structures).</summary>
+internal struct CommanderOwnedBuildingEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the live building.</summary>
+    internal uint BuildingId;
+
+    /// <summary>Definition key (<c>IHasJsonKey.JsonKey</c>) of the building.</summary>
+    internal string Definition;
+
+    /// <summary>The cash actually charged for it; a destroyed building never refunds (D16), it is kept for the log.</summary>
+    internal float Paid;
+}
+
+/// <summary>One factory under Commander control: built by him (D11) or a mission factory he tasked (D10, D27).</summary>
+internal struct CommanderFactoryEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the factory building.</summary>
+    internal uint FactoryId;
+
+    /// <summary>Definition key of the single product this factory makes (D7).</summary>
+    internal string ProductKey;
+
+    /// <summary>True when the factory belongs to the mission and was tasked, not built (D27).</summary>
+    internal bool IsTasked;
+
+    /// <summary>True when production is held: not enough cash, or the reserve is full.</summary>
+    internal bool IsPaused;
+
+    /// <summary>Why production is held, for the UI (see <see cref="CommanderFactoryPauseReason"/>).</summary>
+    internal byte PauseReason;
+
+    /// <summary>Production progress of the unit in the works, 0..1. Updated every half second while it runs.</summary>
+    internal float Progress;
+}
+
+/// <summary>Why a Commander factory is paused. Mirrored on the wire as a byte.</summary>
+internal static class CommanderFactoryPauseReason
+{
+    internal const byte None = 0;
+    internal const byte Manual = 1;
+    internal const byte NoCash = 2;
+    internal const byte ReserveFull = 3;
+
+    internal static string Describe(byte reason)
+    {
+        switch (reason)
+        {
+            case Manual:
+                return "PAUSED BY YOU";
+            case NoCash:
+                return "OUT OF CASH";
+            case ReserveFull:
+                return "RESERVE FULL";
+            default:
+                return string.Empty;
+        }
+    }
+}
+
+/// <summary>One cash-flow feed line: what happened and how much it moved the wallet (D21).</summary>
+internal struct CommanderTransactionEntry
+{
+    /// <summary>Short label, e.g. <c>income</c>, <c>kill: MBT</c>, <c>start grant</c>.</summary>
+    internal string Text;
+
+    /// <summary>Signed amount added to the wallet; negative for a spend.</summary>
+    internal float Amount;
+}
+
+/// <summary>
+/// A paid factory order whose builder is still travelling (UI-3). Mirrored into the synced state so a client can draw
+/// the amber footprint, click it to select the order and send the cancel/assign intents.
+/// </summary>
+internal struct CommanderPendingBuildEntry
+{
+    /// <summary>Server-assigned order id, unique for the session; the cancel/assign intents name the order by this.</summary>
+    internal uint OrderId;
+
+    /// <summary>Definition key of the building that will be raised.</summary>
+    internal string BuildingKey;
+
+    /// <summary>Definition key of the vehicle the finished factory will produce; empty for a fortification.</summary>
+    internal string ProductKey;
+
+    /// <summary>Site ground position in global coordinates and the building's yaw.</summary>
+    internal float X;
+    internal float Y;
+    internal float Z;
+    internal float Yaw;
+
+    /// <summary>Cash already paid for the order; a cancel refunds exactly this.</summary>
+    internal float Cost;
+
+    /// <summary><c>PersistentID.Id</c> of the builder currently tasked, 0 when none.</summary>
+    internal uint BuilderId;
+
+    /// <summary>Build progress 0..1 while the builder is constructing; negative while it is still travelling.</summary>
+    internal float Progress;
+}
+
+/// <summary>
+/// A queued depot dispense: the definition and how many more of it should be dispensed at that depot once the
+/// previous spawn has cleared. Mirrored into the synced state so the depot card can show the queue count.
+/// </summary>
+internal struct CommanderDispenseQueueEntry
+{
+    /// <summary>Owner unit id of the depot this queue belongs to.</summary>
+    internal uint DepotOwnerUnitId;
+
+    /// <summary>Definition key of the reserve unit to dispense.</summary>
+    internal string Definition;
+
+    /// <summary>How many more of this definition are queued (at least 1).</summary>
+    internal int Count;
+}
+
+/// <summary>Kinds of transient Commander alert carried in the synced state for the HUD and the tactical map.</summary>
+internal static class CommanderAlertKind
+{
+    internal const byte UnderAttack = 1;
+    internal const byte UnitLost = 2;
+}
+
+/// <summary>
+/// One transient alert (under-attack ping or unit-lost message). Alerts are pushed by the server and expire on the
+/// client a few seconds after they are first seen, so no time value has to cross the wire.
+/// </summary>
+internal struct CommanderAlertEntry
+{
+    /// <summary>Monotonic id for the session; a client shows an alert once when it first sees its id.</summary>
+    internal uint AlertId;
+
+    /// <summary>See <see cref="CommanderAlertKind"/>.</summary>
+    internal byte Kind;
+
+    /// <summary>World position for map pings; unused for unit-lost text alerts.</summary>
+    internal float X;
+    internal float Y;
+    internal float Z;
+
+    /// <summary>Short label for unit-lost alerts, empty for pings.</summary>
+    internal string Text;
+}
+
+/// <summary>
+/// The Commander's state for one faction: the single synced snapshot the rest of the redesign reads and writes
+/// (D2, D23). The server is the only writer; a modded client receives a copy, renders it and sends intents
+/// instead of mutating anything (see <see cref="CommanderNet"/> and <see cref="CommanderStateService"/>).
+/// Plain data with no Unity types on purpose, and every rule reference is a definition *name*, so the same shape
+/// can later be written into a savegame (D20) and the wire format never carries a scene object.
+/// </summary>
+internal sealed class CommanderState
+{
+    /// <summary>Wire protocol version. A peer on a different version is ignored instead of misread.</summary>
+    // 8: queued depot dispenses are synced for the command-card badge.
+    internal const byte CurrentProtocol = 8;
+
+    internal const int MaxFactionName = 64;
+    internal const int MaxOwnerName = 48;
+    internal const int MaxDefinitionName = 96;
+
+    /// <summary>Ceilings on what one snapshot may carry, so a malformed message cannot allocate unbounded lists.</summary>
+    internal const int MaxReserveEntries = 64;
+    internal const int MaxFactoryEntries = 128;
+    internal const int MaxOwnedUnits = 512;
+    internal const int MaxOwnedBuildings = 128;
+    internal const int MaxTransactions = 8;
+    internal const int MaxTransactionTextLength = 64;
+    internal const int MaxPendingBuilds = 32;
+    internal const int MaxDispenseQueues = 32;
+    internal const int MaxAlerts = 8;
+    internal const int MaxAlertTextLength = 64;
+
+    /// <summary><c>Player.PlayerIndex</c> of the claimant; 0 means the role is free to be claimed (D23).</summary>
+    internal uint OwnerPlayerId;
+
+    /// <summary>Display name of the claimant, for the UI only; never used to identify the owner.</summary>
+    internal string OwnerName = string.Empty;
+
+    /// <summary>The Commander's own wallet (D1). Never faction funds, never <c>Player.Allocation</c>.</summary>
+    internal float Cash;
+
+    /// <summary>Separate from the player's own score, display only (D18, D38).</summary>
+    internal float CommanderScore;
+
+    /// <summary>Units waiting in the reserve against the cap (D12, D25).</summary>
+    internal int ReserveTotal;
+
+    /// <summary>Commander-produced units alive on the field against the cap (D25: preset units do not count).</summary>
+    internal int ActiveUnitCount;
+
+    /// <summary>Commander-constructed buildings against the cap (D25).</summary>
+    internal int BuildingCount;
+
+    /// <summary>Newest cash-flow feed lines, newest first (D21).</summary>
+    internal List<CommanderTransactionEntry> Transactions = new();
+
+    /// <summary>Increases on every server-side change; a client drops anything older than what it already has.</summary>
+    internal int Revision;
+
+    internal List<CommanderReserveEntry> Reserve = new();
+
+    internal List<CommanderOwnedUnitEntry> OwnedUnits = new();
+
+    /// <summary>Buildings the Commander paid for; the building cap counts exactly this list (D25).</summary>
+    internal List<CommanderOwnedBuildingEntry> OwnedBuildings = new();
+
+    /// <summary>Factories the Commander controls, owned or tasked, with their product and pause state (D7, D27).</summary>
+    internal List<CommanderFactoryEntry> Factories = new();
+
+    /// <summary>Paid factory orders whose builder is still on the way (UI-3).</summary>
+    internal List<CommanderPendingBuildEntry> PendingBuilds = new();
+
+    /// <summary>Queued depot dispenses waiting for the depot's previous spawn to clear.</summary>
+    internal List<CommanderDispenseQueueEntry> DispenseQueues = new();
+
+    /// <summary>Newest transient alerts, newest first (under-attack pings and unit-lost messages).</summary>
+    internal List<CommanderAlertEntry> Alerts = new();
+
+    /// <summary>True when a player currently holds the role in this faction (D23).</summary>
+    internal bool HasOwner => OwnerPlayerId != 0u;
+
+    /// <summary>True when the local player with the given index is the claimant; 0 is never the local player.</summary>
+    internal bool IsOwner(uint playerIndex)
+    {
+        return playerIndex != 0u && OwnerPlayerId == playerIndex;
+    }
+
+    /// <summary>Clamps a text field to what the wire format can carry, so a write can never throw on length.</summary>
+    internal static string Clamp(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        return value!.Length <= maxLength ? value! : value!.Substring(0, maxLength);
+    }
+
+    /// <summary>Rejects a received snapshot that would corrupt the economy (negative counts, NaN money).</summary>
+    internal bool IsSane(out string reason)
+    {
+        if (float.IsNaN(Cash) || float.IsInfinity(Cash) || Cash < 0f)
+        {
+            reason = "cash is not a finite non-negative number";
+            return false;
+        }
+
+        if (float.IsNaN(CommanderScore) || float.IsInfinity(CommanderScore) || CommanderScore < 0f)
+        {
+            reason = "commander score is not a finite non-negative number";
+            return false;
+        }
+
+        if (ReserveTotal < 0 || ActiveUnitCount < 0 || BuildingCount < 0)
+        {
+            reason = "a unit or building count is negative";
+            return false;
+        }
+
+        for (int i = 0; i < Reserve.Count; i++)
+        {
+            if (Reserve[i].Count <= 0)
+            {
+                reason = "a reserve entry has a non-positive count";
+                return false;
+            }
+        }
+
+        if (PendingBuilds.Count > MaxPendingBuilds || DispenseQueues.Count > MaxDispenseQueues || Alerts.Count > MaxAlerts)
+        {
+            reason = "a pending-build, dispense-queue or alert list exceeds its ceiling";
+            return false;
+        }
+
+        for (int i = 0; i < DispenseQueues.Count; i++)
+        {
+            if (DispenseQueues[i].Count <= 0)
+            {
+                reason = "a dispense-queue entry has a non-positive count";
+                return false;
+            }
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    /// <summary>Pushes a feed line, keeping only the newest <see cref="MaxTransactions"/> lines (D21).</summary>
+    internal void AddTransaction(float amount, string? text)
+    {
+        Transactions.Insert(0, new CommanderTransactionEntry
+        {
+            Text = Clamp(text, MaxTransactionTextLength),
+            Amount = amount,
+        });
+
+        if (Transactions.Count > MaxTransactions)
+        {
+            Transactions.RemoveRange(MaxTransactions, Transactions.Count - MaxTransactions);
+        }
+    }
+
+    /// <summary>Pushes a transient alert, keeping only the newest <see cref="MaxAlerts"/> entries.</summary>
+    internal void AddAlert(CommanderAlertEntry alert)
+    {
+        Alerts.Insert(0, alert);
+        if (Alerts.Count > MaxAlerts)
+        {
+            Alerts.RemoveRange(MaxAlerts, Alerts.Count - MaxAlerts);
+        }
+    }
+}

@@ -27,12 +27,20 @@ public sealed class CommanderPlugin : BaseUnityPlugin
         harmony = new Harmony(PluginInfo.Guid);
         harmony.PatchAll();
 
+        // The chat command descriptor must exist before any session starts, so a modded client can see that this
+        // server runs the mod; the message ids follow immediately (D24).
+        CommanderHandshake.RegisterCommand();
+        CommanderNet.Register();
+
         modeController = gameObject.AddComponent<CommanderModeController>();
+        gameObject.AddComponent<CommanderDebugPatch>();
         Logger.LogInfo($"{PluginInfo.Name} {PluginInfo.Version} loaded");
     }
 
     private void OnDestroy()
     {
+        CommanderStateService.ResetSession();
+
         if (harmony != null)
         {
             harmony.UnpatchSelf();

@@ -8,7 +8,6 @@ namespace NuclearOptionCommander;
 
 internal sealed class CommanderCameraFollowService
 {
-    private const float PovMouseLookScale = 2f;
     private const float PovNearClipPlane = 0.05f;
     private static readonly FieldInfo? FreeCameraPanField = AccessTools.Field(typeof(CameraFreeState), "panView");
     private static readonly FieldInfo? FreeCameraTiltField = AccessTools.Field(typeof(CameraFreeState), "tiltView");
@@ -181,18 +180,50 @@ internal sealed class CommanderCameraFollowService
             return;
         }
 
-        float length = selected.definition != null ? selected.definition.length : selected.maxRadius * 2f;
-        float distance = Mathf.Max(20f, selected.maxRadius * 4f, length * 2f);
         Vector3 targetPosition = selected.transform.position + Vector3.up * Mathf.Max(1f, selected.maxRadius * 0.35f);
-        Vector3 viewDirection = cameraManager.transform.forward;
-        if (viewDirection.sqrMagnitude < 0.1f)
+        if (!PovMode)
         {
-            viewDirection = -selected.transform.forward;
+            // Fixed-perspective RTS camera: keep pitch, yaw and zoom; slide the camera horizontally so the
+            // selected unit sits in the middle of the screen instead of changing the view distance per unit.
+            Vector3 cameraPosition = cameraManager.transform.position;
+            Vector3 centrePoint = targetPosition;
+            Camera? mainCamera = cameraManager.mainCamera;
+            Ray centreRay = mainCamera != null
+                ? mainCamera.ScreenPointToRay(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f))
+                : new Ray(cameraPosition, cameraManager.transform.forward);
+            if (Mathf.Abs(centreRay.direction.y) > 0.001f)
+            {
+                float t = (targetPosition.y - centreRay.origin.y) / centreRay.direction.y;
+                if (t > 0f)
+                {
+                    centrePoint = centreRay.GetPoint(t);
+                }
+            }
+
+            Vector3 shift = targetPosition - centrePoint;
+            shift.y = 0f;
+            cameraManager.transform.position = cameraPosition + shift;
+        }
+        else
+        {
+            float length = selected.definition != null ? selected.definition.length : selected.maxRadius * 2f;
+            float distance = Mathf.Max(20f, selected.maxRadius * 4f, length * 2f);
+            Vector3 viewDirection = cameraManager.transform.forward;
+            if (viewDirection.sqrMagnitude < 0.1f)
+            {
+                viewDirection = -selected.transform.forward;
+            }
+
+            cameraManager.transform.position = targetPosition - viewDirection.normalized * distance;
+            cameraManager.transform.rotation = Quaternion.LookRotation(targetPosition - cameraManager.transform.position, Vector3.up);
         }
 
-        cameraManager.transform.position = targetPosition - viewDirection.normalized * distance;
-        cameraManager.transform.rotation = Quaternion.LookRotation(targetPosition - cameraManager.transform.position, Vector3.up);
         cameraManager.cameraVelocity = Vector3.zero;
+
+        // The free-camera patch re-derives rotation from the free state's pan/tilt fields every frame, so without
+        // this the camera snapped straight back and CENTER looked like it did nothing (owner feedback after UI-2).
+        SyncFreeCameraAngles(cameraManager);
+        CommanderFreeCameraInputPatch.ResetCustomMotion();
 
         target = selected;
         lastGlobalPosition = selected.GlobalPosition().AsVector3();
@@ -299,36 +330,6 @@ internal sealed class CommanderCameraFollowService
         target = null;
     }
 
-    internal static void ApplyCommanderLatePose(CameraStateManager cameraManager)
-    {
-        CommanderCameraFollowService? service = Instance;
-        Unit? selected = service?.selectionService.FocusedSelection;
-        if (service == null || !service.Enabled || selected == null || selected.disabled)
-        {
-            return;
-        }
-
-        if (!service.PovMode)
-        {
-            return;
-        }
-
-        service.EnsurePovNearClip();
-
-        // Keep FreeCam translation, but rebuild rotation from the complete unit pose.
-        // CameraFreeState always produces a zero-roll Euler rotation, which otherwise
-        // slowly removes aircraft bank from an attached POV.
-        Vector3 movedPosition = cameraManager.transform.position;
-        service.povLocalPosition = selected.transform.InverseTransformPoint(movedPosition);
-        service.IntegratePovInertiaPosition();
-        cameraManager.transform.position = movedPosition
-            + service.povInertiaPosition * PlayerSettings.cockpitCamInertia
-            + service.GetPovCameraShake();
-        service.ApplyPovLookInput(cameraManager);
-        cameraManager.transform.rotation = selected.transform.rotation * service.povLocalRotation;
-        SyncFreeCameraAngles(cameraManager);
-    }
-
     private void HandleSpaceShortcut()
     {
         var shortcut = CommanderSettings.CameraCenterFollow;
@@ -396,36 +397,6 @@ internal sealed class CommanderCameraFollowService
         Vector3 euler = cameraManager.transform.eulerAngles;
         FreeCameraPanField?.SetValue(cameraManager.freeState, euler.y);
         FreeCameraTiltField?.SetValue(cameraManager.freeState, euler.x);
-    }
-
-    private void ApplyPovLookInput(CameraStateManager cameraManager)
-    {
-        if (InputFieldChecker.InsideInputField
-            || CommanderTacticalMapService.Instance?.IsFullscreenOpen == true
-            || !CommanderShortcutInput.IsPressed(CommanderSettings.CameraFreeLook))
-        {
-            return;
-        }
-
-        float fovScale = Mathf.Min(cameraManager.mainCamera.fieldOfView / 20f, 1f);
-        float pitch = (PlayerSettings.viewInvertPitch ? 1f : -1f)
-            * fovScale
-            * Input.GetAxisRaw("Mouse Y")
-            * PovMouseLookScale
-            * PlayerSettings.viewSensitivity;
-        float yaw = fovScale
-            * Input.GetAxisRaw("Mouse X")
-            * PovMouseLookScale
-            * PlayerSettings.viewSensitivity;
-
-        if (Mathf.Approximately(pitch, 0f) && Mathf.Approximately(yaw, 0f))
-        {
-            return;
-        }
-
-        povLocalRotation = Quaternion.AngleAxis(yaw, Vector3.up)
-            * povLocalRotation
-            * Quaternion.AngleAxis(pitch, Vector3.right);
     }
 
     private void EnsurePovNearClip()
@@ -624,16 +595,6 @@ internal sealed class CommanderCameraFollowService
         }
     }
 
-    private void IntegratePovInertiaPosition()
-    {
-        povInertiaPosition += povInertiaVelocity * Mathf.Min(Time.deltaTime, 1f / 60f);
-        if (povInertiaPosition.magnitude > 0.15f)
-        {
-            povInertiaVelocity = Vector3.zero;
-            povInertiaPosition = Vector3.ClampMagnitude(povInertiaPosition, 0.15f);
-        }
-    }
-
     private static void LogVisualCrewDiagnostics(
         Aircraft aircraft,
         Animator[] animators,
@@ -723,27 +684,6 @@ internal sealed class CommanderCameraFollowService
         povHighFrequencyShake += shake.highFreqShake;
     }
 
-    private Vector3 GetPovCameraShake()
-    {
-        povLowFrequencyShake = Mathf.Min(povLowFrequencyShake, 1f);
-        povHighFrequencyShake = Mathf.Min(povHighFrequencyShake, 1f);
-        if (povLowFrequencyShake < 0.01f && povHighFrequencyShake < 0.05f)
-        {
-            return Vector3.zero;
-        }
-
-        float time = Time.timeSinceLevelLoad;
-        Vector3 lowFrequencyOffset = 0.03f * new Vector3(
-            Mathf.PerlinNoise1D(time * 16f) - 0.5f,
-            Mathf.PerlinNoise1D(time * 13.333334f) - 0.5f,
-            Mathf.PerlinNoise1D(time * 9.6856f) - 0.5f);
-        Vector3 highFrequencyOffset = 0.01f * new Vector3(
-            Mathf.PerlinNoise1D(time * 32f) - 0.5f,
-            Mathf.PerlinNoise1D(time * 26.666668f) - 0.5f,
-            Mathf.PerlinNoise1D(time * 19.3712f) - 0.5f);
-        return lowFrequencyOffset * Mathf.Max(povLowFrequencyShake - 0.01f, 0f)
-            + highFrequencyOffset * Mathf.Max(povHighFrequencyShake - 0.05f, 0f);
-    }
 
     private void ResetPovMotionEffects()
     {

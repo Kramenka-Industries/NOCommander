@@ -1,0 +1,245 @@
+using System.Collections.Generic;
+using NuclearOption.Networking;
+using UnityEngine;
+
+namespace NuclearOptionCommander;
+
+/// <summary>
+/// Disband and recycle (D16, D35, D36): the order is given from the selection bar anywhere, the unit then drives
+/// to the nearest friendly depot under its own power, and is recycled on arrival for half of the price actually
+/// paid for it, freeing its cap slot. Dying on the way pays nothing. That makes the depot part of the loop in
+/// both directions - it dispenses produced units and recycles disbanded ones.
+/// The trip is real: the order is a normal move order, so the player can watch it happen, and if the unit is
+/// retasked (a new destination) the disband is cancelled rather than silently continuing.
+/// Server only.
+/// </summary>
+internal static class CommanderDisbandService
+{
+    private const float TickIntervalSeconds = 0.25f;
+
+    /// <summary>How close to the depot a unit has to get to be recycled: a wide apron, not the depot interior.</summary>
+    private const float ArrivalToleranceMeters = 60f;
+
+    /// <summary>How far in front of the gate the destination sits (the base game clears a depot past 25 m).</summary>
+    private const float GateOffsetMeters = 30f;
+
+    private const float CancelToleranceMeters = 60f;
+
+    private sealed class Order
+    {
+        internal FactionHQ? Hq;
+        internal uint UnitId;
+        internal VehicleDepot? Depot;
+        internal GlobalPosition Destination;
+        internal float Paid;
+        internal string Label = string.Empty;
+    }
+
+    private static readonly List<Order> orders = new();
+    private static float nextTickAt;
+
+    internal static int PendingCount => orders.Count;
+
+    /// <summary>Server: order a Commander-owned unit to drive to a friendly depot and be recycled there.</summary>
+    internal static bool TryOrder(FactionHQ hq, uint unitId, out string error)
+    {
+        if (hq == null || unitId == 0u)
+        {
+            error = "No unit selected.";
+            return false;
+        }
+
+        if (!CommanderOwnershipService.TryGetOwner(unitId, out FactionHQ owner) || !ReferenceEquals(owner, hq))
+        {
+            error = "That unit is not yours to disband.";
+            return false;
+        }
+
+        if (!new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
+        {
+            error = "That unit is not available.";
+            return false;
+        }
+
+        if (unit is not GroundVehicle || CommanderGameAccess.GetUnitCommand(unit) == null)
+        {
+            // Ships are recycled through the naval pipeline (M7); there is no land depot they can reach.
+            error = "Only ground vehicles can be driven back to a depot.";
+            return false;
+        }
+
+        VehicleDepot? depot = FindNearestFriendlyDepot(hq, unit.transform.position);
+        if (depot == null)
+        {
+            error = "No friendly depot to recycle at.";
+            return false;
+        }
+
+        // Send it to the apron in front of the gate, not into the depot: the pathfinder cannot reliably park a
+        // vehicle inside the building, and a unit recycled inside blocks the exit for the next spawn.
+        Vector3 gatePosition = CommanderGameAccess.GetDepotGatePosition(depot, GateOffsetMeters);
+        GlobalPosition destination = gatePosition.ToGlobalPosition();
+        if (!CommanderGameAccess.TrySetDestination(unit, destination))
+        {
+            error = "The unit cannot be ordered there.";
+            return false;
+        }
+
+        float paid = PaidFor(hq, unitId);
+        orders.RemoveAll(order => order.UnitId == unitId);
+        orders.Add(new Order
+        {
+            Hq = hq,
+            UnitId = unitId,
+            Depot = depot,
+            Destination = destination,
+            Paid = paid,
+            Label = CommanderGameAccess.GetUnitLabel(unit),
+        });
+
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>Server tick: recycles units that reached their depot and drops orders whose unit is gone or retasked.</summary>
+    internal static void Tick()
+    {
+        if (orders.Count == 0 || Time.unscaledTime < nextTickAt)
+        {
+            return;
+        }
+
+        nextTickAt = Time.unscaledTime + TickIntervalSeconds;
+
+        for (int i = orders.Count - 1; i >= 0; i--)
+        {
+            Order order = orders[i];
+            if (order.Hq == null || order.Depot == null)
+            {
+                orders.RemoveAt(i);
+                continue;
+            }
+
+            if (!new PersistentID { Id = order.UnitId }.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
+            {
+                // It died or was removed on the way: nothing is refunded (D16).
+                orders.RemoveAt(i);
+                continue;
+            }
+
+            Vector3 depotPosition = CommanderGameAccess.GetDepotSpawnPosition(order.Depot);
+            if (CommanderGameAccess.HorizontalDistance(unit.transform.position, depotPosition) <= ArrivalToleranceMeters)
+            {
+                Recycle(order, unit);
+                orders.RemoveAt(i);
+                continue;
+            }
+
+            // A new order (or the AI taking it back) cancels the disband instead of silently dragging the unit on.
+            if (CommanderGameAccess.TryGetCurrentCommandPosition(unit, out GlobalPosition current)
+                && !CommanderGameAccess.ApproximatelyEqual(current, order.Destination, CancelToleranceMeters))
+            {
+                orders.RemoveAt(i);
+            }
+        }
+    }
+
+    internal static void ResetSession()
+    {
+        orders.Clear();
+        nextTickAt = 0f;
+    }
+
+    private static void Recycle(Order order, Unit unit)
+    {
+        // Unregister first: that is what frees the cap slot and stops the unit earning kill income (D5, D25).
+        CommanderOwnershipService.Unregister(order.UnitId);
+
+        float refund = Mathf.Max(0f, order.Paid) * Mathf.Clamp01(CommanderSettings.DisbandRefundPercent);
+        if (refund > 0f && CommanderStateService.TryGetState(order.Hq!, out CommanderState state))
+        {
+            CommanderEconomyService.Credit(order.Hq!, state, refund, $"disband: {order.Label} (50%)");
+        }
+
+        // Despawn the unit outright instead of disabling it: Unit.DisableUnit makes GroundVehicle.WreckAndRemove
+        // leave a wreck (and an obstacle in the battlefield grid) exactly where a depot exits, which would block
+        // the next spawn. A recycled unit is off the map and should not leave anything behind.
+        if (!TryDespawn(unit))
+        {
+            unit.DisableUnit();
+        }
+
+        CommanderDepotService.SetStatus($"{order.Label} recycled for {refund:0.#}.");
+    }
+
+    /// <summary>
+    /// Removes a spawned unit through Mirage's own despawn path, which destroys the game object at once. Running
+    /// <c>Unit.OnDestroy</c> is what takes it out of the faction unit list and the unit registry, and because the
+    /// object is gone, <c>GroundVehicle.WreckAndRemove</c> is cancelled before it can instantiate a wreck.
+    /// </summary>
+    private static bool TryDespawn(Unit unit)
+    {
+        if (unit == null || unit.Identity == null)
+        {
+            return false;
+        }
+
+        NetworkManagerNuclearOption? manager = NetworkManagerNuclearOption.i;
+        if (manager?.ServerObjectManager == null)
+        {
+            return false;
+        }
+
+        manager.ServerObjectManager.Destroy(unit.Identity, !unit.Identity.IsSceneObject);
+        return true;
+    }
+
+    private static float PaidFor(FactionHQ hq, uint unitId)
+    {
+        if (!CommanderStateService.TryGetState(hq, out CommanderState state))
+        {
+            return 0f;
+        }
+
+        for (int i = 0; i < state.OwnedUnits.Count; i++)
+        {
+            if (state.OwnedUnits[i].UnitId == unitId)
+            {
+                return state.OwnedUnits[i].Paid;
+            }
+        }
+
+        return 0f;
+    }
+
+    /// <summary>The closest non-disabled depot owned by this faction.</summary>
+    internal static VehicleDepot? FindNearestFriendlyDepot(FactionHQ hq, Vector3 from)
+    {
+        VehicleDepot[] depots = Object.FindObjectsByType<VehicleDepot>(FindObjectsSortMode.None);
+        VehicleDepot? best = null;
+        float bestDistance = float.MaxValue;
+        for (int i = 0; i < depots.Length; i++)
+        {
+            VehicleDepot depot = depots[i];
+            if (depot == null || depot.Disabled)
+            {
+                continue;
+            }
+
+            Unit? owner = CommanderGameAccess.GetDepotOwner(depot);
+            if (owner == null || !CommanderGameAccess.IsFriendlyUnit(owner, hq))
+            {
+                continue;
+            }
+
+            float distance = CommanderGameAccess.HorizontalDistance(from, CommanderGameAccess.GetDepotSpawnPosition(depot));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = depot;
+            }
+        }
+
+        return best;
+    }
+}

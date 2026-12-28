@@ -28,7 +28,6 @@ internal static class CommanderUiTheme
     internal static GUIStyle Toggle { get; private set; } = null!;
 
     internal static Color Accent => new(0.34f, 0.78f, 0.75f, 1f);
-    internal static Color Friendly => GameAssets.i != null ? GameAssets.i.HUDFriendly : Accent;
     internal static Texture2D BorderTexture
     {
         get

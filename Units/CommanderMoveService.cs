@@ -50,7 +50,15 @@ internal sealed class CommanderMoveService
 
         bool hasGroundDestination = CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out GlobalPosition groundDestination);
         bool hasWaterDestination = CommanderGameAccess.TryRaycastWaterPosition(screenPosition, out GlobalPosition waterDestination);
+        IssueMoveOrder(hasGroundDestination, groundDestination, hasWaterDestination, waterDestination);
+    }
 
+    private void IssueMoveOrder(
+        bool hasGroundDestination,
+        GlobalPosition groundDestination,
+        bool hasWaterDestination,
+        GlobalPosition waterDestination)
+    {
         int commandableCount = 0;
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
@@ -173,7 +181,19 @@ internal sealed class CommanderMoveService
         }
     }
 
+    /// <summary>Stop order (S): cancel the current order and stop in place without locking the unit down.</summary>
     internal void StopSelectedUnits()
+    {
+        StopSelectedUnits(holdPosition: false);
+    }
+
+    /// <summary>Hold position order (H): stay in place and engage only what comes into range.</summary>
+    internal void HoldSelectedUnits()
+    {
+        StopSelectedUnits(holdPosition: true);
+    }
+
+    private void StopSelectedUnits(bool holdPosition)
     {
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
@@ -183,7 +203,7 @@ internal sealed class CommanderMoveService
                 continue;
             }
 
-            CommanderGameAccess.SetUnitHoldPosition(unit, true);
+            CommanderGameAccess.SetUnitHoldPosition(unit, holdPosition);
             CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(unit.transform.GlobalPosition(), false);
             stoppedUnits.Add(unit);
             playerDestinations.Remove(unit);

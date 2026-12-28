@@ -157,13 +157,14 @@ internal static class CommanderGameAccess
 
     private static bool IsCommanderMarkerUnit(Unit unit, FactionHQ localHq)
     {
-        if (unit is GroundVehicle || unit is Ship || unit is Aircraft || unit is Missile)
+        // Aircraft are deliberately absent: the Commander sees them through the base game's own intel and
+        // markers, but has no command path for them (D17).
+        if (unit is GroundVehicle || unit is Ship || unit is Missile)
         {
             return true;
         }
 
-        if (HasFriendlyDepot(unit, localHq)
-            || CommanderSamSiteCoreRegistry.IsTrackedSiteUnit(unit))
+        if (HasFriendlyDepot(unit, localHq))
         {
             return true;
         }
@@ -228,6 +229,11 @@ internal static class CommanderGameAccess
 
     internal static Sprite? GetFriendlySprite(Unit unit)
     {
+        if (unit.definition is ShipDefinition ship)
+        {
+            EnsureShipPresentation(ship);
+        }
+
         return unit.definition != null && unit.definition.friendlyIcon != null
             ? unit.definition.friendlyIcon
             : GameAssets.i != null
@@ -237,6 +243,11 @@ internal static class CommanderGameAccess
 
     internal static Sprite? GetHostileSprite(Unit unit)
     {
+        if (unit.definition is ShipDefinition ship)
+        {
+            EnsureShipPresentation(ship);
+        }
+
         return unit.definition != null && unit.definition.hostileIcon != null
             ? unit.definition.hostileIcon
             : GameAssets.i != null
@@ -257,6 +268,64 @@ internal static class CommanderGameAccess
     internal static Color GetHostileColor()
     {
         return GameAssets.i != null ? GameAssets.i.HUDHostile : Color.red;
+    }
+
+    /// <summary>Commander-owned units and buildings read purple on the map and world markers instead of friendly blue.</summary>
+    internal static readonly Color CommanderOwnedColor = new(0.72f, 0.34f, 0.96f, 1f);
+    internal static readonly Color CommanderOwnedSelectedColor = new(0.88f, 0.66f, 1f, 1f);
+
+    /// <summary>
+    /// True when this unit or building is in the Commander's synced ownership lists (D25). Works on a client too,
+    /// because the lists travel in the snapshot; the server-side registry is the authoritative source on the host.
+    /// </summary>
+    internal static bool IsCommanderOwned(Unit? unit)
+    {
+        if (unit == null)
+        {
+            return false;
+        }
+
+        if (CommanderOwnershipService.IsPendingOwned(unit))
+        {
+            return true;
+        }
+
+        if (unit.disabled || unit.persistentID.Id == 0u)
+        {
+            return false;
+        }
+
+        uint unitId = unit.persistentID.Id;
+
+        if (CommanderOwnershipService.TryGetOwner(unitId, out _)
+            || CommanderOwnershipService.TryGetBuildingOwner(unitId, out _))
+        {
+            return true;
+        }
+
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state == null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < state.OwnedUnits.Count; i++)
+        {
+            if (state.OwnedUnits[i].UnitId == unitId)
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < state.OwnedBuildings.Count; i++)
+        {
+            if (state.OwnedBuildings[i].BuildingId == unitId)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static Color GetSelectedHostileColor()
@@ -343,7 +412,6 @@ internal static class CommanderGameAccess
             {
                 hitUnit = hits[i].collider.GetComponentInParent<UnitPart>()?.parentUnit;
             }
-            hitUnit = CommanderSamSiteCoreRegistry.ResolveSelection(hitUnit);
             if (ShouldAllowCommanderSelection(hitUnit, localHq))
             {
                 unit = hitUnit!;
@@ -397,8 +465,7 @@ internal static class CommanderGameAccess
         FactionHQ? localHq = GetLocalHq();
         return IsFriendlyUnit(unit, localHq)
             && (unit is GroundVehicle || unit is Ship)
-            && !CommanderMobileEmplacementService.IsReservedHauler(unit)
-            && !CommanderSamSiteService.IsReservedConstructionJacknife(unit);
+            && !CommanderMobileEmplacementService.IsReservedHauler(unit);
     }
 
     internal static bool IsFriendlyDepot(VehicleDepot? depot)
@@ -483,26 +550,6 @@ internal static class CommanderGameAccess
         return true;
     }
 
-    internal static void CollectFriendlySurfaceUnits(List<Unit> units)
-    {
-        units.Clear();
-        FactionHQ? localHq = GetLocalHq();
-        if (localHq?.factionUnits == null)
-        {
-            return;
-        }
-
-        foreach (PersistentID unitId in localHq.factionUnits)
-        {
-            if (!unitId.TryGetUnit(out Unit unit) || !ShouldAllowCommanderMove(unit))
-            {
-                continue;
-            }
-
-            units.Add(unit);
-        }
-    }
-
     internal static Transform? GetDepotSpawnTransform(VehicleDepot depot)
     {
         return VehicleDepotSpawnTransformField?.GetValue(depot) as Transform;
@@ -512,6 +559,30 @@ internal static class CommanderGameAccess
     {
         Transform? spawnTransform = GetDepotSpawnTransform(depot);
         return spawnTransform != null ? spawnTransform.position : depot.transform.position;
+    }
+
+    /// <summary>
+    /// A point out in front of the depot gate, <paramref name="offsetMeters"/> along the depot's own exit rail.
+    /// The base game pushes a freshly spawned vehicle along <c>spawnTransform.forward</c> and calls it clear of the
+    /// depot past 25 m (<c>VehicleDepot.MoveVehicleFromDepot</c>), so the same direction is the apron a unit
+    /// should drive to instead of trying to fit inside the building.
+    /// </summary>
+    internal static Vector3 GetDepotGatePosition(VehicleDepot depot, float offsetMeters)
+    {
+        Transform? spawnTransform = GetDepotSpawnTransform(depot);
+        if (spawnTransform == null)
+        {
+            return depot.transform.position;
+        }
+
+        Vector3 forward = spawnTransform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 0.01f)
+        {
+            return spawnTransform.position;
+        }
+
+        return spawnTransform.position + forward.normalized * offsetMeters;
     }
 
     internal static float HorizontalDistance(Vector3 a, Vector3 b)
@@ -536,61 +607,6 @@ internal static class CommanderGameAccess
         return definition.unitPrefab.GetComponent<GroundVehicle>() != null;
     }
 
-    internal static bool TryGetLocalVehicleDefinitions(List<VehicleDefinition> buffer)
-    {
-        if (buffer == null)
-        {
-            return false;
-        }
-
-        buffer.Clear();
-
-        VehicleDefinition[] allDefinitions = Resources.FindObjectsOfTypeAll<VehicleDefinition>();
-        for (int i = 0; i < allDefinitions.Length; i++)
-        {
-            VehicleDefinition definition = allDefinitions[i];
-            if (IsSpawnableVehicleDefinition(definition) && !buffer.Contains(definition))
-            {
-                buffer.Add(definition);
-            }
-        }
-
-        return buffer.Count > 0;
-    }
-
-    internal static bool TryGetLocalProductionVehicleDefinitions(List<VehicleDefinition> buffer)
-    {
-        if (buffer == null)
-        {
-            return false;
-        }
-
-        buffer.Clear();
-        FactionHQ? hq = GetSupplyHq();
-        if (hq == null)
-        {
-            return false;
-        }
-
-        Factory[] factories = UnityEngine.Object.FindObjectsByType<Factory>(FindObjectsSortMode.None);
-        for (int i = 0; i < factories.Length; i++)
-        {
-            Factory factory = factories[i];
-            if (factory == null
-                || factory.attachedUnit == null
-                || !IsFriendlyUnit(factory.attachedUnit, hq)
-                || factory.ProductionUnit is not VehicleDefinition definition
-                || !IsSpawnableVehicleDefinition(definition)
-                || buffer.Contains(definition))
-            {
-                continue;
-            }
-
-            buffer.Add(definition);
-        }
-
-        return buffer.Count > 0;
-    }
 
     internal static void CollectFactionVehicleDefinitions(List<VehicleDefinition> buffer)
     {
@@ -635,6 +651,231 @@ internal static class CommanderGameAccess
         }
 
         return unit.name;
+    }
+
+    /// <summary>
+    /// The stable key the game itself looks a definition up by (<c>Encyclopedia.Lookup</c> is keyed by
+    /// <c>IHasJsonKey.JsonKey</c>). Used for everything that crosses the wire or is stored, never the display name.
+    /// </summary>
+    internal static string GetDefinitionKey(UnitDefinition? definition)
+    {
+        if (definition == null)
+        {
+            return string.Empty;
+        }
+
+        string key = ((IHasJsonKey)definition).JsonKey;
+        return string.IsNullOrEmpty(key) ? definition.name : key;
+    }
+
+    /// <summary>Vehicle definitions by key; built once per session (see <see cref="TryResolveVehicleDefinition"/>).</summary>
+    private static readonly Dictionary<string, VehicleDefinition> VehicleDefinitionByKey = new(System.StringComparer.Ordinal);
+    private static bool vehicleDefinitionCacheBuilt;
+
+    /// <summary>
+    /// Resolves a <see cref="VehicleDefinition"/> by its key. The lookup runs every frame from the HUD, so the
+    /// definitions are scanned once per session and cached: <c>Resources.FindObjectsOfTypeAll</c> is a full asset
+    /// scan and was the cause of the placement-time slowdown.
+    /// </summary>
+    internal static bool TryResolveVehicleDefinition(string? key, out VehicleDefinition definition)
+    {
+        definition = null!;
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        if (!vehicleDefinitionCacheBuilt)
+        {
+            vehicleDefinitionCacheBuilt = true;
+            VehicleDefinitionByKey.Clear();
+            VehicleDefinition[] definitions = Resources.FindObjectsOfTypeAll<VehicleDefinition>();
+            for (int i = 0; i < definitions.Length; i++)
+            {
+                VehicleDefinition candidate = definitions[i];
+                if (candidate == null)
+                {
+                    continue;
+                }
+
+                string candidateKey = GetDefinitionKey(candidate);
+                if (candidateKey.Length > 0 && !VehicleDefinitionByKey.ContainsKey(candidateKey))
+                {
+                    VehicleDefinitionByKey[candidateKey] = candidate;
+                }
+            }
+        }
+
+        return VehicleDefinitionByKey.TryGetValue(key!, out definition!);
+    }
+
+    /// <summary>Drops the cached definition lookups (called when the scene changes).</summary>
+    internal static void ResetDefinitionCache()
+    {
+        VehicleDefinitionByKey.Clear();
+        vehicleDefinitionCacheBuilt = false;
+        ShipDefinitionByKey.Clear();
+        shipDefinitionCacheBuilt = false;
+    }
+
+    private static readonly Dictionary<string, ShipDefinition> ShipDefinitionByKey = new(System.StringComparer.Ordinal);
+    private static bool shipDefinitionCacheBuilt;
+
+    /// <summary>Resolves a ship definition by its key (naval production, M7). Cached like the vehicle lookup.</summary>
+    internal static bool TryResolveShipDefinition(string? key, out ShipDefinition definition)
+    {
+        definition = null!;
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        if (!shipDefinitionCacheBuilt)
+        {
+            shipDefinitionCacheBuilt = true;
+            ShipDefinitionByKey.Clear();
+            Encyclopedia? encyclopedia = Encyclopedia.i;
+            if (encyclopedia?.ships != null)
+            {
+                for (int i = 0; i < encyclopedia.ships.Count; i++)
+                {
+                    ShipDefinition candidate = encyclopedia.ships[i];
+                    if (candidate == null || !IsSpawnableShipDefinition(candidate))
+                    {
+                        continue;
+                    }
+
+                    string candidateKey = GetDefinitionKey(candidate);
+                    if (candidateKey.Length > 0 && !ShipDefinitionByKey.ContainsKey(candidateKey))
+                    {
+                        ShipDefinitionByKey[candidateKey] = candidate;
+                    }
+                }
+            }
+        }
+
+        if (ShipDefinitionByKey.TryGetValue(key!, out definition!))
+        {
+            EnsureShipPresentation(definition);
+            return true;
+        }
+
+        definition = null!;
+        return false;
+    }
+
+    /// <summary>
+    /// Ship definitions ship without a map icon size in some builds, which makes DynamicMap skip their map icon
+    /// entirely (invisible and unclickable on the map). Give them a usable size and fallback icon sprites.
+    /// </summary>
+    internal static void EnsureShipPresentation(ShipDefinition? definition)
+    {
+        if (definition == null)
+        {
+            return;
+        }
+
+        if (definition.mapIconSize <= 0f)
+        {
+            definition.mapIconSize = 1f;
+        }
+
+        if (definition.iconSize <= 0f)
+        {
+            definition.iconSize = 1f;
+        }
+
+        if (definition.friendlyIcon == null && GameAssets.i != null)
+        {
+            definition.friendlyIcon = GameAssets.i.targetUnitSpriteFriendly ?? GameAssets.i.minimizedFriendlySprite;
+        }
+
+        if (definition.hostileIcon == null && GameAssets.i != null)
+        {
+            definition.hostileIcon = GameAssets.i.targetUnitSprite ?? GameAssets.i.minimizedHostileSprite;
+        }
+
+        if (definition.mapIcon == null)
+        {
+            definition.mapIcon = definition.friendlyIcon
+                ?? (GameAssets.i != null ? GameAssets.i.targetUnitSpriteFriendly ?? GameAssets.i.minimizedFriendlySprite : null);
+        }
+    }
+
+    internal static Sprite? GetMapSprite(Unit? unit)
+    {
+        if (unit?.definition == null)
+        {
+            return GameAssets.i != null ? GameAssets.i.targetUnitSpriteFriendly ?? GameAssets.i.minimizedFriendlySprite : null;
+        }
+
+        UnitDefinition definition = unit.definition;
+        if (definition is ShipDefinition ship)
+        {
+            EnsureShipPresentation(ship);
+        }
+
+        if (definition.mapIcon != null)
+        {
+            return definition.mapIcon;
+        }
+
+        bool friendly = IsFriendlyUnit(unit, GetLocalHq());
+        if (friendly)
+        {
+            return definition.friendlyIcon
+                ?? (GameAssets.i != null ? GameAssets.i.targetUnitSpriteFriendly ?? GameAssets.i.minimizedFriendlySprite : null);
+        }
+
+        return definition.hostileIcon
+            ?? (GameAssets.i != null ? GameAssets.i.targetUnitSprite ?? GameAssets.i.minimizedHostileSprite : null);
+    }
+
+    internal static bool IsSpawnableShipDefinition(ShipDefinition? definition)
+    {
+        return definition != null
+            && definition.unitPrefab != null
+            && definition.unitPrefab.GetComponent<Ship>() != null
+            && definition.IsAllowed(includeEventContent: false);
+    }
+
+    /// <summary>Ground vehicle or ship: anything the Commander's factories may produce (D7, D26, M7).</summary>
+    internal static bool TryResolveProducibleDefinition(string? key, out UnitDefinition definition)
+    {
+        if (TryResolveVehicleDefinition(key, out VehicleDefinition vehicle))
+        {
+            definition = vehicle;
+            return true;
+        }
+
+        if (TryResolveShipDefinition(key, out ShipDefinition ship))
+        {
+            definition = ship;
+            return true;
+        }
+
+        definition = null!;
+        return false;
+    }
+
+    internal static string GetUnitDefinitionLabel(UnitDefinition? definition)
+    {
+        if (definition == null)
+        {
+            return "Unknown unit";
+        }
+
+        if (!string.IsNullOrWhiteSpace(definition.unitName))
+        {
+            return definition.unitName;
+        }
+
+        if (!string.IsNullOrWhiteSpace(definition.code))
+        {
+            return definition.code;
+        }
+
+        return GetDefinitionKey(definition);
     }
 
     internal static string GetVehicleLabel(VehicleDefinition? definition)
@@ -719,7 +960,7 @@ internal static class CommanderGameAccess
             return;
         }
 
-        // 0.35.3 changed CameraStateManager.onFollowingUnitSet from a C# event to
+        // 0.35.4 changed CameraStateManager.onFollowingUnitSet from a C# event to
         // NuclearOption.SafeEvent<Unit>. Raise it through SafeEvent<T>.Invoke.
         if (eventValue == null)
         {

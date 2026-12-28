@@ -8,7 +8,6 @@ internal sealed class CommanderModeController : MonoBehaviour
     private CommanderCameraController? cameraController;
     private CommanderCursorController? cursorController;
     private CommanderSelectionService? selectionService;
-    private CommanderFactionVehicleService? factionVehicleService;
     private CommanderCameraFollowService? cameraFollowService;
     private CommanderPovCrewUi? povCrewUi;
     private CommanderTacticalMapService? tacticalMapService;
@@ -16,20 +15,16 @@ internal sealed class CommanderModeController : MonoBehaviour
     private CommanderMobileEmplacementService? mobileEmplacementService;
     private CommanderDirectPathService? directPathService;
     private CommanderRepairService? repairService;
-    private CommanderSupplyHeliService? supplyHeliService;
-    private CommanderAirCommandService? airCommandService;
     private CommanderNavalPurchaseService? navalPurchaseService;
-    private CommanderSamSiteAnalyzerService? samSiteAnalyzerService;
-    private CommanderSamSiteService? samSiteService;
     private CommanderSpawnService? spawnService;
     private CommanderMarkerService? markerService;
     private CommanderMoveService? moveService;
-    private CommanderSupplyDemandService? supplyDemandService;
     private CommanderOverlayUi? overlayUi;
     private CommanderInputController? inputController;
     private CommanderPersistentOperations? persistentOperations;
     private float nextInactiveEntryProbeAt;
     private bool aircraftSelectionMenuPresent;
+    private bool startingDepotFocused;
 
     internal bool IsActive { get; private set; }
 
@@ -41,28 +36,14 @@ internal sealed class CommanderModeController : MonoBehaviour
         selectionService = new CommanderSelectionService();
         cameraFollowService = new CommanderCameraFollowService(selectionService);
         povCrewUi = new CommanderPovCrewUi(cameraFollowService);
-        factionVehicleService = new CommanderFactionVehicleService();
         tacticalMapService = new CommanderTacticalMapService(cameraFollowService);
         radarService = new CommanderRadarService(selectionService);
         mobileEmplacementService = new CommanderMobileEmplacementService(selectionService);
         directPathService = new CommanderDirectPathService(selectionService);
         repairService = new CommanderRepairService();
-        supplyHeliService = new CommanderSupplyHeliService();
-        airCommandService = new CommanderAirCommandService(tacticalMapService);
         navalPurchaseService = new CommanderNavalPurchaseService(tacticalMapService);
-        samSiteAnalyzerService = new CommanderSamSiteAnalyzerService();
-        samSiteService = new CommanderSamSiteService(
-            samSiteAnalyzerService,
-            supplyHeliService);
-        supplyDemandService = new CommanderSupplyDemandService(selectionService, supplyHeliService);
-        spawnService = new CommanderSpawnService(selectionService, factionVehicleService, tacticalMapService);
-        persistentOperations = new CommanderPersistentOperations(
-            spawnService,
-            supplyHeliService,
-            airCommandService,
-            mobileEmplacementService,
-            samSiteAnalyzerService,
-            samSiteService);
+        spawnService = new CommanderSpawnService(selectionService, tacticalMapService);
+        persistentOperations = new CommanderPersistentOperations(mobileEmplacementService);
         markerService = new CommanderMarkerService(selectionService);
         moveService = new CommanderMoveService(selectionService);
         overlayUi = new CommanderOverlayUi(
@@ -73,12 +54,7 @@ internal sealed class CommanderModeController : MonoBehaviour
             mobileEmplacementService,
             repairService,
             directPathService,
-            supplyHeliService,
-            airCommandService,
             navalPurchaseService,
-            samSiteAnalyzerService,
-            samSiteService,
-            UnlockAdvancedFeatures,
             () => Deactivate());
         inputController = new CommanderInputController(
             overlayUi,
@@ -87,9 +63,7 @@ internal sealed class CommanderModeController : MonoBehaviour
             markerService,
             moveService,
             tacticalMapService,
-            supplyHeliService,
-            mobileEmplacementService,
-            airCommandService);
+            mobileEmplacementService);
         inputController.SetPovCrewUi(povCrewUi);
         SceneManager.activeSceneChanged += OnActiveSceneChanged;
     }
@@ -97,10 +71,10 @@ internal sealed class CommanderModeController : MonoBehaviour
     private void Update()
     {
         CommanderUiScale.RefreshResolutionPreset();
+        CommanderStateService.Tick();
         if (CommanderFeatureGate.AdvancedFeaturesEnabled)
         {
             persistentOperations?.Tick();
-            supplyDemandService?.TickPersistent();
         }
         if (!IsActive)
         {
@@ -128,10 +102,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         {
             radarService?.Tick();
             mobileEmplacementService?.TickActive();
-            supplyHeliService?.TickActive();
-            airCommandService?.TickActive();
             navalPurchaseService?.TickActive();
-            samSiteAnalyzerService?.TickActive();
             spawnService?.TickActive();
         }
         overlayUi?.Tick();
@@ -165,10 +136,6 @@ internal sealed class CommanderModeController : MonoBehaviour
             {
                 povCrewUi?.Draw();
             }
-            if (overlayUi?.ShowTacticalMapUi == true)
-            {
-                tacticalMapService?.DrawControls();
-            }
             if (inputController != null && inputController.IsBoxSelecting)
             {
                 DrawBoxSelection(inputController.BoxSelectionScreenRect);
@@ -177,6 +144,21 @@ internal sealed class CommanderModeController : MonoBehaviour
         finally
         {
             CommanderUiScale.End(previousMatrix);
+        }
+
+        // The tactical map keeps its own scale (resolution preset only, no HudScale): it was sized for that and
+        // scaling it made it swallow the screen. Drawn after the HUD block so it is not behind the top bar.
+        if (IsActive && overlayUi?.ShowTacticalMapUi == true)
+        {
+            Matrix4x4 previousMapMatrix = CommanderUiScale.BeginMap();
+            try
+            {
+                tacticalMapService?.DrawControls();
+            }
+            finally
+            {
+                CommanderUiScale.End(previousMapMatrix);
+            }
         }
     }
 
@@ -256,6 +238,21 @@ internal sealed class CommanderModeController : MonoBehaviour
         CommanderFeatureGate.RefreshMission();
         cursorController?.Activate();
         IsActive = true;
+
+        // The CMD button takes the Commander seat when it is free, and snaps the camera to an RTS top-down view
+        // (U11). If somebody else already holds the seat the button is greyed out, so this only ever fails when
+        // the state has not arrived yet - the claim is refused on the server and the player still gets the view.
+        if (!CommanderStateService.IsLocalOwner && !CommanderStateService.IsSeatHeldByOther)
+        {
+            CommanderStateService.RequestClaim();
+        }
+
+        cameraController.SnapToTopDown();
+        if (!startingDepotFocused)
+        {
+            startingDepotFocused = FocusStartingDepot();
+        }
+
         selectionService?.Activate();
         markerService?.Activate();
         if (CommanderFeatureGate.AdvancedFeaturesEnabled)
@@ -270,6 +267,23 @@ internal sealed class CommanderModeController : MonoBehaviour
         }
         CommanderPlugin.Log.LogInfo(
             $"Commander mode enabled: mission={CommanderFeatureGate.MissionName}, features={(CommanderFeatureGate.AdvancedFeaturesEnabled ? "full" : "core")}.");
+    }
+
+    /// <summary>
+    /// The first CMD entry of a mission centres the view on the friendly vehicle depot that spawns the starting
+    /// force, so the player immediately sees where their initial units come from.
+    /// </summary>
+    private bool FocusStartingDepot()
+    {
+        FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+        VehicleDepot? depot = CommanderStartingForceService.FindSpawnDepot(hq!);
+        if (depot == null)
+        {
+            return false;
+        }
+
+        Vector3 depotPosition = CommanderGameAccess.GetDepotSpawnPosition(depot);
+        return cameraController != null && cameraController.FocusOn(depotPosition);
     }
 
     private void UnlockAdvancedFeatures()
@@ -296,10 +310,7 @@ internal sealed class CommanderModeController : MonoBehaviour
     {
         radarService?.Activate();
         mobileEmplacementService?.Activate();
-        supplyHeliService?.Activate();
-        airCommandService?.Activate();
         navalPurchaseService?.Activate();
-        samSiteAnalyzerService?.Activate();
         spawnService?.Activate();
     }
 
@@ -317,10 +328,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         radarService?.Deactivate();
         mobileEmplacementService?.Deactivate();
         directPathService?.Deactivate();
-        supplyHeliService?.Deactivate();
-        airCommandService?.Deactivate();
         navalPurchaseService?.Deactivate();
-        samSiteAnalyzerService?.Deactivate();
         spawnService?.Deactivate();
         overlayUi?.Deactivate();
         tacticalMapService?.Close();
@@ -339,6 +347,7 @@ internal sealed class CommanderModeController : MonoBehaviour
     private void OnActiveSceneChanged(Scene previousScene, Scene newScene)
     {
         Deactivate(restorePreviousCamera: false);
+        CommanderStateService.ResetSession();
         CommanderFeatureGate.ResetSession();
         selectionService?.ResetSession();
         cameraFollowService?.Disable();
@@ -347,14 +356,10 @@ internal sealed class CommanderModeController : MonoBehaviour
         mobileEmplacementService?.ResetSession();
         directPathService?.ResetSession();
         repairService?.ResetSession();
-        supplyHeliService?.ResetSession();
-        airCommandService?.ResetSession();
         navalPurchaseService?.ResetSession();
-        samSiteService?.ResetSession();
-        samSiteAnalyzerService?.ResetSession();
         aircraftSelectionMenuPresent = false;
+        startingDepotFocused = false;
         nextInactiveEntryProbeAt = 0f;
-        factionVehicleService?.ResetSession();
         spawnService?.ResetSession();
     }
 

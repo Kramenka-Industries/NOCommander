@@ -10,7 +10,7 @@ internal sealed class CommanderTacticalMapService
 {
     private const float TacticalMapSize = 675f;
     private const float TacticalMapMargin = 12f;
-    private const float HeaderHeight = 30f;
+    private const float ControlStripHeight = 26f;
 
     private static readonly MethodInfo? JumpCameraToMethod = AccessTools.Method(typeof(DynamicMap), "JumpCameraTo");
 
@@ -19,10 +19,6 @@ internal sealed class CommanderTacticalMapService
     private readonly Vector3[] mapCorners = new Vector3[4];
     private DynamicMap? activeMap;
     private bool tacticalOpen;
-    private bool positionInitialized;
-    private bool dragging;
-    private bool helpVisible;
-    private Vector2 dragOffset;
     private Rect mapWindowRect;
     private GameObject? hiddenVirtualMfd;
     private bool virtualMfdWasActive;
@@ -30,9 +26,6 @@ internal sealed class CommanderTacticalMapService
     private int suppressExtraUiFrame = -1;
     private float lastAppliedUiScale = -1f;
     private Vector2 lastAppliedMapPosition = new(float.NaN, float.NaN);
-    private RawImage? coverageMapLayer;
-    private Image? coverageOriginMarker;
-    private GameObject? coverageLayerObject;
 
     internal static CommanderTacticalMapService? Instance { get; private set; }
     internal static bool AllowCommanderMapJump { get; private set; }
@@ -43,14 +36,15 @@ internal sealed class CommanderTacticalMapService
 
     internal bool ContainsScreenPoint(Vector2 screenPoint)
     {
-        Vector2 guiPoint = CommanderUiScale.ScreenToGui(screenPoint);
+        Vector2 guiPoint = CommanderUiScale.ScreenToMapGui(screenPoint);
         if (IsOpen)
         {
-            return mapWindowRect.Contains(guiPoint);
+            Rect strip = new(mapWindowRect.x, mapWindowRect.yMax + 4f, mapWindowRect.width, ControlStripHeight);
+            return mapWindowRect.Contains(guiPoint) || strip.Contains(guiPoint);
         }
 
         return !DynamicMap.mapMaximized
-            && new Rect(CommanderUiScale.Width - 86f, TacticalMapMargin, 74f, 38f).Contains(guiPoint);
+            && new Rect(CommanderUiScale.MapWidth - 86f, TopInset, 74f, 38f).Contains(guiPoint);
     }
 
     internal CommanderTacticalMapService(CommanderCameraFollowService cameraFollowService)
@@ -105,12 +99,9 @@ internal sealed class CommanderTacticalMapService
 
         activeMap = dynamicMap;
         tacticalOpen = true;
-        helpVisible = false;
         cameraJumpTracker.Reset();
-        EnsureInitialPosition();
         ApplyLayout();
         HideFullMapPanels();
-        SyncCoverageLayer();
         return true;
     }
 
@@ -140,17 +131,6 @@ internal sealed class CommanderTacticalMapService
         return DynamicMap.mapMaximized;
     }
 
-    internal bool ShowCoverageFullscreen()
-    {
-        if (!OpenFullscreen())
-        {
-            return false;
-        }
-
-        SyncCoverageLayer();
-        return true;
-    }
-
     internal void Close()
     {
         DynamicMap? dynamicMap = activeMap ?? SceneSingleton<DynamicMap>.i;
@@ -162,13 +142,10 @@ internal sealed class CommanderTacticalMapService
         }
 
         tacticalOpen = false;
-        dragging = false;
-        helpVisible = false;
         SuppressMapFollow = false;
         activeMap = null;
         cameraJumpTracker.Reset();
         restoreTacticalAfterFullscreen = false;
-        HideCoverageLayer();
     }
 
     internal void CloseFullscreen()
@@ -184,7 +161,6 @@ internal sealed class CommanderTacticalMapService
         tacticalOpen = false;
         SuppressMapFollow = false;
         activeMap = null;
-        HideCoverageLayer();
     }
 
     internal void Tick()
@@ -203,29 +179,44 @@ internal sealed class CommanderTacticalMapService
 
         if (!tacticalOpen)
         {
+            // The base game re-maximizes the map when the pause menu closes (GameplayUI on resume). While Commander
+            // mode is on and the map is meant to be docked, take it back to the top-right panel instead of leaving
+            // it in fullscreen. A deliberate fullscreen (map key, naval rally pick) has activeMap set, so it is not
+            // affected.
+            if (DynamicMap.mapMaximized
+                && activeMap == null
+                && !restoreTacticalAfterFullscreen
+                && CommanderPlugin.Instance?.IsCommanderModeActive == true
+                && CommanderOverlayUi.Instance?.ShowTacticalMapUi == true)
+            {
+                Open();
+            }
+
             return;
         }
 
         if (!DynamicMap.mapMaximized || activeMap == null)
         {
             tacticalOpen = false;
-            dragging = false;
             SuppressMapFollow = false;
             activeMap = null;
             cameraJumpTracker.Reset();
             return;
         }
 
-        mapWindowRect.width = TacticalMapSize;
-        mapWindowRect.height = TacticalMapSize + HeaderHeight;
-        mapWindowRect = CommanderUiTheme.ClampWindow(mapWindowRect, TacticalMapMargin);
-        if (!Mathf.Approximately(lastAppliedUiScale, CommanderUiScale.Scale)
+        // Fixed panel: docked at the top right below the HUD top bar every frame, so it can never drift.
+        mapWindowRect = new Rect(
+            CommanderUiScale.MapWidth - TacticalMapMargin - TacticalMapSize,
+            TopInset,
+            TacticalMapSize,
+            TacticalMapSize);
+        mapWindowRect = ClampMapWindow(mapWindowRect);
+        if (!Mathf.Approximately(lastAppliedUiScale, CommanderUiScale.MapScale)
             || lastAppliedMapPosition != mapWindowRect.position)
         {
             ApplyLayout();
         }
         HideFullMapPanels();
-        SyncCoverageLayer();
 
         if (!SuppressMapFollow && cameraJumpTracker.Tick(activeMap, out GlobalPosition position))
         {
@@ -240,7 +231,7 @@ internal sealed class CommanderTacticalMapService
         {
             if (!DynamicMap.mapMaximized)
             {
-                Rect launcher = new(CommanderUiScale.Width - 86f, TacticalMapMargin, 74f, 38f);
+                Rect launcher = new(CommanderUiScale.MapWidth - 86f, TopInset, 74f, 38f);
                 if (GUI.Button(launcher, "MAP  <", CommanderUiTheme.PrimaryButton))
                 {
                     Open();
@@ -249,51 +240,44 @@ internal sealed class CommanderTacticalMapService
             return;
         }
 
-        Rect header = new(mapWindowRect.x, mapWindowRect.y, mapWindowRect.width, HeaderHeight);
-        GUI.Box(header, string.Empty, CommanderUiTheme.Panel);
-        GUI.Label(new Rect(header.x + 10f, header.y + 3f, 42f, 24f), "MAP", CommanderUiTheme.Header);
+        Rect mapRect = GetMapGuiRect();
+        CommanderUiTheme.DrawFrame(new Rect(mapRect.x - 2f, mapRect.y - 2f, mapRect.width + 4f, mapRect.height + 4f));
+        CommanderAlertService.DrawMapPings(this, mapRect);
+
+        // No header bar any more (owner feedback): the map is the panel, and the camera controls are a compact
+        // strip directly under it - outside the map rectangle, so a button click is never also a map click.
+        // Closing the map is the map key (M), as before.
+        DrawCameraStrip(mapRect);
+    }
+
+    private void DrawCameraStrip(Rect mapRect)
+    {
+        Rect strip = new(mapRect.x, mapRect.yMax + 4f, mapRect.width, ControlStripHeight);
+        GUI.Box(strip, string.Empty, CommanderUiTheme.Panel);
+
         bool oldEnabled = GUI.enabled;
-        Rect cameraGroup = new(header.xMax - 452f, header.y + 2f, 384f, 26f);
-        CommanderUiTheme.DrawFrame(cameraGroup, 1f);
-        GUI.Label(new Rect(cameraGroup.x + 4f, cameraGroup.y + 1f, 38f, 24f), "CAM", CommanderUiTheme.MutedLabel);
+        float buttonWidth = (strip.width - 46f - 8f) / 3f;
+        GUI.Label(new Rect(strip.x + 4f, strip.y + 1f, 38f, ControlStripHeight - 2f), "CAM", CommanderUiTheme.MutedLabel);
+
         GUI.enabled = oldEnabled && cameraFollowService.CanFollow;
-        if (GUI.Button(new Rect(cameraGroup.x + 42f, cameraGroup.y + 2f, 104f, 22f),
-            cameraFollowService.Enabled ? "FOLLOW POS" : "FOLLOW",
+        if (GUI.Button(new Rect(strip.x + 42f, strip.y + 2f, buttonWidth, ControlStripHeight - 4f),
+            cameraFollowService.Enabled ? "FOLLOW ON" : "FOLLOW",
             cameraFollowService.Enabled ? CommanderUiTheme.SelectedButton : CommanderUiTheme.Button))
         {
             cameraFollowService.Toggle();
         }
-        if (GUI.Button(new Rect(cameraGroup.x + 150f, cameraGroup.y + 2f, 104f, 22f), "CENTER", CommanderUiTheme.Button))
+        if (GUI.Button(new Rect(strip.x + 46f + buttonWidth, strip.y + 2f, buttonWidth, ControlStripHeight - 4f),
+            "CENTER", CommanderUiTheme.Button))
         {
             cameraFollowService.CenterOnSelection();
         }
-        if (GUI.Button(new Rect(cameraGroup.x + 258f, cameraGroup.y + 2f, 104f, 22f),
+        if (GUI.Button(new Rect(strip.x + 50f + buttonWidth * 2f, strip.y + 2f, buttonWidth, ControlStripHeight - 4f),
             cameraFollowService.PovMode ? "POV ON" : "POV",
             cameraFollowService.PovMode ? CommanderUiTheme.SelectedButton : CommanderUiTheme.Button))
         {
             cameraFollowService.TogglePov();
         }
         GUI.enabled = oldEnabled;
-        if (GUI.Button(new Rect(header.xMax - 60f, header.y + 3f, 26f, 24f), "?", CommanderUiTheme.HelpButton))
-        {
-            helpVisible = !helpVisible;
-        }
-        if (GUI.Button(new Rect(header.xMax - 30f, header.y + 3f, 26f, 24f), "X", CommanderUiTheme.DangerButton))
-        {
-            Close();
-            return;
-        }
-
-        Rect mapRect = GetMapGuiRect();
-        CommanderUiTheme.DrawFrame(new Rect(mapRect.x - 2f, mapRect.y - 2f, mapRect.width + 4f, mapRect.height + 4f));
-        if (helpVisible)
-        {
-            CommanderUiTheme.DrawHelpOverlay(
-                new Rect(mapRect.x + 10f, mapRect.y + 10f, mapRect.width - 20f, 82f),
-                "LMB selects map icons or moves the free camera when terrain is empty; RMB issues Basegame orders. FOLLOW tracks position, CENTER jumps once, and POV provides a movable view attached to the unit. M opens the fullscreen map and restores this map when closed. Radar coverage is generated from Unit Systems.");
-        }
-
-        HandleDrag(new Rect(header.x, header.y, header.width - 66f, header.height));
     }
 
     internal void ResetSession()
@@ -301,8 +285,6 @@ internal sealed class CommanderTacticalMapService
         RestoreScale(activeMap);
         RestoreVirtualMfd();
         tacticalOpen = false;
-        dragging = false;
-        helpVisible = false;
         SuppressMapFollow = false;
         activeMap = null;
         cameraJumpTracker.Reset();
@@ -310,17 +292,32 @@ internal sealed class CommanderTacticalMapService
         suppressExtraUiFrame = -1;
         lastAppliedUiScale = -1f;
         lastAppliedMapPosition = new Vector2(float.NaN, float.NaN);
-        DestroyCoverageLayer();
     }
 
-    internal void ResetLayoutPosition()
+    /// <summary>
+    /// Converts a world position into the tactical map's GUI point (the inverse of the base game's cursor-to-world
+    /// mapping used in <see cref="DynamicMap.GetCursorCoordinates"/>), for drawing pings on the map (UI-3).
+    /// </summary>
+    internal bool TryWorldToMapGui(GlobalPosition position, out Vector2 guiPoint)
     {
-        positionInitialized = false;
-        if (IsOpen)
+        guiPoint = default;
+        DynamicMap? map = activeMap ?? SceneSingleton<DynamicMap>.i;
+        if (map == null || map.mapImage == null || map.mapDimension <= 0.01f)
         {
-            EnsureInitialPosition();
-            ApplyLayout();
+            return false;
         }
+
+        float imageScale = map.mapImage.transform.lossyScale.x;
+        if (Mathf.Abs(imageScale) < 0.0001f)
+        {
+            return false;
+        }
+
+        float factor = 900f * imageScale / map.mapDimension;
+        Vector3 imagePosition = map.mapImage.transform.position;
+        Vector2 screen = new(imagePosition.x + position.x * factor, imagePosition.y + position.z * factor);
+        guiPoint = CommanderUiScale.ScreenToMapGui(screen);
+        return CommanderUiScale.IsFinite(guiPoint.x) && CommanderUiScale.IsFinite(guiPoint.y);
     }
 
     internal bool JumpCameraToPosition(GlobalPosition position)
@@ -351,124 +348,11 @@ internal sealed class CommanderTacticalMapService
     }
 
 
-    private void EnsureInitialPosition()
-    {
-        if (positionInitialized)
-        {
-            return;
-        }
-
-        mapWindowRect = new Rect(
-            CommanderUiScale.Width - TacticalMapMargin - TacticalMapSize,
-            TacticalMapMargin,
-            TacticalMapSize,
-            TacticalMapSize + HeaderHeight);
-        positionInitialized = true;
-    }
-
     private Rect GetMapGuiRect()
     {
-        return new Rect(mapWindowRect.x, mapWindowRect.y + HeaderHeight, TacticalMapSize, TacticalMapSize);
+        return new Rect(mapWindowRect.x, mapWindowRect.y, TacticalMapSize, TacticalMapSize);
     }
 
-    private void SyncCoverageLayer()
-    {
-        CommanderSamSiteAnalyzerService? analyzer = CommanderSamSiteAnalyzerService.Instance;
-        Texture2D? texture = analyzer?.CoverageOverlayTexture;
-        if (activeMap == null
-            || analyzer?.CoverageOverlayEnabled != true
-            || texture == null)
-        {
-            HideCoverageLayer();
-            return;
-        }
-
-        EnsureCoverageLayer(activeMap);
-        if (coverageMapLayer == null || coverageOriginMarker == null || coverageLayerObject == null)
-        {
-            return;
-        }
-
-        bool textureChanged = coverageMapLayer.texture != texture;
-        if (textureChanged)
-        {
-            coverageMapLayer.texture = texture;
-        }
-        GlobalPosition origin = analyzer.CoverageOverlayOrigin;
-        Vector2 mapSize = NetworkSceneSingleton<LevelInfo>.i?.LoadedMapSettings?.MapSize
-            ?? new Vector2(81920f, 81920f);
-        Vector2 anchor = new(
-            Mathf.Clamp01(origin.x / Mathf.Max(mapSize.x, 1f) + 0.5f),
-            Mathf.Clamp01(origin.z / Mathf.Max(mapSize.y, 1f) + 0.5f));
-        RectTransform markerTransform = coverageOriginMarker.rectTransform;
-        markerTransform.anchorMin = anchor;
-        markerTransform.anchorMax = anchor;
-        markerTransform.anchoredPosition = Vector2.zero;
-        bool wasHidden = !coverageLayerObject.activeSelf;
-        coverageLayerObject.SetActive(true);
-        if (textureChanged || wasHidden)
-        {
-            coverageMapLayer.SetAllDirty();
-        }
-    }
-
-    private void EnsureCoverageLayer(DynamicMap dynamicMap)
-    {
-        Transform parent = dynamicMap.mapImage.transform;
-        if (coverageLayerObject != null && coverageLayerObject.transform.parent == parent)
-        {
-            return;
-        }
-
-        DestroyCoverageLayer();
-        coverageLayerObject = new GameObject(
-            "NOCommander SAM Coverage",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(RawImage));
-        RectTransform layerTransform = coverageLayerObject.GetComponent<RectTransform>();
-        layerTransform.SetParent(parent, false);
-        layerTransform.anchorMin = Vector2.zero;
-        layerTransform.anchorMax = Vector2.one;
-        layerTransform.offsetMin = Vector2.zero;
-        layerTransform.offsetMax = Vector2.zero;
-        layerTransform.localRotation = Quaternion.identity;
-        layerTransform.localScale = Vector3.one;
-        coverageMapLayer = coverageLayerObject.GetComponent<RawImage>();
-        coverageMapLayer.raycastTarget = false;
-        coverageMapLayer.color = Color.white;
-
-        GameObject markerObject = new(
-            "NOCommander SAM Coverage Origin",
-            typeof(RectTransform),
-            typeof(CanvasRenderer),
-            typeof(Image));
-        RectTransform markerTransform = markerObject.GetComponent<RectTransform>();
-        markerTransform.SetParent(layerTransform, false);
-        markerTransform.sizeDelta = new Vector2(6f, 6f);
-        coverageOriginMarker = markerObject.GetComponent<Image>();
-        coverageOriginMarker.raycastTarget = false;
-        coverageOriginMarker.color = new Color(0.15f, 0.9f, 1f, 0.95f);
-    }
-
-    private void HideCoverageLayer()
-    {
-        if (coverageLayerObject != null)
-        {
-            coverageLayerObject.SetActive(false);
-        }
-    }
-
-    private void DestroyCoverageLayer()
-    {
-        if (coverageLayerObject != null)
-        {
-            UnityEngine.Object.Destroy(coverageLayerObject);
-        }
-        coverageLayerObject = null;
-        coverageMapLayer = null;
-        coverageOriginMarker = null;
-    }
 
     private void ApplyLayout()
     {
@@ -487,37 +371,34 @@ internal sealed class CommanderTacticalMapService
         Vector2 bottomLeft = RectTransformUtility.WorldToScreenPoint(null, mapCorners[0]);
         Vector2 bottomRight = RectTransformUtility.WorldToScreenPoint(null, mapCorners[3]);
         float sourcePixelSize = Mathf.Max(Vector2.Distance(bottomLeft, bottomRight), 1f);
-        float scale = TacticalMapSize * CommanderUiScale.Scale / sourcePixelSize;
+        float scale = TacticalMapSize * CommanderUiScale.MapScale / sourcePixelSize;
         rectTransform.localScale = Vector3.one * scale;
-        Vector2 screenCenter = CommanderUiScale.GuiToScreen(mapRect.center);
+        Vector2 screenCenter = CommanderUiScale.MapGuiToScreen(mapRect.center);
         rectTransform.position = new Vector3(
             screenCenter.x,
             screenCenter.y,
             rectTransform.position.z);
-        lastAppliedUiScale = CommanderUiScale.Scale;
+        lastAppliedUiScale = CommanderUiScale.MapScale;
         lastAppliedMapPosition = mapWindowRect.position;
     }
 
-    private void HandleDrag(Rect dragRect)
+    /// <summary>
+    /// The top edge the map may not cross, in map units: the HUD top bar is drawn at the HUD scale, so its height
+    /// has to be converted into this (unscaled) space, or the map would slide under the bar.
+    /// </summary>
+    private static float TopInset => CommanderHudLayout.TopBarHeight * CommanderUiScale.Scale / CommanderUiScale.MapScale + TacticalMapMargin;
+
+    /// <summary>Clamps in map space, which has no HudScale in it.</summary>
+    private static Rect ClampMapWindow(Rect rect)
     {
-        Event current = Event.current;
-        if (current.type == EventType.MouseDown && current.button == 0 && dragRect.Contains(current.mousePosition))
-        {
-            dragging = true;
-            dragOffset = current.mousePosition - mapWindowRect.position;
-            current.Use();
-        }
-        else if (current.type == EventType.MouseDrag && dragging)
-        {
-            mapWindowRect.position = current.mousePosition - dragOffset;
-            mapWindowRect = CommanderUiTheme.ClampWindow(mapWindowRect, TacticalMapMargin);
-            ApplyLayout();
-            current.Use();
-        }
-        else if (current.type == EventType.MouseUp && current.button == 0)
-        {
-            dragging = false;
-        }
+        float top = TopInset;
+        rect.width = Mathf.Min(rect.width, Mathf.Max(160f, CommanderUiScale.MapWidth - TacticalMapMargin * 2f));
+        // Room for the camera strip under the map as well.
+        float bottomInset = TacticalMapMargin + ControlStripHeight + 4f;
+        rect.height = Mathf.Min(rect.height, Mathf.Max(120f, CommanderUiScale.MapHeight - top - bottomInset));
+        rect.x = Mathf.Clamp(rect.x, TacticalMapMargin, Mathf.Max(TacticalMapMargin, CommanderUiScale.MapWidth - rect.width - TacticalMapMargin));
+        rect.y = Mathf.Clamp(rect.y, top, Mathf.Max(top, CommanderUiScale.MapHeight - rect.height - bottomInset));
+        return rect;
     }
 
     private void JumpCameraTo(GlobalPosition position)

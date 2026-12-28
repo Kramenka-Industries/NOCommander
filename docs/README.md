@@ -1,0 +1,38 @@
+# Commander redesign documentation
+
+This folder describes the **target state** for the NOCommander mod after the balance pivot: the Commander becomes
+a ground-and-sea force commander with a real economy instead of a cheat-style unit dispenser.
+
+The redesign is mostly built. Both question rounds are answered and recorded as D1-D39, plus D40 (wargame command
+schema). Milestones M1 (synced state model and network layer), M2 (economy core), M3 (caps, reserve, building
+registry, production cost/time rules), M4 (depot dispensing from the reserve, disband/recycle), M5 (factory
+construction, single-product production into the reserve, tasking mission factories, nuclear launcher warheads) and
+M6 (the aircraft and SAM-site stacks and their UI are deleted: -40 files, -16.8k lines) are built, with a temporary
+F6-F11 debug harness (Shift for the second action on each key; F12 is avoided because Steam uses it for
+screenshots). The UI pass is built: **UI-1** (fixed docked HUD - top bar with alerts, selection card, contextual
+command card, group strip), **UI-2** (build flow with ghost placement and the production readout), **UI-3**
+(feedback, quick reinforce, planned-build selection and command ergonomics) and **UI-4** (fixed-perspective RTS
+camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is partial**: shipyard ship
+production and naval reserve launch are in (ship disband/recycle remains). **M9 is partial**: builders construct
+factories and the base game's emplacements over a build time proportional to the cost (the per-builder `Repairer`
+rate as build speed is still open). **M11-A is next**: the order queue foundation and the input cleanup for the
+wargame command schema. The UI target and its decisions are in
+[ui/commander-ui-design.md](ui/commander-ui-design.md).
+
+| Document | Purpose |
+| --- | --- |
+| [01-commander-role.md](01-commander-role.md) | What the Commander is responsible for, and what he must never touch. |
+| [02-economy.md](02-economy.md) | Commander cash reserve: income sources, sinks, caps, disband refunds. |
+| [03-production.md](03-production.md) | Factories, single-product production, the reserve, depots, naval launch, disband. |
+| [04-aircraft-exclusion.md](04-aircraft-exclusion.md) | What removing aircraft command deletes or reworks. |
+| [05-basegame-reference.md](05-basegame-reference.md) | Verified Nuclear Option 0.35.4 mechanics the design depends on. |
+| [06-code-impact-map.md](06-code-impact-map.md) | Which mod files are deleted, rewritten, added or kept. |
+| [07-decisions.md](07-decisions.md) | Decision log D1-D39 with the owner's answers and their consequences. |
+| [08-implementation-plan.md](08-implementation-plan.md) | Milestones, what M1 delivered, and the remaining work. |
+| [ui/wargame-commands.md](ui/wargame-commands.md) | Authoritative wargame command schema (supersedes earlier control/hotkey decisions where they conflict). |
+
+Status markers used across the documents:
+
+- **DECIDED** - recorded in [07-decisions.md](07-decisions.md) with its D-number; not open for redesign.
+- **PROPOSED** - our recommendation, not yet confirmed.
+- **OPEN** - not decided yet, tracked in [08-implementation-plan.md](08-implementation-plan.md#residual-questions).

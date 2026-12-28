@@ -19,7 +19,6 @@ internal static class CommanderFeatureGate
     private static bool manuallyUnlocked;
 
     internal static string MissionName => missionName;
-    internal static bool IsSupportedMission => supportedMission;
     internal static bool AdvancedFeaturesEnabled => supportedMission || manuallyUnlocked;
 
     internal static void RefreshMission()

@@ -1,0 +1,805 @@
+# 08 - Implementation plan
+
+Both question rounds are answered ([07-decisions.md](07-decisions.md), D1-D40). This document turns them into an
+ordered implementation plan and defines the **next step** in enough detail to start on it.
+
+The ordering follows the dependency the decisions created: D2 (client and server from day one) means the
+synced state model and its transport come first, because every later service is a reader or writer of it.
+
+## Milestones
+
+| # | Milestone | Status | Why it is in this order | Decisions |
+| --- | --- | --- | --- | --- |
+| M1 | State model + net layer | **done** | Nothing else can be written without the synced snapshot and the RPC intents | D2, D23, D24 |
+| M2 | Economy core | **done** | Wallet, income, kill redirect, transactions | D1, D4, D5, D18, D21, D30 |
+| M3 | Ownership, caps, reserve | **done** | The bookkeeping every later feature asks about | D12, D25, D32, D37 |
+| M4 | Depot dispensing + disband | **done** | Turns the reserve into units and back; no production yet | D16, D35, D36 |
+| M5 | Factory construction + production | **done** | The core gameplay: build factory, produce into the reserve | D6, D7, D10, D11 (instant), D26, D27, D31 |
+| M6 | Delete the aircraft and SAM-site stacks | **done** | Lean slate once the replacements exist | D33, D17 |
+| UI-1 | HUD shell (fixed layout, top bar, minimap, selection card, command card) | **done** | [ui/commander-ui-design.md](ui/commander-ui-design.md) U1, U2, U5, U6, U7 | D21, D25 |
+| UI-2 | Build flow + production panel (build menu, ghost placement, progress/pause) | **done** | U3, U4 | D7, D11 |
+| UI-3 | Feedback + command ergonomics: under-attack ping, unit-lost alert, order markers, select-type, Tab cycle, group jump, quick-reinforce panel, **planned-build selection (cancel / build here / right-click reassign)** | **done** | U8, U14 | - |
+| UI-4 | Camera + order hotkeys (WASD pan, wheel zoom, edge scroll, drag pan, rotation; Q/E/R/T/F/G orders, R reserved retreat) | **done** | U8 | - |
+| M7 | Naval production and launch | **partial** | Shipyard production, naval reserve, launch intent and panel are in; ship disband/recycle remains | D9, D26, D29 |
+| M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
+| M9 | Builder-built construction | **partial** | Build time proportional to cost and emplacement construction are in; per-builder `Repairer` rate remains | D11 (goal), D15, D28 |
+| M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | pending (M11-A **next**) | Replaces older "richer orders" scope; needs a mod-side order loop | D8, D40 |
+| M11-A | Order queue foundation + input cleanup (the first slice of M11) | **next** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collide with the schema | D40, U15 |
+
+M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
+feed. It validates the riskiest decision (D2) before nine services are built on it.
+
+## Next milestone - M11-A: order queue foundation and input cleanup
+
+The wargame schema (D40, [ui/wargame-commands.md](ui/wargame-commands.md)) is the largest remaining gameplay gap,
+and its first slice is the one that unblocks the rest. Every later order in the schema - ATTACK, FIRE POS, MOVE
+FAST, REVERSE, right-drag facing - is an *ordered sequence* of commands, and the base game has no queue to hook: a
+unit holds exactly one `UnitCommand.Command` at a time. The input cleanup rides along because the UI-4 per-unit
+hotkeys (`Q` STOP, `E` HOLD, `F` AI) collide with the schema and must be unbound, not double-bound (D40).
+
+Why not the alternatives: M7 and M9 have small remainders (ship recycle, `Repairer` as build speed) listed as
+optional riders below; M8 logistics and M10 persistence come later - persistence in particular must follow M11,
+because M11 changes the synced state shape and M10 has to save it.
+
+### Facts verified in the 0.35.4 assembly (via `just inspect`)
+
+- `UnitCommand.SetDestination(GlobalPosition waypoint, bool playerCommand, bool isFormationCommand)` is a Mirage
+  `Cmd`: a client call already travels to the server (`ServerSetDestination`), so a client can issue a single order
+  today without a mod intent. What it does **not** do is keep more than one command.
+- `UnitCommand.ProcessSetDestination` is a public `UnitCommand.ProcessCommand` delegate (a `ref Command` callback)
+  and the private field behind it - the natural "a waypoint was applied" hook for the queue loop. Whether it fires
+  on the host only or also on a locally simulated client is the one thing to check first.
+- `Repairer.repairRate` (private float) exists, so the M9 rider reads build speed instead of inventing a table.
+- `Turret.manual` / `manualVector` / `targetAcquisitionMode` / `alignmentType` exist, so the M11-B FIRE POS spike is
+  plausible; `GroundVehicle` steering lives in the job layer (`NuclearOption.Jobs.GroundVehicleFields`) with no
+  reverse entry point found yet, so REVERSE stays a spike.
+
+### What to build
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Queue service | `Core/CommanderOrderQueueService.cs` | server-side, per unit id: an ordered list of `(Kind, Position, TargetId)`. One waypoint is ever handed to the base game; the next entry is applied when the unit arrives (horizontal tolerance, plus a per-entry timeout), is destroyed, or is stopped |
+| Queue intents | `Net/CommanderMessages.cs`, `Core/CommanderStateService.cs` | a move order becomes an intent (`QueueOrder`: unit ids, point, append flag) so the *server* owns the loop for host and client alike; `ClearOrders` for STOP. The intent struct gains a unit-id list - a selection can be 150 units, so one intent per unit is not an option |
+| Synced queues | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | per-unit order list in the snapshot (unit id, entries), protocol **9**; sanity-checked on receipt like the other lists |
+| Queue markers | `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs` | the queued waypoints drawn from the unit through its list (numbered), and `ORDERS <n>` on the selection card; the local confirm marker stays in `CommanderOrderMarkerService` |
+| Shift-queue input | `Core/CommanderInputController.cs`, `Units/CommanderMoveService.cs` | Shift held on right-click appends instead of replacing; a plain right-click replaces the queue with a single entry (one code path for both) |
+| STOP clears the queue | `Units/CommanderMoveService.cs` | STOP empties the list, then stops the unit; it also cancels a disband drive and a build-order move the same way a new move order does today |
+| Hotkey cleanup | `UI/CommanderCommandCard.cs`, `Core/CommanderSettings.cs` | STOP moves `Q` -> `E`; HOLD and AI lose their hotkeys (mouse-only cells); `T` on a factory (TASK/RELEASE), `C` radar, `B` build and `G` depot rally stay, because they are not unit-selection commands. `Q`, `T`, `F`, `G` stay unbound on a unit selection until M11-B binds ATTACK / FIRE POS / MOVE FAST / REVERSE |
+| Selection contract | `Units/CommanderSelectionService.cs`, `Core/CommanderInputController.cs` | Shift+LMB **toggles** a unit in the selection (today it only adds); Ctrl+LMB selects every friendly unit of that type; control groups become 0-9 (ten slots) with Shift+Ctrl+N adding to a group instead of replacing it; `Tab` cycles by type (today it cycles idle units) |
+| Group strip | `UI/CommanderGroupCard.cs` | ten slots instead of nine, tooltips updated for the add-to-group chord |
+
+### Decisions to take while building it
+
+1. **The server owns the queue loop.** A client-side loop would break when the issuing player disconnects and would
+   put order sequencing outside the authority D2 established. The cost is that a single move order also goes
+   through an intent instead of the base game `Cmd`, which buys one source of truth for STOP and for the markers.
+2. **Arrival is the base game's own command stream if `ProcessSetDestination` is usable, otherwise a light poll**
+   (horizontal distance to the waypoint with a timeout, the same shape the disband and build-order arrivals already
+   use). Decided by a 15-minute spike before the service is written.
+3. **`Tab` cycles by type** means: cycle the selection to the next unit type present in the field and select all
+   friendly units of that type (the schema's "cycle selection by type"). Idle-unit cycling moves to the group strip
+   tooltip or is dropped - it is not in the schema.
+4. **Ctrl+LMB "all of same type" is scoped to the screen**, matching the existing double-click behaviour (UI-3),
+   so a click cannot select units the player cannot see. The schema wording is ambiguous; this is the reading to
+   confirm in play.
+
+### Acceptance (in-game check)
+
+1. Right-click a point: one order, unit drives there (unchanged behaviour), marker drawn.
+2. Shift+right-click two more points: the unit drives all three in order, and the queued points are drawn from it
+   with the count on the selection card. STOP in the middle ends the whole list.
+3. A unit that is destroyed, or handed back to the AI (`AI` cell), drops its queue.
+4. Shift+click toggles a unit out of the selection; Ctrl+click selects every friendly unit of that type on screen;
+   `Tab` jumps the selection to the next unit type.
+5. Ctrl+0 binds group 0 and `0` recalls it; Shift+Ctrl+1 adds the current selection to group 1 instead of replacing
+   it; the group strip shows ten slots.
+6. On a unit selection, `Q`, `T`, `F`, `G` do nothing; `E` stops. On a factory selection `T` still tasks and on a
+   depot selection `G` still sets the rally point.
+7. Host and client: both can queue and stop, both see the same queue, and a late joiner receives the current queue
+   in the snapshot.
+
+### Optional riders (small, independent, can be done first)
+
+| Rider | Where | Note |
+| --- | --- | --- |
+| M7 ship recycle | `Core/CommanderDisbandService.cs`, `Core/CommanderNavalService.cs` | a ship disbands by sailing to the sea spawn point (no land depot), 50% of `Paid` (D16, D35); completes M7 |
+| M9 builder rate | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | build speed = `Repairer.repairRate` of the assigned builder (D28), so a jackknife and a CEV do not build at the same speed; completes M9 |
+
+### Risks to watch
+
+- **The queue and the other drive-order writers.** `CommanderDisbandService` (drive to depot),
+  `CommanderBuildOrderService` (re-issues its move order every 4 s) and `RearmVehicleAI` all write destinations
+  directly. The queue must refuse to queue for a unit that is building or disbanding and must be cleared when the
+  base game AI takes the unit back, or a build will fight a queued move for the same unit.
+- **One waypoint at a time.** Re-issuing a destination resets the base game's own pathing; the queue must only
+  apply the next entry after arrival or timeout, never on a timer, or a unit in a long drive never gets there.
+- **Protocol 9** again invalidates older peers; a stale client is dropped, not misparsed, which is the intended
+  behaviour of the protocol byte.
+- **Unbinding is a real cost for muscle memory.** The UI-4 hotkeys shipped in the same season; the command card
+  must show the new letter on the same cell so the change is discoverable in play.
+
+## M1 delivered
+
+Built as planned, with these concrete choices now in the code:
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| State DTO | `Net/CommanderState.cs` | Plain data, definition names only, ceilings on every list, `IsSane` for a received copy |
+| Wire structs | `Net/CommanderMessages.cs` | `CommanderHelloMessage`, `CommanderIntentMessage`, `CommanderSnapshotMessage` |
+| Transport | `Net/CommanderNet.cs` | Message ids, writer/reader delegates, send/receive; one JSON-free snapshot per change |
+| Handshake | `Net/CommanderHandshake.cs` | `/nocommander` server command descriptor + client hello, `nocampaign` pattern (D24) |
+| Authority | `Core/CommanderStateService.cs` | Server owns state per faction, applies intents, heartbeats; client keeps a received copy |
+| Harness | `Core/CommanderDebugPatch.cs` | Temporary: F9 claim/release, F10 +1000 cash, corner label |
+| Wiring | `CommanderPlugin`, `CommanderModeController` | Registration at plugin load, tick every frame, reset on scene change |
+
+Details worth remembering when M2 starts:
+
+- **Protocol** is `CommanderState.CurrentProtocol` (1). A hello, intent or snapshot on another version is dropped.
+- **Owner identity** is `Player.PlayerIndex` (the game numbers players from 1, and 0 means "unassigned" in its own
+  save data, so 0 is a safe "role unclaimed"). The claimant's display name travels alongside for the UI only.
+- **Intents carry no faction.** The server derives the faction from the sending connection's `Player.HQ`, so a
+  client cannot address another faction's state.
+- **The role belongs to the faction** (D23): `VerifyOwner` runs on the 10 s server heartbeat and, if the claimant
+  is no longer among `FactionHQ.GetPlayers(false)`, only clears the owner - the wallet, reserve and everything
+  else survive and the role becomes claimable again.
+- **Snapshots** go to modded peers in that faction only. Spectators get nothing (they cannot act on it; this is
+  not a display feature).
+- **Heartbeat** re-sends the whole snapshot every 10 s, which doubles as the late-joiner recovery.
+- **A build dependency was added**: `Mirage.SocketLayer.dll` is required by Mirage's `Send`/`INetworkPlayer`
+  overloads, so `NuclearOptionCommander.csproj` now references it next to `Mirage.dll`.
+- **The csproj needs a rebuild after a game update** only for that one extra assembly, nothing else changed.
+
+### M1 acceptance (in-game check, not yet run here)
+
+1. Host and one modded client, same faction: F9 on the host claims; both labels show the same owner, cash and
+   revision.
+2. F10 on either side changes the cash identically on both, revision increases.
+3. F9 on the client releases; both labels show `owner none`, cash retained.
+4. Client claims first, host tries: the host is refused with "already commands this faction" in the log, and both
+   labels show the client as owner.
+5. A **vanilla** client in the same session: no disconnect, no error points in the host log.
+6. Dedicated server: same as 1-3, driven from a modded client.
+7. Client leaves the faction: within 10 s the host label shows `owner none` again, cash unchanged.
+
+### Still missing from M1 by design
+
+No wallet logic, no income, no kill hook, no reserve, no UI beyond the debug label. `CommanderDebugPatch.cs` is
+temporary and goes away with the real Commander UI in M2+.
+
+## M2 delivered
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Wallet moves | `Core/CommanderEconomyService.cs` | `Credit`, `TrySpend`, `AddScore` are the only doors; every one emits a feed line (D21) |
+| Periodic payout | same | `0.5 * regularIncome * IncomeMultiplier` every `IncomeIntervalSeconds`, no faction funds touched |
+| Starting grant | same | `StartingCash` granted on the first claim of the faction's role |
+| Starting force | `Core/CommanderStartingForceService.cs` | D30: `HLT-E`, `Truck2-L`, `6x6_1_AA`, `6x6_1_AT` out of a friendly depot, one per spawn cooldown |
+| Ownership registry | `Core/CommanderOwnershipService.cs` | `PersistentID.Id` -> faction, synced as `CommanderState.OwnedUnits`; feeds the field count |
+| Kill redirect | `Core/CommanderKillRewardPatch.cs` | Postfix on `Unit.ReportKilled(KillCause)`; takes back the faction's cut and credits 100% to the Commander |
+| Feed | `Net/CommanderState.cs` | `Transactions` (newest 8) replaces the single `LastTransactionText`, rides in the snapshot |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.CommanderEconomy]` section, six keys |
+
+Decisions taken while building, worth knowing before M3:
+
+- **The economy starts on the first claim, not at mission start.** Before a claim there is no Commander, no
+  faction to pay and no wallet; starting on claim also avoids the "which faction is the player in at t=0" and
+  depot-not-ready races. Once started it is the faction's and survives a release (D23).
+- **Income is the `regularIncome` half of the base formula only.** The `excess` term needs `factionFunds` (D1
+  forbids reading it) and `bonusIncome` is private. `IncomeFallbackRegular` covers missions with income at 0.
+  Observed scale: missions commonly set `regularIncome` to 5, i.e. 2.5 per payout - `IncomeMultiplier` is the
+  knob to make that playable.
+- **The faction's war-effort score is kept, only money is redirected.** `FactionHQ.AddScore` feeds
+  `MissionManager.currentEscalation`, which is monotone, so it cannot be reversed. See
+  [05-basegame-reference.md](05-basegame-reference.md#what-a-kill-actually-pays-as-implemented-in-m2).
+- **The base cut is reversed exactly** with `AddFunds(-funds * playerTaxRate)`. A Commander unit that somehow
+  has a human player owner is left to the base game (logged once); Commander units are spawned without a player.
+- **Starting-force units are registered with price 0**, so disbanding one refunds nothing (D16) - they were a
+  gift. They do count against the 150 cap and they do earn kill income.
+- **`ActiveUnitCount` is now the size of the ownership registry** (pruned of dead units), which is exactly what
+  the D25 field cap counts - M3 only has to enforce the number.
+- **Snapshot cadence changed**: a faction whose state changed is sent every frame it changed (dirty set), plus
+  the existing 10 s heartbeat, instead of "only on claim/cash".
+
+### M2 acceptance (in-game check)
+
+1. Claim the role: `cash` jumps by `StartingCash`, feed shows `+100 start grant`.
+2. Wait one interval: `cash` rises by `income <value>`, feed shows `+<value> income`, cadence matches
+   `IncomeIntervalSeconds`.
+3. Four vehicles appear at a friendly depot, `units` shows 4, `reserve 0`, and they are yours to command.
+4. Kill an enemy with one of those four: `cash` rises by the full reward, `score` rises, no change in the
+   faction's funds (compare the base game's player HUD `allocation` stays flat) and the feed shows `kill: <name>`.
+5. Kill an enemy with a **mission-placed** friendly unit: no Commander cash, no feed line (D13).
+6. F9 to release and F9 to reclaim: the grant is **not** paid twice, cash carries over.
+7. Client and host show identical cash/score/feed lines.
+
+### Known gaps after M2 (on purpose)
+
+- Caps are counted but not enforced (M3), so 150 units can be exceeded for now.
+- The old faction-funded depot shop was removed in M4; the legacy hold/production tabs it lived in are replaced in
+  M5-M6.
+- No spend path exists yet, so `TrySpend` has no caller until M5.
+
+## M3 delivered
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Cap checks | `Core/CommanderCapService.cs` | `CanAddToReserve`, `CanAddFieldUnit`, `CanAddBuilding`, `Describe`; reads the cap settings, returns UI-ready reasons |
+| Reserve | `Core/CommanderReserveService.cs` | `TryAdd` / `TryTake` / `CountOf` / `Clear`, per-definition counts, one total cap of 20 |
+| Building registry | `Core/CommanderOwnershipService.cs` | `TryRegisterBuilding` / `UnregisterBuilding`; the synced list is now `CommanderState.OwnedBuildings` (id + key + paid) |
+| Unit cap enforcement | same | `TryRegister` now refuses a unit when the field cap is full; `Register` kept as the ignore-the-answer wrapper for the starting force |
+| Production rules | `Core/CommanderProductionRules.cs` | D32: cost = `definition.value * CostMultiplier`; seconds per category (60/90/120/150/180/300) x `TimeMultiplier` |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.Caps]` (20 / 150 / 100) and `[Balance.Production]` (cost + per-category times) |
+| Debug harness | `Core/CommanderDebugPatch.cs` | F11 adds one unit to the reserve, F12 takes one out, label shows `used/cap` for all three caps |
+| Wire | `Net/CommanderState.cs`, `CommanderNet.cs` | protocol **2**; the building list is now structured and the reserve is sanity-checked |
+
+Decisions taken while building:
+
+- **Protocol bumped to 2.** The snapshot's building list changed shape (from definition names to id + key + paid)
+  and the reserve is validated on receipt, so a peer on protocol 1 is now ignored rather than misparsed - which is
+  exactly what the protocol byte is for.
+- **The caps are enforced where the object is created, not by a separate census.** A unit is added to the
+  registry only if `CanAddFieldUnit` passes; a building likewise; the reserve refuses an entry past 20. So the
+  three synced counters are always the truth and there is nothing to reconcile.
+- **`ReserveTotal` is recomputed from the entries on every change** rather than incremented, so it cannot drift
+  from the list it summarises.
+- **The field cap counts the registry, and the registry is pruned of dead units every 2 s** (a kill also
+  unregisters immediately through the M2 hook), so a destroyed unit frees its slot within a tick.
+- **Starting -force units count** (four units, price 0), consistent with D25 ("the starting force is paid for by
+  the grant"). Map-placed, captured and AI-deployed units remain outside every registry (D37).
+- **`OwnedBuildings` keeps what was paid** even though a destroyed building never refunds (D16) - it is the only
+  record of construction spend for the log and for future statistics.
+- **`CommanderProductionRules` has no caller yet.** It lands now because D32 is a M3 decision and because M4's
+  disband refund and M5's production both read the same numbers.
+
+### M3 acceptance (in-game check)
+
+1. F11 four times: `reserve 4/20` and the reserve list shows `6x6_1_ATx4`.
+2. F11 until the cap: the 21st attempt is refused, the log says "Reserve is full (20/20)" and the count stays 20.
+3. F12 takes one back each time; at 0 the list shows `empty`.
+4. `units 4/150` from the starting force, `buildings 0/100`.
+5. Client and host show the same reserve list and the same three counters.
+6. Nothing changes for a **mission-placed** unit: `units` stays at the Commander's own four.
+
+### Known gaps after M3 (on purpose)
+
+- Nothing produces into the reserve yet (M5) and no depot dispenses from it yet (M4); the debug keys are the
+  only way in.
+- The building cap cannot be reached in game until M5 can construct buildings; `TryRegisterBuilding` is ready.
+- The old faction-funded depot shop still exists and is untouched until M4-M6.
+
+## M4 delivered
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Depot dispensing | `Core/CommanderDepotService.cs` | `TryDispense`: reserve -> `VehicleDepot.TrySpawnVehicle`, no price, no money; the new unit is detected and registered Commander-owned |
+| Disband | `Core/CommanderDisbandService.cs` | `TryOrder`: order from the selection bar, unit drives to the nearest friendly depot, recycled on arrival for 50% of what was paid (D16, D35, D36) |
+| Reserve entries | `Net/CommanderState.cs` | `CommanderReserveEntry.Paid` (the unit price at production) so the refund is exact |
+| Intents | `Net/CommanderMessages.cs` | `Dispense` (definition key + depot owner id) and `Disband` (unit id); protocol **3** |
+| Legacy shop removed | `Depot/CommanderFactionVehicleService.cs` | the faction-funds `CanAcquire`/`CommitAcquisition` path is deleted (D1) |
+| Legacy depot panel | `Depot/CommanderSpawnService.cs` | lists only reserve contents, no price, and dispenses through the new service; shares the same purchase queue UI temporarily |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.Caps] DisbandRefundPercent = 0.5`; the obsolete `[Balance.VehicleSpawn]` spawn-cost keys are deleted |
+| Debug harness | `Core/CommanderDebugPatch.cs` | Shift+F10 dispense, Shift+F9 disband; F12 no longer used (Steam screenshot key) |
+
+Decisions taken while building:
+
+- **The depot is named by its owner unit id**, not by position: the `Dispense` intent carries the key plus the
+  depot owner's `PersistentID`, so a client can say "this depot" and the server resolves it (a null depot falls
+  back to the closest friendly one). This is the shape the real depot panel will use.
+- **A failed spawn puts the unit back in the reserve** instead of deleting it: the depot's cooldown or a blocked
+  spawn must not cost the Commander a unit. The same recovery runs if the unit does not appear within 20 s.
+- **Disband is ground vehicles only.** Ships cannot reach a land depot; naval recycling arrives with the naval
+  pipeline (M7). The order is a real move order, so the trip is visible, and a new destination cancels the order
+  instead of dragging the unit on. Cancel tolerance 60 m.
+- **The refund is 50% of the entry's `Paid`**, not of `definition.value`: price multipliers, discounts or a
+  starting-force unit (price 0) all refund correctly.
+- **The unit is despawned, not disabled.** `Unit.DisableUnit()` runs `GroundVehicle.WreckAndRemove`, which after
+  5 s instantiates a wreck prefab *and* registers it as an obstacle in the `BattlefieldGrid` - and a unit recycled
+  at a depot would leave that wreck right across the depot exit. Recycling instead calls
+  `ServerObjectManager.Destroy(identity, true)`: the game object is destroyed at once, `Unit.OnDestroy` takes it
+  out of the faction list and the unit registry, and because the object is gone the pending `WreckAndRemove` is
+  cancelled on its `destroyCancellationToken` before it can spawn anything. A recycle leaves nothing behind.
+  If the manager is not available the code falls back to `DisableUnit()`.
+- **The unit is sent to the apron in front of the gate, not into the depot.** The destination is
+  `spawnTransform.position + forward * 30 m` - the same direction `VehicleDepot.MoveVehicleFromDepot` pushes a
+  freshly spawned vehicle, and the base game calls a vehicle clear of the depot past 25 m. The arrival test is a
+  horizontal 60 m radius around the depot (doubled from 30 m): a unit only has to get close to the gate, which the
+  ground pathfinder can actually manage, and a unit recycled there never stands inside the depot blocking the next
+  spawn.
+- **F12 is gone from the harness** (Steam screenshot); F9-F11 keep their meanings and take a Shift variant.
+- **The old depot panel now reads the reserve**, so the mod no longer has any path that buys a ground unit with
+  faction money. `[Balance.VehicleSpawn]` (spawn cost/multiplier/override) is deleted with it.
+
+### M4 acceptance (in-game check)
+
+1. `+F10` with an empty reserve: nothing spawns, status says "not in the reserve".
+2. `F11` a few units in, then `+F10`: one unit appears at a friendly depot, `reserve` drops by one, `units` rises
+   by one, no cash change and no feed line (dispensing is free - the money was spent in production).
+3. Select that unit, `+F9`: it drives to a point just outside the nearest friendly depot's gate and is recycled
+   once it is within 60 m; it vanishes instantly, `units` drops, the feed shows `disband: <name> (50%)` and the
+   cash rises by half the price paid. **No wreck is left** and the depot can spawn again immediately.
+4. Select a **mission-placed** unit and press `+F9`: refused, "not yours to disband".
+5. `+F9` a unit and then give it a new move order: the disband is cancelled and the unit stays.
+6. `+F9` a unit that is destroyed on the way: it disappears, no refund, `units` drops.
+7. Client and host agree on reserve/units/cash after each step.
+
+### Known gaps after M4 (on purpose)
+
+- Nothing produces into the reserve yet (M5), so the reserve still fills only through the debug key.
+- The legacy `CommanderSpawnService` still carries the old factory/hold UI; M5-M6 replace it.
+- Disband does not apply to ships (M7).
+
+## M5 delivered
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Catalog | `Core/CommanderFactoryCatalog.cs` | `factory_tall` / `factory_large` resolved by `JsonKey`, factory cost, faction product list, **nuclear launcher detection** from the prefab's weapon stations |
+| Production | `Core/CommanderProductionService.cs` | one product per factory (D7), per-category seconds (D32), charge-on-completion, pause when broke or reserve full, completion into the reserve with the price paid |
+| Base-game interception | `Core/CommanderFactoryPatches.cs` | prefix on `Factory.Produce` keyed by factory id, so only Commander-controlled factories skip the faction supply |
+| Construction | `Core/CommanderConstructionService.cs` | placement validation (ground, slope, spacing), `Spawner.SpawnBuilding`, cost, building registration, starts production (D11 instant) |
+| Tasking | `CommanderProductionService.TryTask` / `TryRelease` | D10/D27: a mission factory's output is diverted and paid for by the Commander; release restores its interval |
+| Nuclear launchers | `Core/CommanderDepotService.cs` | D31: dispense needs a friendly airbase in range holding the warheads; warheads are taken when the launcher appears |
+| State / wire | `Net/CommanderState.cs`, `CommanderMessages.cs`, `CommanderNet.cs` | `Factories` list (id, product, tasked, paused); intent payload for build (two keys + position + yaw); protocol **4** |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.Construction] FactoryCostTall = 120`, `FactoryCostLarge = 200` |
+| Debug harness | `Core/CommanderDebugPatch.cs` | F6 factory type, F7 product, Shift+F7 task/release the nearest factory, F8 build at the crosshair |
+
+Decisions taken while building:
+
+- **The price is charged when a unit completes, not when it is ordered.** This matches the base game's continuous
+  factory model (a factory produces on its interval, there is no order queue), it makes a destroyed factory's lost
+  in-progress unit need no refund logic (D16), and it means the reserve entry always carries the exact price paid
+  for a disband refund (D35). If the Commander cannot pay - or the reserve is full (D25) - production **pauses**
+  instead of producing for free; the pause is visible in the synced state.
+- **Only Commander-controlled factories are intercepted**, by `PersistentID`, so faction and AI factories keep
+  their own output (D39). The interception is a prefix on the private `Factory.Produce` (named as a string).
+- **A factory has one product for life** (D7): the product is chosen in the construction order and the factory
+  builds only that. Retooling would be a new order.
+- **A tasked mission factory keeps its own product** and gets the Commander's category time while tasked; its
+  original `productionInterval` is stored and restored on release. Only `FactoryType.Vehicles` factories can be
+  tasked - an aircraft or warhead factory is refused (D17).
+- **Nuclear launchers are recognised from the prefab**, not by name: any `WeaponInfo.nuclear` weapon contributes its
+  full ammo as warhead cost (D31: 2 for the base ballistic launcher, 1 for the modded hypersonic launcher). The
+  warhead is only deducted once the launcher actually appears, and the range rule reuses the base game's own
+  `FactionHQ.AnyNearAirbase`, the same test the base game applies when loading nuclear rounds.
+- **Placement is validated** (dry ground, slope `normal.y >= 0.93`, spacing from buildings/units, `spawnOffset.y`
+  applied like the mission editor does). Capturable is set to false: a capturable Commander building would change
+  hands with the ownership registry unaware; enemy capture is a later feature.
+- **A factory that fails to spawn refunds the full cost** and a failed registration logs rather than silently
+  keeping the money.
+
+### M5 acceptance (in-game check)
+
+1. F6/F7 to pick `factory_tall` and a product, then F8 aiming at open ground: the building appears, the cash drops
+   by the factory cost, `buildings 1/100`, and the line shows the factory with its product.
+2. Wait the product's interval: the cost appears in the feed (`-<cost> production: <name>`), `reserve` rises by one,
+   and the unit can be dispensed at a depot with Shift+F10.
+3. Empty the wallet (or set `StartingCash` low) and let a unit finish: production pauses, the line shows
+   `(paused)`, no free unit; add cash and it completes.
+4. Fill the reserve to 20: production pauses with the reserve message.
+5. Aim Shift+F7 at a friendly mission factory: the line shows it as `(tasked)` and its output starts arriving in
+   the Commander reserve at the Commander's price; Shift+F7 again releases it and the faction supply resumes.
+6. Destroy a Commander factory: `buildings` drops, the factory leaves the line, no refund (D16).
+7. Build with the reserve at the reserve cap or the building cap at 100: refused with a reason.
+8. A mission factory that makes aircraft cannot be tasked.
+9. Host and client show the same factories, products and pause state.
+
+### Known gaps after M5 (on purpose)
+
+- No real UI: the construction list and factory panel are still the debug keys; the panels come with the UI work
+  and after M6 removes the legacy ones.
+- Build time is money only (D11 first iteration); the builder unit version is M9.
+- The shipyard (`factory_large` producing ships) is M7.
+- Retooling a factory, forward depots and airbases are later (D14).
+
+## M6 delivered - the lean slate
+
+Deleted 40 files and ~16.8k lines; the mod went from ~22k to ~15.4k lines of C#.
+
+| Deleted | Lines | What it was |
+| --- | --- | --- |
+| `AirCommand/` (5 files) | ~3.4k | Air Command missions, loadouts, UI, map overlay, patches (D17) |
+| `Supply/` (8 files) | ~5.4k | supply helicopter, its catalog/mission/UI/demand, naval supply by UH-90K, SAM ammo by air |
+| `SamSites/` (6 files) | ~5.4k | SAM site analyzer, layout, construction and logistics (D15, D33) |
+| `Terrain/CommanderTerrainFlightPlanner.cs` | 284 | helicopter flight planning, only used by the supply heli |
+| `Core/CommanderLoadoutUtility.cs` | ~150 | aircraft loadout helpers |
+
+Trimming that fell out of it:
+
+- `CommanderModeController` / `CommanderPersistentOperations` / `CommanderInputController`: 5 services and 2 UI
+  objects removed from the wiring.
+- `CommanderOverlayUi`: the Air Command and supply panels, the SAM analyzer panel, the SAM site tab in the pinned
+  window, mission tabs (nothing pins mission aircraft any more), the SAM logistics panel and the radar-coverage
+  overlay button are gone; the UI-visibility settings for the removed panels are gone with them. **1124 lines**
+  left (was 1628).
+- `CommanderSelectionService`: mission pins, SAM site pins and their labels removed; **pins are manual only** now.
+- `CommanderTacticalMapService`: the coverage-overlay layer (it only ever drew the SAM analyzer's texture).
+- `CommanderWorldMarkerRenderer`: only unit move markers and depot rally markers remain.
+- `CommanderRadarService`: aircraft radar toggles removed (D17) - it controls ground and naval radars only.
+- `CommanderGameAccess.IsCommanderMarkerUnit`: `Aircraft` removed, so aircraft are no longer selectable or
+  commandable; they stay visible through the base game's own intel and markers (D17).
+- `CommanderSettings`: the `[Air Command]`, `Balance.AirCommand`, `Balance.Supply`, `Balance.SAMConstruction`
+  sections and the UI toggles for the deleted panels are deleted.
+
+Also fixed while here (reported in play): the temporary **F8 build key now places at the cursor** instead of the
+screen centre - aiming with the cursor is what a player expects, and the crosshair placement was confusing.
+
+### What is still legacy after M6
+
+- `Depot/CommanderSpawnService.cs` + `CommanderDepotUi` + the overlay's reserve window: the old factory-output
+  panel (category/unit HOLD lists). The data behind it now reads the Commander reserve (M4), but the panel itself
+  is the pre-pivot one and is the main thing the UI pass replaces.
+- `Naval/CommanderNavalPurchaseService.cs`: still buys ships with faction funds (D1 violation); M7 rewrites it to
+  the mod-owned shipyard pipeline.
+- `CommanderFactoryCatalog.GetProducts()` / `CommanderProductionRules` are ready but have no UI; M5 is driven by
+  debug keys.
+
+### M6 acceptance (in-game check)
+
+1. Commander mode still opens, selects, moves, pins, stops and deletes ground units and ships.
+2. Selecting an aircraft does nothing (no marker, no order); the base game still shows it.
+3. Pins list shows manual pins only; no tabs.
+4. Settings window has no Supply / Air Command / SAM analyzer toggles.
+5. Radar toggle works on a ground radar; no aircraft radar control.
+6. F8 builds at the cursor.
+
+## UI-1 delivered - the docked HUD
+
+Design: [ui/commander-ui-design.md](ui/commander-ui-design.md).
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Layout | `UI/CommanderHudLayout.cs` | the one place computing every HUD rect: top bar, minimap, selection card, command card; `ContainsScreenPoint` blocks world clicks over the HUD |
+| Top bar | `UI/CommanderTopBar.cs` | cash + income countdown, score, the three caps, two feed lines, **RESERVE FULL** / **OUT OF CASH** badges (U7), SETTINGS and EXIT |
+| Minimap | `UI/CommanderMinimap.cs` | the map's own sprite as background, friendly dots, camera marker, ping ring list; LMB jumps the camera, RMB orders a move (U5) |
+| Selection card | `UI/CommanderSelectionCard.cs` | single: name, HOLD, HP and AMMO bars, category, road state, current order; multi: per-type counts + combined HP (U6) |
+| Command card | `UI/CommanderCommandCard.cs` | 3x3 contextual grid with hotkeys and tooltips: units (STOP X, AI V, ROAD R, PIN I, DISBAND, RADAR C, REPAIR, RELOCATE), depot (DISPENSE rows, SET/CLEAR RALLY Y), owned factory (PAUSE/RESUME P), taskable factory (TASK T / RELEASE) |
+| Retired | - | CMD panel, FACTION RESERVE window, legacy depot window (`CommanderDepotUi` deleted), pins window, unit-systems/radar window, selection bar, `FACTION FUNDS` box |
+
+Decisions taken while building:
+
+- **Hotkeys avoid the camera keys (UI-1 state).** `S` was camera-backward and `D` camera-right then, so the card
+  used `X` (stop), `V` (AI), `R` (road), `I` (pin), `C` (radar), `P` (pause), `T` (task/release), `Y` (rally).
+  UI-4 keeps WASD for camera pan and puts the order hotkeys on Q/E/R/T/F/G (Q stop, E hold, R retreat reserved for
+  M11, T task/release, F AI, G rally).
+- **The unit-systems window became card actions.** Radar toggle, repair mode and trailer relocation are contextual
+  commands on the selected unit now, which is the C&C shape and removed a whole floating window.
+- **Pins lost their window.** `PIN` still pins a unit and control groups (Ctrl+1-9 / 1-9) still recall; a pinned
+  *list* panel is deferred to UI-3.
+- **Health** is the average of the unit parts' hit points clamped to 100 (parts start at 100 and only lose), because
+  the game exposes no max; **ammo** is the game's own `GetAmmoLevel()`. The ship hold flag has no accessor, so HOLD
+  shows for ground vehicles only.
+- **Manual pause** on an owned factory (`PAUSE`/`RESUME`, intent `PauseFactory`): a `ManualPause` flag on the
+  production order so a full wallet cannot resume it, distinct from the automatic pause on no cash/reserve.
+- **Naval purchase is still reachable** (top-bar SETTINGS keeps its `Naval panel` toggle) until M7 replaces it with
+  the shipyard panel; it is the one legacy panel left.
+- **F6-F8 debug keys remain** as the only build path until UI-2 adds the build flow; the harness label moved under
+  the top bar so it no longer sits on the HUD.
+
+### UI-1 acceptance (in-game check)
+
+1. Top bar: cash, income countdown, score, `RESERVE x/20 UNITS x/150 BLD x/100`; badges light up when the reserve
+   is full and when a factory is paused with no cash. The whole HUD (text included) scales with `UI/HudScale`.
+2. One map only: the movable tactical map at the top right (zoomable, camera-following); no bottom-left minimap.
+3. Select one unit: card shows name, HP/AMMO bars, category, road state, order; the command card shows STOP, AI,
+   ROAD, PIN, DISBAND and (when relevant) RADAR / REPAIR / RELOCATE.
+4. Select several: `N UNITS SELECTED`, per-type counts, combined HP.
+5. Select a depot: DISPENSE rows for what the reserve holds, plus SET/CLEAR RALLY.
+6. Select an owned factory: `PRODUCING <product>` + PAUSE/RESUME; a mission factory: TASK; a tasked one: RELEASE.
+7. Only `X` (stop) has a hotkey on a selection; `P` (pause) and `T` (task/release) on factories, `Y` (rally) on a
+   depot. Hovering a button shows its explanation.
+8. Group strip: select units, Ctrl+1, the strip shows `1 / N`; click it or press 1 to recall.
+9. CMD button (outside Commander mode) claims the seat and drops into a top-down view; it reads `TAKEN` and is
+   greyed when another player holds the seat.
+8. No floating CMD panel, no reserve window, no depot window; SETTINGS (top bar) is the only window.
+
+### UI-1 revisions after play-testing
+
+| Change | Why |
+| --- | --- |
+| `UI/HudScale` multiplier (default **2**) on top of the resolution preset, scaling panels and text together (U12) | the first build was too small and the text barely readable |
+| the tactical map keeps the preset scale (`MapScale`, no `HudScale`), drawn in its own matrix block and offset below the scaled top bar | it was sized for the preset; scaling it swallowed the screen |
+| bottom-left minimap **removed**; the movable, zoomable, camera-following tactical map at the top right is the one map (U5) | two maps at once was confusing |
+| group strip above the command card with live counts, click to recall (U11) | control groups needed a visible home; it replaces the pinned list |
+| PIN removed everywhere (selection service, settings, bindings) | dead code once groups exist |
+| hotkeys only on action commands: `X` stop; AI/ROAD/RADAR/REPAIR/RELOCATE have none; `R` reserved for retreat (U2) | state toggles are not commands |
+| CMD button claims the seat and snaps the camera to a top-down RTS view; greyed when the seat is held (U13) | one press should put the player in the commander's chair and view |
+| debug harness docked bottom-left in the HUD theme and scale, shown only while Commander mode is active | it sat on the base game's chat and kill feed |
+| tactical map fixed at the top right (re-docked every frame, no dragging) | a floating window can be lost or end up under the top bar |
+
+### Still legacy after UI-1
+
+- Building a factory is still the F6-F8 debug keys (UI-2).
+- `Depot/CommanderSpawnService.cs` keeps only the depot selection and rally-point plumbing now; the rest of the
+  pre-pivot depot code in it is dead weight for the next cleanup.
+
+## UI-2 delivered - build flow and production readout
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Build menu | `UI/CommanderBuildMenu.cs` | right-hand sidebar above the group strip: factory (`factory_tall`/`factory_large`, with cost) then product (cost + build time), scrollable, tooltips |
+| Placement | `Core/CommanderBuildService.cs` | ghost follows the cursor, mouse wheel rotates 15 deg/notch, LMB confirms through the existing `BuildFactory` intent, RMB cancels; legality from `CommanderConstructionService.TryValidatePlacementFor` |
+| Ghost | `CommanderBuildMenu.DrawPlacementGhost` | marker at the cursor, green when legal, red with the reason when not, labels the factory + product and the controls |
+| BUILD cell | `UI/CommanderCommandCard.cs` | `BUILD` (hotkey `B`) on a unit selection or with nothing selected; toggles the sidebar |
+| Production readout | `CommanderState` + `CommanderProductionService` | new synced fields `Progress` (0..1) and `PauseReason` (`Manual`/`NoCash`/`ReserveFull`), published twice a second while producing (protocol **5**) |
+| Factory cells | `UI/CommanderCommandCard.cs` | the product cell shows a progress fill behind the label and the pause reason in place of the percentage; `PAUSE`/`RESUME` and `TASK`/`RELEASE` unchanged |
+
+Decisions taken while building:
+
+- **The ghost only repeats the server's own rules**: `TryValidatePlacementFor` wraps the same private validation the
+  order runs, so a green ghost is an accepted order. The server still validates and charges - the client cannot
+  skip either.
+- **Placement owns the mouse while active**: LMB confirms, RMB cancels, box-select and move orders are suppressed;
+  clicking the HUD never confirms. Deactivating Commander mode or opening the menu again cancels placement.
+- **Progress is synced state, not a local guess**: the client may be a non-host, and `Factory` syncvars would give
+  a stale/wrong picture for tasked factories; two publishes a second is cheap and always correct.
+- **Dispense tweaks from play-testing**: the base game's per-depot `spawnCooldown` is halved once per depot
+  (reflected, logged) and the dispense detection radius halved (220 m -> 110 m); the depot buttons now read just
+  `<unit> x<n>` instead of `DISPENSE <unit> x<n>`.
+
+### UI-2 acceptance (in-game check)
+
+1. `B` (or the BUILD cell): the right-hand sidebar opens with the two factory types and their cost.
+2. Pick a factory -> product list with cost and build time; click a product -> sidebar closes, ghost follows the
+   cursor.
+3. Ghost is green on open ground and red with a reason over water / a slope / an existing building; wheel turns it.
+4. LMB places the factory (cash drops, `buildings 1/100`); RMB cancels and nothing is charged.
+5. Select the new factory: the product cell shows a filling progress bar and a percentage; on completion the feed
+   shows the charge and the reserve rises.
+6. Drain the wallet: the cell shows `OUT OF CASH`; fill the reserve to 20: `RESERVE FULL`; press `P`: `PAUSED BY YOU`.
+7. Dispense at a depot: buttons read `<unit> x<n>`, and a second dispense is possible noticeably sooner than before.
+
+### UI-2 revisions after play-testing
+
+| Change | Why |
+| --- | --- |
+| placement ghost draws the **building footprint** (projected outline + centre cross) and a small label | only the text box was visible |
+| building requires a **CEV / jackknife within `BuilderRangeMeters` (250 m)** | building, like repairing, is the builder's job (U14) |
+| command card **hidden with no selection**; group strip drops to the bottom edge and hides when unused | (U14) |
+| `B` is a global build key | the card is gone with no selection |
+| producible units = the whole ground-vehicle encyclopedia + faction roster | only ~7 convoy types were offered; radar and R9 launchers were absent |
+| build sidebar moved to the **left edge** | it overlapped the top-right tactical map |
+| tactical-map header removed; camera strip moved under the map; `CENTER` fixed (syncs free-cam pan/tilt) | header was chrome; the button appeared to do nothing |
+| depot dispense buttons read `<unit> x<n>`; depot cooldown halved once; dispense detection radius 110 m | less text, less waiting |
+| BUILD only with a CEV/jackknife selected (card cell + `B`); no builder-distance rule - the closest builder **drives to the site** and the factory rises on arrival (`Core/CommanderBuildOrderService.cs`), reassigning or refunding if it dies; amber pending-build footprint while it travels | the builder travels (U14; build-up time is M9) |
+| obstruction check counts ground vehicles/ships only (containers, scenery, pilots were blocking) | open desert was reported as occupied |
+| ESC cancels placement | one way out of placement mode |
+| placement needs a fresh click after choosing the product (debounce) | the product click fell through and placed the factory |
+| planned-build footprints clickable: cancel (refund) + send any builder to it; right-click one with a builder selected reassigns that builder | **UI-3** (needs pending builds synced) |
+| "Ignoring invalid matrix ... Did you scale by 0 on Z-axis?" flood fixed: a screen point behind the camera produced a NaN rotation in the footprint / move-line drawing, and the composed `GUI.matrix` was assigned unchecked. Every `GUI.matrix` write now goes through a finiteness + non-zero-Z-scale guard (`CommanderUiScale.AssignScaled` / `IsFinite`), and the scale itself is sanitized against NaN | a bad matrix is a Unity error flood, and a non-finite `HudScale` would do the same |
+| placement slowdown fixed: definition lookups (`TryResolveVehicleDefinition`, `TryGetFactoryDefinition`, `GetProducts`) are **cached per session** instead of a `Resources.FindObjectsOfTypeAll` asset scan every frame/OnGUI event, and the world obstruction scan is **throttled to 0.15 s** | the ghost and the HUD ran a full asset scan per frame per event |
+| pause menu resume: the base game re-maximizes the map, the docked tactical map takes it back | the map stayed fullscreen after ESC |
+
+### Still legacy after UI-2
+
+- The debug harness keeps only the counter/cash/reserve keys (`F10`, `F11`) and can go with the last cleanup.
+- The **quick reinforce panel** (reserve unit -> nearest depot -> drives to the clicked point) is deferred to UI-3
+  (U8, anti-tedium).
+- `Depot/CommanderSpawnService.cs` is now only depot selection + rally plumbing.
+- The naval purchase panel is still the pre-pivot panel until M7.
+
+## UI-3 delivered - feedback, ergonomics and planned-build selection
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Builder approach bug | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | the builder is sent to the outside of the planned ground footprint (`GetFootprintApproachPoint`) and starts building only when it touches the outline from outside; overshooting into the footprint sends it back out instead of stranding it. Ghost, pending marker and builder all read the same `GetFootprint` |
+| Pending builds synced | `Net/CommanderState.cs`, `CommanderNet.cs`, `Core/CommanderBuildOrderService.cs` | `PendingBuilds` (order id, building key, product key, site, yaw, cost, builder id); protocol **6** |
+| Planned-build card | `Units/CommanderSelectionService.cs`, `Core/CommanderInputController.cs`, `UI/CommanderSelectionCard.cs`, `UI/CommanderCommandCard.cs` | click the amber footprint to select the order; `CANCEL` refunds the full cost, `BUILD HERE` sends the selected/closest CEV or jackknife; right-click a footprint with a builder selected reassigns that builder. Intents `CancelBuildOrder` and `AssignBuilderToOrder` |
+| Under-attack ping | `Core/CommanderDamageAlertPatch.cs`, `Core/CommanderAlertService.cs`, `Map/CommanderTacticalMapService.cs` | postfix on `UnitPart.ApplyDamage` for owned units/buildings, throttled per object (8 s); ping drawn on the tactical map from the synced alert list |
+| Unit-lost alert | `Core/CommanderKillRewardPatch.cs`, `UI/CommanderTopBar.cs` | the kill hook queues a unit-lost alert for an owned unit and the top bar shows `UNIT LOST: <name>` for 5 s |
+| Quick reinforce | `UI/CommanderReinforceMenu.cs`, `Core/CommanderReinforceService.cs`, `Core/CommanderDepotService.cs`, `UI/CommanderTopBar.cs` | top-bar `REINFORCE` opens the reserve list; pick a unit then click a ground point; the nearest friendly depot dispenses it and the spawned unit is ordered there (intent `QuickReinforce`) |
+| Ergonomics | `Units/CommanderSelectionService.cs`, `Core/CommanderInputController.cs` | double-click selects all friendly units of that type on screen; `Tab` cycles idle units and centres on them; double-tap a control group jumps the camera; `Core/CommanderOrderMarkerService.cs` + `UI/CommanderWorldMarkerRenderer.cs` draw short-lived RECYCLE / REINFORCE order markers |
+
+Decisions taken while building:
+
+- **Footprint geometry has one source.** `CommanderConstructionService.GetFootprint` resolves the building definition's
+  length/width (12 m minimum, 60 x 40 fallback) and is shared by the placement ghost, the pending marker, the builder
+  approach and the click hit-test. The builder targets a point 6 m outside the outline on its own side and counts as
+  arrived within 10 m; being inside the footprint never completes the build, it re-issues the move outward.
+- **Pending builds are ordinary synced state.** A client sees every order and its builder, so the amber footprint and
+  the card work on a client exactly as on the host. The server still owns the money: cancel refunds the recorded
+  `Cost`, assign only accepts a friendly repair-capable vehicle (or picks the closest).
+- **Alerts are state entries, not time-stamped events.** `CommanderAlertEntry` carries a monotonic id, kind, world
+  position and short text; the client shows an id once and expires it locally (6 s ping, 5 s unit lost). That keeps
+  the wire independent of either machine's clock and survives a late snapshot without replaying old alerts.
+- **Under attack is scoped to what the Commander paid for.** The damage hook tests the unit/building ownership
+  registries, so mission-placed units fighting on their own do not spam pings, and a per-object 8 s cooldown keeps a
+  burst of part hits to one ping.
+- **Quick reinforce reuses the dispense pipeline.** `CommanderDepotService` records the target point on the pending
+  dispense and issues the move order when the unit actually appears, so caps, reserve bookkeeping, depot cooldown and
+  the nuclear warhead rule all apply unchanged.
+- **Projection for map pings** is the inverse of `DynamicMap.GetCursorCoordinates` (`mapImage` position, `mapDimension`
+  and the image's lossy scale), so pings land where the base game's own map icons are.
+- **Order markers are local** (`CommanderOrderMarkerService`): they confirm the local player's own click and expire on
+  their own, so they need no synced state. MOVE and RALLY keep their existing renderer paths.
+
+### UI-3 acceptance (in-game check)
+
+1. Place a factory: the CEV drives to the outside of the amber footprint, stops at its edge and the factory rises
+   there; it never has to drive through the planned building footprint. On a large factory this now works too.
+2. Click a pending footprint: the selection card shows `PLANNED <factory>` and the command card shows `CANCEL` and
+   `BUILD HERE`; `CANCEL` refunds the full cost and the amber outline disappears.
+3. Select a CEV, right-click another pending footprint: the status says that CEV takes over the build and it drives
+   to that site. `BUILD HERE` with no unit selected sends the closest CEV.
+4. Let an enemy hit a Commander unit: a red ping rings on the tactical map for a few seconds; hits on the same unit
+   within 8 s do not repeat it. Kill an owned unit: `UNIT LOST: <name>` appears in the top bar for 5 s.
+5. Open `REINFORCE`, pick a reserve unit, click the desert: the nearest friendly depot dispenses it and it drives to
+   the clicked point; the reserve count drops by one and `REINFORCE <unit>` marks the target.
+6. Double-click a unit: every friendly unit of that type on screen is selected. `Tab` selects the next idle unit and
+   centres the camera on it. Double-tap a control group: the camera jumps to the group.
+7. A client sees the same pending footprints, can select/cancel/assign them, and receives the same pings and
+   unit-lost alerts as the host.
+
+### Still after UI-3
+
+- `UI-4` is delivered; **M11-A (order queue foundation + input cleanup) is the next milestone** - see the section
+  at the top of this document; M7 naval production is partial (shipyard/launch done, ship disband remains), then M8
+  logistics, M9 remaining (`Repairer` rate as build speed), M10 persistence, M11 wargame command schema (see below).
+- The temporary `F6-F11` debug harness remains until the last cleanup.
+
+## UI-4 delivered - fixed-perspective RTS camera and order hotkeys
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Fixed-perspective camera | `Camera/CommanderRtsCamera.cs`, `Camera/CommanderCameraPatches.cs` | WASD pan, pan speed scales with zoom distance, altitude clamped between `CameraMinAltitude`/`CameraMaxAltitude` with terrain clearance, wheel zoom along the cursor ray, Ctrl+middle drag orbit around the ground point in the screen centre (optional keyboard rotation bindings default unbound) |
+| Edge scroll | `Camera/CommanderCameraPatches.cs`, `Core/CommanderSettings.cs` | cursor in the outer `EdgeScrollMarginPixels` band pans (corners on both axes); off when the window is unfocused; still works over the bottom HUD edge; toggle in Settings > UI / HIDE |
+| Drag pan | `Camera/CommanderCameraPatches.cs` | hold middle mouse (`CameraDragPan`) and drag; scales to ground distance, suppressed over HUD/map and in text fields |
+| Rotation and keybinds | `Core/CommanderSettings.cs`, `UI/CommanderOverlayUi.cs` | WASD pan, middle drag pans, Ctrl+middle drag rotates (keyboard rotate bindings default unbound), free look = Alt+middle; old defaults migrated once |
+| Order hotkeys | `UI/CommanderCommandCard.cs`, `Units/CommanderMoveService.cs` | UI-4: Q = STOP, E = HOLD, T = task/release, F = AI, G = depot rally; UI cycle moved to U. **Superseded on unit selections by M11/D40 (Q ATTACK, E STOP, T FIRE POS, F MOVE FAST, G REVERSE; conflicting old bindings unbound)** |
+| Centre action | `Camera/CommanderCameraFollowService.cs` | CENTER keeps the RTS pitch, yaw and zoom and slides the camera horizontally instead of changing distance per unit |
+| Builder availability | `Core/CommanderBuildOrderService.cs`, `Core/CommanderConstructionService.cs`, `Units/CommanderRepairPatches.cs` | a builder already tasked to a pending order or with a repair target is not picked up or reassigned; he becomes free again when the build finishes or he is idle, so multiple build orders no longer steal one builder |
+| First CMD view | `Core/CommanderModeController.cs`, `Camera/CommanderCameraController.cs` | the first CMD entry of a mission centres the RTS camera on the friendly depot that spawns the starting force |
+| Purple owned icons | `Core/CommanderGameAccess.cs`, `Units/CommanderMarkerView.cs`, `Map/CommanderTacticalMapPatches.cs` | Commander-owned units/buildings use purple on world markers and tactical-map icons (lighter purple when selected), synced to clients via the ownership lists; the starting force, dispensed units and constructed buildings are registered Commander-owned; unit and building registration retries until the spawn has a usable persistent id or finishes its spawn frame (large prefabs like the T9K41 Boltstrike, emplaced ATGMs), pending registrations already read as owned, world markers resolve friendly/sprite/depot/colour per frame, and owned tactical-map icons force a colour refresh when ownership arrives |
+
+## M7 partial delivered - naval production and launch
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Ship catalog | `Core/CommanderFactoryCatalog.cs`, `Core/CommanderGameAccess.cs` | `GetShipProducts` from the encyclopedia; `TryResolveProducibleDefinition` covers ground vehicles and ships; ships are only allowed as the product of `factory_large` (shipyard, D26) |
+| Shipyard production | `Core/CommanderProductionService.cs`, `UI/CommanderBuildMenu.cs` | `factory_large` product list now includes the ship section; ship cost is definition value, ship time uses `Balance.Production/TimeShipSeconds` (300 s); ship production feeds the same synced reserve (`CommanderReserveEntry`), charged on completion |
+| Naval launch | `Core/CommanderNavalService.cs`, `Core/CommanderStateService.cs`, `Net/CommanderMessages.cs` | server-only `LaunchShip` intent takes one reserve ship, resolves the faction's sea spawn point, spawns via `Spawner.SpawnShip`, registers ownership, and moves it to the clicked water rally; no faction funds |
+| Naval panel | `Naval/CommanderNavalPurchaseService.cs`, `Naval/CommanderNavalPurchaseUi.cs` | now reads the naval reserve only, shows reserve counts (no price), and sends `LaunchShip`; existing fullscreen-map rally selection stays |
+| Quick reinforce ships + debounce | `UI/CommanderReinforceMenu.cs`, `Core/CommanderReinforceService.cs`, `Core/CommanderInputController.cs` | reinforce panel lists naval reserve ships too and targets a water point (launch via the sea spawn point); unit/ship targeting now needs a fresh primary press after the panel click, so one click selects and a second click places the target, RMB/ESC cancels (U16) |
+| Reinforce/dispense queue cornerstone | `Core/CommanderDepotService.cs`, `UI/CommanderReinforceMenu.cs` | quick reinforce and depot dispense queue when the depot is busy/capped/warhead-blocked instead of refusing; queued reinforce keeps its destination and runs when possible; reinforce panel shows `(queued n)`; depot queues stay synced and clearable (U17) |
+| Naval/build wait queueing | `Core/CommanderNavalService.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | naval launch queues on field cap or an occupied spawn point and retries every server tick, keeping the rally point; construction no longer refuses at the building cap and a finished build waits for a building slot before spawning (U17) |
+| Test-build starting reserve | `Core/CommanderSettings.cs`, `Core/CommanderEconomyService.cs` | `[Debug] StartingReserve = Corvette1:2,MBT1:2` seeds two ships and two MBTs into the reserve on the first claim so reinforce/naval launch can be tested immediately; set empty to disable |
+| Land depot filter | `UI/CommanderCommandCard.cs`, `UI/CommanderReinforceMenu.cs`, `Core/CommanderDepotService.cs` | ships cannot be dispensed at a land depot; they launch from the naval panel |
+| Naval launch/icon fixes | `Core/CommanderNavalService.cs`, `Core/CommanderGameAccess.cs`, `Map/CommanderTacticalMapPatches.cs` | at first Commander start the faction's sea spawn point is chosen farthest from enemy anchors, cached for the match and given a move order to the selected rally (an occupied point falls back to the nearest clear map-edge water candidate on the same edge); shipped map-icon size/sprite fallbacks make ships visible and clickable; reinforce depot detection matches any newly spawned unit near the depot so tanks register Commander-owned and turn purple |
+
+Remaining after this slice: ship disband/recycle, a dedicated shipyard/dock panel beyond the naval reserve list, and
+in-game validation of the sea spawn point on maps where the map edge is land for long stretches.
+
+### Fix pass: dispensed units stayed blue, ships spawned in the air, sea spawn point rebuilt
+
+| Bug | Cause | Fix |
+| --- | --- | --- |
+| A unit dispensed from the reserve (reinforce panel or depot card) stayed friendly blue instead of Commander purple | `CommanderDepotService.TryDispenseNow` took the "known unit ids" snapshot **after** `VehicleDepot.TrySpawnVehicle`, which calls `Spawner.SpawnVehicle` synchronously. The snapshot therefore already contained the new unit, `FindNewUnit` never recognised it, so `CommanderOwnershipService.Register` never ran - and 20 s later the timeout handed the reserve entry back on top of the unit that was already in the world | the snapshot is taken before the spawn call, the order `CommanderStartingForceService.StartNext` already used |
+| A launched ship dropped out of the air onto the sea | a ship was spawned at global `y = 0`. The water surface is `y = 0`, but a ship's **pivot** has to sit `UnitDefinition.spawnOffset.y` above it (Corvette 7.5 m, Frigate 6.0, Destroyer 7.1, carriers 5.5, patrol boat 2.5 m) - what `VehicleDepot.TrySpawnVehicle` and `EncyclopediaBrowser.SpawnUnit` do, and the depth `Ship.CheckShipBuoyancy` treats as afloat. At `y = 0` the hull spawns 7.5 m under water, buoyancy throws it out and it falls back | `ShipSpawnPosition` = sea surface + `spawnOffset.y`; `CorrectFloatHeight` re-checks the pivot against `Datum.LocalSeaY + spawnOffset.y` after the spawn |
+| A launched ship appeared next to the clicked rally point instead of at a map edge | the entry was picked out of the game's `LevelInfo.seaLanes` road network. That network is the NPC navigation graph: it holds inland channel waypoints and waypoints outside the map bounds (level 6 has points 1.4 km outside its own `MapSize`), so the "nearest clear sea-lane point to the fixed entry" walk could leave the edge band entirely and land beside the rally | the **sea spawn point** is now computed by the mod from the map border itself (see below); the game's sea-lane network is only used to snap the clicked rally to navigable water, which is what it is for |
+
+A second pass, after the ship still appeared away from the map edge:
+
+| Bug | Cause | Fix |
+| --- | --- | --- |
+| The launched ship was not at the map edge at all | the first rebuild of the sea spawn point sampled the map border in a grid and accepted a point when the terrain probe found *no* ground under it ("open sea"). On level 6 that picked `(-15565, 40141)` - a point **1594 m from any navigable water**, over unmodelled ground beyond the terrain mesh - so the ship was spawned over nothing, popped out and fell | candidates are now the map's **navigable-water waypoints** inside the map and inside the edge band (the game's ship navigation graph is the only complete list of sailable water, and ships steer along it, so a point off it strands the launched ship); a candidate must also pass the terrain probe (at least 8 m of water under the keel). The border grid is only a fallback when a map has no navigable waypoint in the band, and a launch-time fallback may only move along the same edge, inside the band |
+
+A third pass, after a launch watch proved the spawn position was right and the ship was being moved afterwards:
+
+| Bug | Cause | Fix |
+| --- | --- | --- |
+| The ship spawned correctly and then appeared at the floating origin (where the camera is) and fell | `Spawner.SpawnShip` sets only the **Transform** and never touches the `Rigidbody` (`Spawner.SpawnVehicle` does: `rb.MovePosition`/`rb.MoveRotation`, 5 body calls vs **0** in `SpawnShip`). On the host nothing else places the body, so on the next physics step the body - still at the prefab's local `(0, 0, 0)` - overwrites the Transform. Local zero is the floating-origin origin, i.e. the camera, so the ship appeared "over the camera" and free-fell | `PlaceShipBody` sets `rb.position`, `rb.rotation` and zeroes both velocities right after the spawn - the host-side equivalent of `NuclearOptionSpawnValuesHandler.ApplySpawnValues` (which is what a client gets on spawn) |
+
+The launch watch now logs the ship's global position, local position, rigidbody position, speed, kinematic flag and
+`disabled` state, so a spawn problem and an afterwards-moved ship are told apart in one line.
+
+Diagnostics kept for this class of report (cheap: only after a launch): the sea spawn point log prints the number
+of candidates, how many were rejected as land/shallow or unreachable, the water depth at the chosen point and its
+distance to the nearest navigable waypoint; the launch log prints the requested spawn position, the position the
+ship reports back, its pivot height above the sea and the datum origin; and a launch watch follows the ship for
+about 7 s logging its global position, speed and disabled state, so "the ship is not where we asked" can always be
+told apart from "we asked for the wrong place".
+
+The sea spawn point rule itself (D29 refresh): the mod samples the whole map border in the edge band
+(`max(2000 m, 8 % of the shorter map side)`), keeps only deep water (a downward sample from above the sea rejects
+land and shallow seabed) and picks the candidate farthest from the nearest enemy anchor, tie-broken towards a
+friendly airbase and towards the border. It is cached per faction, recomputed when the map changes, and an
+occupied or blocked point falls back to the nearest clear map-edge candidate on the same edge. The chosen point,
+its inset from the border and the enemy/airbase distances are logged, as is the spawn position with the float
+height actually used.
+
+## M11 - Wargame command schema (supersedes earlier order plans)
+
+Source of truth: [ui/wargame-commands.md](ui/wargame-commands.md), recorded as D40/U15. This replaces the old M11
+"richer orders" list. Any earlier control, camera or hotkey decision that conflicts is superseded; an existing
+hotkey that collides with a new wargame hotkey is unbound rather than double-bound.
+
+### Input contract
+
+- **Selection**: LMB, box-select drag, Shift+LMB add/remove, Ctrl+LMB select same type, Tab cycle by type,
+  Ctrl+1-0 create group, 1-0 recall, Shift+Ctrl+number add to group.
+- **Mouse orders**: RMB ground/minimap move, RMB enemy attack, right-drag set facing, hover enemy line-of-fire:
+  red icon + reason invalid, solid white effective, transparent white out-of-range, dotted blocked LOS.
+- **Console hotkeys (unit selection)**: `Q` ATTACK (attack-move), `E` STOP (cancels current + queue), `T` FIRE
+  POS, `F` MOVE FAST (road-based), `G` REVERSE (back up keeping hull facing).
+- **Queueing**: Shift appends behind current orders; STOP clears the whole queue.
+- **Camera**: WASD/arrows pan, wheel zoom (hover unit + wheel enters follow zoom), middle-drag rotates, Space jumps
+  to last flare or friendly unit loss.
+- **Unit information panel (`I`)**: full data sheet for selected or tracked enemy unit, colour-coded red/orange/
+  green/blue. Only fields present in game data are shown.
+- **Flares**: ATTACK, DEFENCE, HELP, custom message under the map; smoke/map marker + message + audio alert.
+
+### Slices
+
+| Slice | Content |
+| --- | --- |
+| M11-A | Order queue foundation + input cleanup: `CommanderOrderQueueService`, Shift modifier, queue markers, STOP clears queue; unbind conflicting old unit hotkeys; group 0-9 and Shift+Ctrl add; Tab by type; Ctrl+click same type |
+| M11-B | Basic orders: ATTACK `Q`, STOP `E`, MOVE FAST `F`, FIRE POS `T` (spike direct ground fire; fallback hold-and-engage circle) |
+| M11-C | Mouse targeting: RMB enemy attack, right-drag facing, hover line-of-fire with reason text; camera arrow pan, middle-drag rotate, hover follow zoom, Space alert jump |
+| M11-D | `I` unit information panel: weapons/ranges/accuracy/AP-HE/ROF, armour/strength/size/optics, road/offroad speed, stealth, fuel/autonomy, stabilizer, year/type; colour bands |
+| M11-E | Flares: four types, synced flare events, map marker, teammate message/audio alert; acceptance pass and docs cleanup |
+
+### Open spikes before coding
+
+1. **FIRE POS**: whether `Turret.SetManual`/`manualVector` plus `WeaponStation` firing can aim at a ground circle;
+   fallback is a hold-and-engage area order.
+2. **REVERSE / right-drag facing**: whether `GroundVehicle` job steering exposes reverse/facing without rewriting its
+   physics; fallback is a facing waypoint and documented limitation.
+3. **Flare visuals**: choose a game particle/prefab or mod-created smoke/flare marker synced through Commander state.
+4. **Unit info data**: fields such as year, stabilizer, autonomy may need a curated table where the game exposes no
+   value.
+
+## M9 partial delivered - builder construction time and earthworks
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Build time proportional to cost | `Core/CommanderSettings.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | `max(MinimumConstructionSeconds, cost * ConstructionSecondsPerCash)`; builder parks at the outline and accumulates progress, leaving the site pauses it |
+| Buildable emplacements | `Core/CommanderFactoryCatalog.cs`, `Core/CommanderConstructionService.cs` | `Emplacement1_MG`, `Emplacement1_23mm`, `Emplacement1_ATGM`, `Emplacement1_MANPADS`; spawned through `Spawner.SpawnBuilding` with no product, registered against the building cap |
+| Busy builders pinned | `Core/CommanderBuildOrderService.cs`, `Core/CommanderConstructionService.cs`, `Units/CommanderRepairPatches.cs` | only free builders are picked for new orders/reassignment; a builder on a pending order or with a repair job keeps it, a builder the player assigned by hand stays pinned until the build completes; with no free builder the paid order waits in the pending list and starts as soon as one is free |
+| Depot dispense queue | `Core/CommanderDepotService.cs`, `Net/CommanderState.cs`, `Net/CommanderNet.cs`, `UI/CommanderCommandCard.cs` | clicking a depot dispense card while the depot is busy queues the unit; the card shows the queued count, right-click clears that queue; queue entries are synced (protocol 8) |
+| Faster camera pan | `Core/CommanderSettings.cs`, `Camera/CommanderCameraPatches.cs` | `CameraPanSpeedMultiplier` default 15 scales WASD and edge-scroll pan; boost still multiplies on top |
+| Synced construction progress | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | pending build entries carry `Progress` (-1 travelling, 0..1 constructing); protocol **7** |
+| Build menu and pending markers | `UI/CommanderBuildMenu.cs`, `UI/CommanderSelectionCard.cs`, `UI/CommanderCommandCard.cs` | fortification rows in the same sidebar, cost and build seconds on every row, `PLANNED`/`BUILDING <percent>` labels |
+| Starting cash | `Core/CommanderSettings.cs` | `StartingCash` default is 350 so a first factory (120/200) is affordable |
+
+## M1: where the build differs from the plan
+
+Kept short, so the next milestone does not have to reconstruct it:
+
+| Planned | Built |
+| --- | --- |
+| Messages: hello, snapshot, intent, transaction event | Hello, snapshot, intent only. The newest cash-flow line travels inside the snapshot as `LastTransactionText` (D21); a dedicated event stream is a M2 decision once the feed exists |
+| "heartbeat and deltas" in `CommanderNet` | One full snapshot per change plus a 10 s heartbeat. No deltas yet |
+| `Protocol` inside `CommanderState` | Protocol lives on each message (`CommanderState.CurrentProtocol`); the state stays pure data |
+| `SendIntent` only | Also a server-side shortcut on `CommanderStateService.Request*` so a host applies its own action directly and only a client goes over the wire |
+| No `ExecuteCommandLocal` call | The client sends the hello straight after seeing the command descriptor, so the chat command exists only as the discovery signal (running `/nocommander` by hand still registers the peer) |
+| `Net/CommanderNet.cs` and the csproj untouched | Added a `Mirage.SocketLayer.dll` reference (needed by Mirage's `Send` overloads) |
+
+## Residual questions
+
+These are small and do not block M1; they are answered in code with the stated default and revisited after the
+slice runs:
+
+1. **Starting force against the cap** - D25 counts Commander-produced units; the starting force is spawned by the
+   Commander, so it counts. Default: count it (four units).
+2. **`6x6_1_AA` / `6x6_1_AT` lookup** - resolve by the same names the mission data uses, with a fallback by
+   `VehicleType` (`AAA` / `AFV`) if a name is missing on a map.
+3. **Faction vehicle roster source** - the mod already collects it from `Faction.ConvoyGroup` constituents
+   (`CommanderGameAccess.CollectFactionVehicleDefinitions`); use that first, and fall back to the full
+   `VehicleDefinition` list when the faction has no convoy groups.
+4. **`enrichmentPlant1` / `refinery_main`** - not in the Commander's construction list for now (D26). Candidate
+   later: airbase/helipad/refinery/enrichment buildings as the D14 "later" construction list.
+5. **Warhead deduction timing** - deduct from the airbase's `WarheadStorage` when the launcher order is accepted
+   at the depot (recommended: refund on failed spawn), rather than at production, so the warhead is locked to a
+   real spawn attempt.
+6. **Multiple airbases with warheads in range** - pick the nearest with enough warheads.
+7. **Disband cancel** - a unit already driving to a depot may be re-tasked; treat a new move order as a cancel of
+   the disband order (recommended).
+8. **`ProductionTimeMultiplier` scope** - applies to every Commander factory, including tasked mission factories
+   (recommended: yes, to keep one tuning surface).
+
+## Standing rules for all milestones
+
+- No `FactionHQ.factionFunds` reads or writes outside the D1-mandated economy read of the income fields.
+- No unit spawn that is not preceded by a production order and a reserve entry.
+- Every commander mutation goes through an intent RPC and is applied on the server only.
+- Delete rather than comment out (D33); the git history is the archive.
+- Every wallet change emits a transaction line (D21).

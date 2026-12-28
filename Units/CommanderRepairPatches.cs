@@ -16,13 +16,6 @@ internal static class CommanderRepairPatches
     private static bool SearchForRepairPrefix(Repairer __instance)
     {
         Unit? repairerUnit = AttachedUnitField?.GetValue(__instance) as Unit;
-        if (CommanderSamSiteService.IsReservedConstructionJacknife(repairerUnit))
-        {
-            UnitToRepairField?.SetValue(__instance, null);
-            RepairInProgressField?.SetValue(__instance, null);
-            return false;
-        }
-
         if (repairerUnit == null
             || CommanderRepairService.Instance?.ShouldUseNearestTarget(repairerUnit) != true
             || LastRepairCheckField == null
@@ -72,6 +65,40 @@ internal static class CommanderRepairPatches
         LastRepairCheckField?.SetValue(repairer, Time.timeSinceLevelLoad - 30f);
         UnitToRepairField?.SetValue(repairer, null);
         RepairInProgressField?.SetValue(repairer, null);
+    }
+
+    /// <summary>
+    /// True when the unit's repairer currently has work at hand: an active repair or a target that still needs
+    /// repair. A builder in this state is not available for automatic build reassignment (owner: only idle builders
+    /// should be picked up; a builder with a repair order keeps it).
+    /// </summary>
+    internal static bool IsRepairingOrder(Unit? unit)
+    {
+        if (unit == null || unit.disabled)
+        {
+            return false;
+        }
+
+        Repairer? repairer = unit.GetComponentInChildren<Repairer>(true);
+        if (repairer == null)
+        {
+            return false;
+        }
+
+        if (RepairInProgressField?.GetValue(repairer) is IRepairable active && active.NeedsRepair())
+        {
+            return true;
+        }
+
+        if (UnitToRepairField?.GetValue(repairer) is Unit target
+            && target != null
+            && !target.disabled
+            && (target is not IRepairable repairable || repairable.NeedsRepair()))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static Unit? FindNearestRepairTarget(Unit repairerUnit)

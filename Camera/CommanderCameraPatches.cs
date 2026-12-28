@@ -59,10 +59,14 @@ internal static class CommanderFreeCameraInputPatch
     private const float PovBoostedMovementSpeed = 10f;
     private const float AccelerationResponse = 5f;
     private const float DecelerationResponse = 7f;
+    private const float RotationDegreesPerSecond = 90f;
+    private const float RotationDegreesPerMousePixel = 0.25f;
     private const float MouseLookScale = 2f;
     private static readonly FieldInfo? PanViewField = AccessTools.Field(typeof(CameraFreeState), "panView");
     private static readonly FieldInfo? TiltViewField = AccessTools.Field(typeof(CameraFreeState), "tiltView");
     private static Vector3 customVelocity;
+    private static bool dragPanning;
+    private static Vector2 dragPanLastMouse;
 
     private struct CameraInputState
     {
@@ -92,79 +96,279 @@ internal static class CommanderFreeCameraInputPatch
         // collision and FOV, but prevent Rewired's aircraft bindings from moving it.
         cam.allowInputs = false;
         cam.cameraVelocity = Vector3.zero;
+        bool povActive = CommanderCameraFollowService.IsPovActive;
         if (CommanderTacticalMapService.Instance?.IsFullscreenOpen == true
             || InputFieldChecker.InsideInputField)
         {
             customVelocity = Vector3.zero;
+            dragPanning = false;
+            __state.ReportedVelocity = Vector3.zero;
             return;
         }
 
+        if (povActive)
+        {
+            UpdatePovMovement(cam, __state);
+            return;
+        }
+
+        UpdateRtsCamera(cam, __instance, ref __state);
+    }
+
+    /// <summary>POV crew view keeps its slow free movement; position is normally driven by the follow service.</summary>
+    private static void UpdatePovMovement(CameraStateManager cam, CameraInputState state)
+    {
         float longitudinal = Axis(CommanderSettings.CameraForward, CommanderSettings.CameraBackward);
         float lateral = Axis(CommanderSettings.CameraRight, CommanderSettings.CameraLeft);
-        float vertical = Axis(CommanderSettings.CameraUp, CommanderSettings.CameraDown);
-        Vector3 direction = cam.transform.forward * longitudinal
-            + cam.transform.right * lateral
-            + Vector3.up * vertical;
-        bool hasMovementInput = direction.sqrMagnitude > 0.001f;
+        Vector3 direction = cam.transform.forward * longitudinal + cam.transform.right * lateral;
         if (direction.sqrMagnitude > 1f)
         {
             direction.Normalize();
         }
 
-        bool povActive = CommanderCameraFollowService.IsPovActive;
         bool boost = CommanderShortcutInput.IsPressed(CommanderSettings.CameraBoost);
-        float speed = povActive
-            ? (boost ? PovBoostedMovementSpeed : PovMovementSpeed)
-            : MovementSpeed * (boost ? BoostMultiplier : 1f);
-        float stateSpeed = povActive ? 1f : cam.desiredTransSpeed;
-        Vector3 targetVelocity = direction * stateSpeed * speed;
-        if (povActive)
+        customVelocity = direction * (boost ? PovBoostedMovementSpeed : PovMovementSpeed);
+        cam.transform.position += customVelocity * Time.unscaledDeltaTime;
+        dragPanning = false;
+        state.ReportedVelocity = Vector3.zero;
+    }
+
+    /// <summary>
+    /// UI-4 fixed-perspective RTS camera: WASD, edge scroll and middle-mouse drag pan across the ground, the wheel
+    /// zooms along the ray to the ground point under the cursor, keyboard rotate bindings or Ctrl+middle-mouse drag
+    /// orbit the ground point in the middle of the screen, and the pitch stays fixed. Pans scale with zoom distance
+    /// so zoomed-out traversal stays manageable, and the camera is clamped between a minimum and maximum altitude
+    /// (and above the terrain).
+    /// </summary>
+    private static void UpdateRtsCamera(CameraStateManager cam, CameraFreeState freeState, ref CameraInputState state)
+    {
+        float deltaTime = Time.unscaledDeltaTime;
+        Camera? viewCamera = cam.mainCamera;
+        Vector2 mouse = Input.mousePosition;
+        bool overUi = CommanderOverlayUi.Instance?.ContainsScreenPoint(mouse) == true;
+        bool overMap = CommanderTacticalMapService.Instance?.ContainsScreenPoint(mouse) == true;
+        bool placing = CommanderBuildService.Instance?.IsPlacing == true;
+        float yaw = state.Pan;
+        Quaternion yawRotation = Quaternion.Euler(0f, yaw, 0f);
+        Vector3 flatForward = yawRotation * Vector3.forward;
+        Vector3 flatRight = yawRotation * Vector3.right;
+
+        float viewDistance = CommanderRtsCamera.GetViewDistance(viewCamera, cam.transform.position, cam.transform.forward);
+        float zoomScale = Mathf.Clamp(viewDistance / CommanderRtsCamera.DefaultAltitudeMeters, 0.35f, 4f);
+
+        // Optional keyboard rotation (unbound by default; Ctrl+middle drag also rotates) around the ground point in
+        // the middle of the screen, preserving pitch and altitude.
+        float rotateInput = Axis(CommanderSettings.CameraRotateRight, CommanderSettings.CameraRotateLeft);
+        if (Mathf.Abs(rotateInput) > 0.001f)
         {
-            customVelocity = targetVelocity;
+            RotateAroundCentre(cam, viewCamera, ref state, rotateInput * RotationDegreesPerSecond * deltaTime, viewDistance, flatForward);
+            yawRotation = Quaternion.Euler(0f, state.Pan, 0f);
+            flatForward = yawRotation * Vector3.forward;
+            flatRight = yawRotation * Vector3.right;
+        }
+
+        // Keyboard, edge scroll and middle-mouse drag all feed the same ground-plane pan.
+        float longitudinal = Axis(CommanderSettings.CameraForward, CommanderSettings.CameraBackward);
+        float lateral = Axis(CommanderSettings.CameraRight, CommanderSettings.CameraLeft);
+        if (CommanderSettings.EdgeScrollEnabled && Application.isFocused && !overMap)
+        {
+            float margin = Mathf.Max(1f, CommanderSettings.EdgeScrollMarginPixels);
+            if (mouse.x <= margin)
+            {
+                lateral -= 1f;
+            }
+            else if (mouse.x >= Screen.width - margin)
+            {
+                lateral += 1f;
+            }
+
+            if (mouse.y <= margin)
+            {
+                longitudinal -= 1f;
+            }
+            else if (mouse.y >= Screen.height - margin)
+            {
+                longitudinal += 1f;
+            }
+        }
+
+        bool freeLookHeld = CommanderShortcutInput.IsPressed(CommanderSettings.CameraFreeLook);
+        bool dragPanHeld = !freeLookHeld
+            && Application.isFocused
+            && !overUi
+            && !overMap
+            && CommanderShortcutInput.IsPressed(CommanderSettings.CameraDragPan);
+        Vector3 dragPanOffset = Vector3.zero;
+        bool rotateDrag = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+        if (dragPanHeld)
+        {
+            if (!dragPanning)
+            {
+                dragPanning = true;
+                dragPanLastMouse = mouse;
+            }
+            else
+            {
+                Vector2 mouseDelta = mouse - dragPanLastMouse;
+                dragPanLastMouse = mouse;
+                if (mouseDelta.sqrMagnitude > 0.0001f)
+                {
+                    if (rotateDrag)
+                    {
+                        RotateAroundCentre(cam, viewCamera, ref state, mouseDelta.x * RotationDegreesPerMousePixel, viewDistance, flatForward);
+                        yawRotation = Quaternion.Euler(0f, state.Pan, 0f);
+                        flatForward = yawRotation * Vector3.forward;
+                        flatRight = yawRotation * Vector3.right;
+                    }
+                    else
+                    {
+                        float fov = viewCamera != null ? viewCamera.fieldOfView : 60f;
+                        float worldPerPixel = 2f * Mathf.Max(1f, viewDistance)
+                            * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)
+                            / Mathf.Max(1f, Screen.height);
+                        dragPanOffset = (flatRight * mouseDelta.x + flatForward * mouseDelta.y) * worldPerPixel;
+                    }
+                }
+            }
         }
         else
         {
-            float response = hasMovementInput ? AccelerationResponse : DecelerationResponse;
-            float blend = 1f - Mathf.Exp(-response * Time.unscaledDeltaTime);
-            customVelocity = Vector3.Lerp(customVelocity, targetVelocity, blend);
+            dragPanning = false;
         }
+
+        Vector3 direction = flatForward * longitudinal + flatRight * lateral;
+        if (direction.sqrMagnitude > 1f)
+        {
+            direction.Normalize();
+        }
+
+        bool hasMovementInput = direction.sqrMagnitude > 0.001f;
+        bool boost = CommanderShortcutInput.IsPressed(CommanderSettings.CameraBoost);
+        float panMultiplier = Mathf.Max(0.1f, CommanderSettings.CameraPanSpeedMultiplier);
+        float speed = MovementSpeed * panMultiplier * zoomScale * (boost ? BoostMultiplier : 1f);
+        Vector3 targetVelocity = direction * speed;
+        float response = hasMovementInput ? AccelerationResponse : DecelerationResponse;
+        float blend = 1f - Mathf.Exp(-response * deltaTime);
+        customVelocity = Vector3.Lerp(customVelocity, targetVelocity, blend);
         if (!hasMovementInput && customVelocity.sqrMagnitude < 0.01f)
         {
             customVelocity = Vector3.zero;
         }
-        cam.transform.position += customVelocity * Time.unscaledDeltaTime;
 
-        if (!povActive && CommanderSettings.FogOfWarEnabled)
+        cam.transform.position += customVelocity * deltaTime + dragPanOffset;
+
+        // Wheel zoom: move along the ray from the camera to the ground point under the cursor, keeping the fixed
+        // pitch and clamping altitude. Suppressed while placing a building (the wheel rotates the ghost there)
+        // and while the cursor is over the HUD or the tactical map.
+        if (!placing && !overUi && !overMap && viewCamera != null)
         {
-            Vector3 pos = cam.transform.position;
-            float maxAlt = CommanderSettings.MaxFreeCameraAltitude;
-            if (pos.y > maxAlt)
+            float scroll = Input.mouseScrollDelta.y;
+            if (Mathf.Abs(scroll) > 0.01f)
             {
-                pos.y = maxAlt;
-                cam.transform.position = pos;
-                customVelocity.y = Mathf.Min(customVelocity.y, 0f);
+                if (!CommanderRtsCamera.TryGetGroundPoint(viewCamera, mouse, out Vector3 focus, out _))
+                {
+                    focus = cam.transform.position + cam.transform.forward * Mathf.Max(100f, viewDistance);
+                }
+
+                Vector3 offset = cam.transform.position - focus;
+                float factor = Mathf.Exp(-Mathf.Clamp(scroll, -5f, 5f) * Mathf.Max(0.01f, CommanderSettings.CameraZoomStep));
+                Vector3 candidateOffset = offset * factor;
+                float minAltitude = Mathf.Max(CommanderRtsCamera.MinGroundClearanceMeters, CommanderSettings.CameraMinAltitude);
+                float maxAltitude = Mathf.Max(
+                    minAltitude + 1f,
+                    Mathf.Min(CommanderSettings.CameraMaxAltitude, CommanderSettings.MaxFreeCameraAltitude));
+                if (offset.y > 0.001f)
+                {
+                    float candidateAltitude = candidateOffset.y;
+                    if (candidateAltitude < minAltitude)
+                    {
+                        candidateOffset *= minAltitude / offset.y;
+                    }
+                    else if (candidateAltitude > maxAltitude)
+                    {
+                        candidateOffset *= maxAltitude / offset.y;
+                    }
+                }
+
+                cam.transform.position = focus + candidateOffset;
             }
         }
 
-        __state.ReportedVelocity = povActive
-            ? Vector3.zero
-            : customVelocity;
+        ClampCamera(cam, minAltitudeOverride: null);
+        state.ReportedVelocity = customVelocity;
 
-        if (!CommanderCameraFollowService.IsPovActive
-            && CommanderShortcutInput.IsPressed(CommanderSettings.CameraFreeLook))
+        if (freeLookHeld)
         {
             float fovScale = Mathf.Min(cam.mainCamera.fieldOfView / 20f, 1f);
             float pitchDirection = PlayerSettings.viewInvertPitch ? 1f : -1f;
-            __state.Tilt += pitchDirection
+            state.Tilt += pitchDirection
                 * fovScale
                 * Input.GetAxisRaw("Mouse Y")
                 * MouseLookScale
                 * PlayerSettings.viewSensitivity;
-            __state.Pan += fovScale
+            state.Pan += fovScale
                 * Input.GetAxisRaw("Mouse X")
                 * MouseLookScale
                 * PlayerSettings.viewSensitivity;
         }
+        else
+        {
+            // The RTS camera is a fixed-perspective view: pitch returns to the steep command angle after an
+            // optional free-look inspection.
+            state.Tilt = Mathf.Lerp(state.Tilt, CommanderRtsCamera.FixedPitchDegrees, 1f - Mathf.Exp(-4f * deltaTime));
+        }
+    }
+
+    private static void RotateAroundCentre(
+        CameraStateManager cam,
+        Camera? viewCamera,
+        ref CameraInputState state,
+        float degrees,
+        float viewDistance,
+        Vector3 flatForward)
+    {
+        if (Mathf.Abs(degrees) < 0.001f)
+        {
+            return;
+        }
+
+        Vector3 centreGround = cam.transform.position + flatForward * Mathf.Max(100f, viewDistance);
+        if (viewCamera != null
+            && CommanderRtsCamera.TryGetGroundPoint(
+                viewCamera,
+                new Vector3(Screen.width * 0.5f, Screen.height * 0.5f),
+                out Vector3 hitGround,
+                out _))
+        {
+            centreGround = hitGround;
+        }
+
+        Quaternion spin = Quaternion.Euler(0f, degrees, 0f);
+        cam.transform.position = centreGround + spin * (cam.transform.position - centreGround);
+        state.Pan = Mathf.Repeat(state.Pan + degrees, 360f);
+    }
+
+    private static void ClampCamera(CameraStateManager cam, float? minAltitudeOverride)
+    {
+        Vector3 position = cam.transform.position;
+        float groundY = CommanderRtsCamera.GetGroundHeightBelow(position, position.y - CommanderRtsCamera.DefaultAltitudeMeters);
+        float minClearance = Mathf.Max(CommanderRtsCamera.MinGroundClearanceMeters, minAltitudeOverride ?? CommanderRtsCamera.MinGroundClearanceMeters);
+        if (position.y - groundY < minClearance)
+        {
+            position.y = groundY + minClearance;
+        }
+
+        if (CommanderSettings.FogOfWarEnabled)
+        {
+            float maxAlt = CommanderSettings.MaxFreeCameraAltitude;
+            if (position.y > maxAlt)
+            {
+                position.y = maxAlt;
+                customVelocity.y = Mathf.Min(customVelocity.y, 0f);
+            }
+        }
+
+        cam.transform.position = position;
     }
 
     private static void Postfix(CameraFreeState __instance, CameraStateManager cam, CameraInputState __state)
@@ -205,5 +409,6 @@ internal static class CommanderFreeCameraInputPatch
     internal static void ResetCustomMotion()
     {
         customVelocity = Vector3.zero;
+        dragPanning = false;
     }
 }

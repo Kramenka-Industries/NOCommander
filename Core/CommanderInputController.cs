@@ -10,14 +10,18 @@ internal sealed class CommanderInputController
     private readonly CommanderMarkerService markerService;
     private readonly CommanderMoveService moveService;
     private readonly CommanderTacticalMapService tacticalMapService;
-    private readonly CommanderSupplyHeliService supplyHeliService;
     private readonly CommanderMobileEmplacementService mobileEmplacementService;
-    private readonly CommanderAirCommandService airCommandService;
     private CommanderPovCrewUi? povCrewUi;
 
     private bool isDragging;
     private Vector2 dragStart;
     private const float DragThreshold = 8f;
+    private const float DoubleClickSeconds = 0.35f;
+
+    private Unit? lastClickedUnit;
+    private float lastClickTime;
+    private int lastGroupTapIndex = -1;
+    private float lastGroupTapTime;
 
     internal static CommanderInputController? Instance { get; private set; }
     internal bool IsBoxSelecting => isDragging;
@@ -30,9 +34,7 @@ internal sealed class CommanderInputController
         CommanderMarkerService markerService,
         CommanderMoveService moveService,
         CommanderTacticalMapService tacticalMapService,
-        CommanderSupplyHeliService supplyHeliService,
-        CommanderMobileEmplacementService mobileEmplacementService,
-        CommanderAirCommandService airCommandService)
+        CommanderMobileEmplacementService mobileEmplacementService)
     {
         this.overlayUi = overlayUi;
         this.selectionService = selectionService;
@@ -40,9 +42,7 @@ internal sealed class CommanderInputController
         this.markerService = markerService;
         this.moveService = moveService;
         this.tacticalMapService = tacticalMapService;
-        this.supplyHeliService = supplyHeliService;
         this.mobileEmplacementService = mobileEmplacementService;
-        this.airCommandService = airCommandService;
         Instance = this;
     }
 
@@ -80,6 +80,48 @@ internal sealed class CommanderInputController
         }
 
         HandleControlGroups();
+
+        // Placement mode owns the mouse: LMB confirms, RMB cancels, nothing else (selection, box select, move).
+        CommanderBuildService? build = CommanderBuildService.Instance;
+        if (build?.IsPlacing == true)
+        {
+            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            {
+                build.Cancel();
+            }
+            else if (CommanderSettings.PrimaryAction.IsUp() && !overlayUi.ContainsScreenPoint(mousePosition))
+            {
+                build.Confirm();
+            }
+
+            return;
+        }
+
+        // Quick reinforce target mode (UI-3) owns the mouse the same way placement does: one fresh press selects
+        // the target, ESC/RMB cancels, and the selecting click cannot also confirm (debounced).
+        CommanderReinforceService? reinforce = CommanderReinforceService.Instance;
+        if (reinforce?.IsAwaitingTarget == true)
+        {
+            reinforce.Tick();
+            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            {
+                reinforce.Cancel();
+            }
+            else if (CommanderSettings.PrimaryAction.IsUp()
+                && reinforce.ClickArmed
+                && !overlayUi.ContainsScreenPoint(mousePosition))
+            {
+                reinforce.TryConfirmFromScreen(mousePosition);
+            }
+
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            selectionService.SelectNextIdleUnit();
+        }
+
         HandleBoxSelection(mousePosition);
 
         if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
@@ -146,7 +188,15 @@ internal sealed class CommanderInputController
                 }
                 else
                 {
+                    float now = Time.unscaledTime;
+                    bool doubleTap = lastGroupTapIndex == i && now - lastGroupTapTime <= DoubleClickSeconds;
+                    lastGroupTapIndex = i;
+                    lastGroupTapTime = now;
                     selectionService.RecallControlGroup(i);
+                    if (doubleTap)
+                    {
+                        CommanderCameraFollowService.Instance?.CenterOnSelection();
+                    }
                 }
             }
         }
@@ -156,18 +206,6 @@ internal sealed class CommanderInputController
     {
         if (overlayUi.ContainsScreenPoint(mousePosition))
         {
-            return;
-        }
-
-        if (supplyHeliService.AwaitingTargetSelection)
-        {
-            supplyHeliService.TrySpawnAtWorldPoint(mousePosition);
-            return;
-        }
-
-        if (airCommandService.AwaitingAreaSelection)
-        {
-            airCommandService.TrySetAreaFromWorld(mousePosition);
             return;
         }
 
@@ -185,20 +223,43 @@ internal sealed class CommanderInputController
 
         bool additive = CommanderSettings.AddToSelection.IsPressed();
 
+        // A pending build footprint is selectable as its own selection kind (UI-3).
+        if (!additive && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
+        {
+            selectionService.SelectPendingOrder(pendingOrder.OrderId);
+            return;
+        }
+
+        Unit? clickedUnit = null;
         if (markerService.TryGetMarkerUnitAt(mousePosition, out Unit markerUnit))
         {
-            selectionService.SelectUnit(markerUnit, additive);
-            CommanderCameraFollowService.Instance?.CenterOnSelectionIfFollowing();
-            return;
+            clickedUnit = markerUnit;
         }
-
-        if (CommanderGameAccess.TryRaycastSelectableUnit(mousePosition, out Unit worldUnit))
+        else if (CommanderGameAccess.TryRaycastSelectableUnit(mousePosition, out Unit worldUnit))
         {
-            selectionService.SelectUnit(worldUnit, additive);
+            clickedUnit = worldUnit;
+        }
+
+        if (clickedUnit != null)
+        {
+            float now = Time.unscaledTime;
+            bool doubleClick = ReferenceEquals(clickedUnit, lastClickedUnit) && now - lastClickTime <= DoubleClickSeconds;
+            lastClickedUnit = clickedUnit;
+            lastClickTime = now;
+            if (doubleClick)
+            {
+                selectionService.SelectUnitsOfTypeOnScreen(clickedUnit);
+            }
+            else
+            {
+                selectionService.SelectUnit(clickedUnit, additive);
+            }
+
             CommanderCameraFollowService.Instance?.CenterOnSelectionIfFollowing();
             return;
         }
 
+        lastClickedUnit = null;
         if (!additive)
         {
             selectionService.DeselectAll();
@@ -209,6 +270,14 @@ internal sealed class CommanderInputController
     {
         if (overlayUi.ContainsScreenPoint(mousePosition))
         {
+            return;
+        }
+
+        // Right-click on a planned footprint with a builder selected reassigns that builder to the order (UI-3).
+        if (selectionService.TryGetSelectedBuilder(out Unit builder)
+            && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
+        {
+            CommanderStateService.RequestAssignBuilderToOrder(pendingOrder.OrderId, builder.persistentID.Id);
             return;
         }
 
