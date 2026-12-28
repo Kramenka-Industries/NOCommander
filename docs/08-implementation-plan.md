@@ -25,7 +25,7 @@ synced state model and its transport come first, because every later service is 
 | M9 | Builder-built construction | **partial** | Build time proportional to cost and emplacement construction are in; per-builder `Repairer` rate remains | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
 | M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | pending (M11-A **next**) | Replaces older "richer orders" scope; needs a mod-side order loop | D8, D40 |
-| M11-A | Order queue foundation + input cleanup (the first slice of M11) | **next** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collide with the schema | D40, U15 |
+| M11-A | Order queue foundation + input cleanup (the first slice of M11: **M11-A1** input contract, **M11-A2** order queue) | **next** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collide with the schema | D40, U15 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -35,8 +35,9 @@ feed. It validates the riskiest decision (D2) before nine services are built on 
 The wargame schema (D40, [ui/wargame-commands.md](ui/wargame-commands.md)) is the largest remaining gameplay gap,
 and its first slice is the one that unblocks the rest. Every later order in the schema - ATTACK, FIRE POS, MOVE
 FAST, REVERSE, right-drag facing - is an *ordered sequence* of commands, and the base game has no queue to hook: a
-unit holds exactly one `UnitCommand.Command` at a time. The input cleanup rides along because the UI-4 per-unit
-hotkeys (`Q` STOP, `E` HOLD, `F` AI) collide with the schema and must be unbound, not double-bound (D40).
+unit holds exactly one `UnitCommand.Command` at a time (`UnitCommand.currentCommand`, read back through
+`GetCommandCached()`). The input cleanup rides along because the UI-4 per-unit hotkeys (`Q` STOP, `E` HOLD, `F`
+AI) collide with the schema and must be unbound rather than double-bound (D40).
 
 Why not the alternatives: M7 and M9 have small remainders (ship recycle, `Repairer` as build speed) listed as
 optional riders below; M8 logistics and M10 persistence come later - persistence in particular must follow M11,
@@ -45,27 +46,47 @@ because M11 changes the synced state shape and M10 has to save it.
 ### Facts verified in the 0.35.4 assembly (via `just inspect`)
 
 - `UnitCommand.SetDestination(GlobalPosition waypoint, bool playerCommand, bool isFormationCommand)` is a Mirage
-  `Cmd`: a client call already travels to the server (`ServerSetDestination`), so a client can issue a single order
-  today without a mod intent. What it does **not** do is keep more than one command.
-- `UnitCommand.ProcessSetDestination` is a public `UnitCommand.ProcessCommand` delegate (a `ref Command` callback)
-  and the private field behind it - the natural "a waypoint was applied" hook for the queue loop. Whether it fires
-  on the host only or also on a locally simulated client is the one thing to check first.
+  `Cmd`, so a client call already reaches the server (`ServerSetDestination`). It carries **one** command.
+- `UnitCommand.ServerSetDestination` is what actually applies a destination (it writes `currentCommand` and then
+  invokes the `ProcessSetDestination` delegate the unit subscribed to). **The mod already postfixes it**:
+  `CommanderMoveDestinationPatch` in `Units/CommanderMovePatches.cs` calls
+  `CommanderMoveService.NotifyPlayerDestination`. That postfix is the queue-advance hook - no extra patch needed -
+  and it fires for host and client alike, because the command is always applied on the server.
+- `UnitCommand.GetCommandCached()` returns the applied command (`time`, `position`, `player`,
+  `isUnitGroupCommand`, `FromPlayer`), so the current waypoint can be read back per unit.
+- `CommanderMoveService` already keeps per-unit `playerDestinations` and `stoppedUnits` and offers
+  `TryGetPlayerDestination(unit, out destination)` - the shape the queue loop needs already exists.
 - `Repairer.repairRate` (private float) exists, so the M9 rider reads build speed instead of inventing a table.
 - `Turret.manual` / `manualVector` / `targetAcquisitionMode` / `alignmentType` exist, so the M11-B FIRE POS spike is
   plausible; `GroundVehicle` steering lives in the job layer (`NuclearOption.Jobs.GroundVehicleFields`) with no
   reverse entry point found yet, so REVERSE stays a spike.
+- Current input code being changed: control groups are `List<Unit>[9]` (`Units/CommanderSelectionService.cs:23`)
+  driven by `KeyCode.Alpha1 + i`; `SelectUnit(unit, additive)` only ever **adds**; `Tab` calls
+  `SelectNextIdleUnit()`; the command card binds `Q` STOP, `E` HOLD, `F` AI. The intent wire format
+  (`CommanderIntentMessage`) has one `UnitId` plus `TargetId`, `Text`/`Text2` and `X/Y/Z/Yaw` - **no unit-id list
+  yet**, which is why a selection-wide order needs a wire change.
+
+### Slices
+
+M11-A is two slices: the input contract first (no new state, immediately testable), then the queue itself.
+
+| Slice | Content |
+| --- | --- |
+| M11-A1 | Input and selection contract: unit hotkeys unbound per D40 (`STOP` `Q` -> `E`, HOLD and AI lose their keys); Shift+LMB toggles a unit in/out of the selection; Ctrl+LMB selects every friendly unit of that type on screen; `Tab` cycles the selection by unit type; control groups become **0-9** (ten slots) with Shift+Ctrl+N adding to a group instead of replacing it; group strip shows ten slots |
+| M11-A2 | Order queue: `CommanderOrderQueueService`, `QueueOrder` / `ClearOrders` intents with a unit-id list, synced per-unit queues (protocol **9**), queue markers and `ORDERS <n>` on the selection card, Shift+right-click appends, plain right-click replaces, STOP clears the whole queue |
 
 ### What to build
 
 | Piece | Where | Note |
 | --- | --- | --- |
-| Queue service | `Core/CommanderOrderQueueService.cs` | server-side, per unit id: an ordered list of `(Kind, Position, TargetId)`. One waypoint is ever handed to the base game; the next entry is applied when the unit arrives (horizontal tolerance, plus a per-entry timeout), is destroyed, or is stopped |
-| Queue intents | `Net/CommanderMessages.cs`, `Core/CommanderStateService.cs` | a move order becomes an intent (`QueueOrder`: unit ids, point, append flag) so the *server* owns the loop for host and client alike; `ClearOrders` for STOP. The intent struct gains a unit-id list - a selection can be 150 units, so one intent per unit is not an option |
-| Synced queues | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | per-unit order list in the snapshot (unit id, entries), protocol **9**; sanity-checked on receipt like the other lists |
-| Queue markers | `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs` | the queued waypoints drawn from the unit through its list (numbered), and `ORDERS <n>` on the selection card; the local confirm marker stays in `CommanderOrderMarkerService` |
-| Shift-queue input | `Core/CommanderInputController.cs`, `Units/CommanderMoveService.cs` | Shift held on right-click appends instead of replacing; a plain right-click replaces the queue with a single entry (one code path for both) |
+| Queue service | `Core/CommanderOrderQueueService.cs` | server-side, per unit id: an ordered list of `(Kind, Position, TargetId)`. Only the head entry is ever handed to the base game; the next entry is applied when the unit arrives, the entry times out, or the unit is stopped. Kinds start as `Move` (and the kind field is already there for M11-B's ATTACK / FIRE POS / MOVE FAST / REVERSE) |
+| Arrival detection | `Units/CommanderMovePatches.cs` | the existing `ServerSetDestination` postfix notifies the queue that a waypoint was applied (and by whom, so a queue-issued order is not mistaken for a player order); a light per-tick poll in `CommanderOrderQueueService.Tick` checks horizontal distance to the head waypoint and a per-entry timeout, the same shape `CommanderDisbandService` and `CommanderBuildOrderService` already use |
+| Queue intents | `Net/CommanderMessages.cs`, `Net/CommanderNet.cs`, `Core/CommanderStateService.cs` | `QueueOrder` (unit ids, X/Y/Z, `Amount` as the append flag) and `ClearOrders` (unit ids). The wire format gains a bounded unit-id list (max the field cap, 150) - one intent per unit is not an option for a 150-unit selection |
+| Synced queues | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | per-unit order list in the snapshot (unit id + entries), protocol **9**, sanity-checked on receipt like the other lists |
+| Queue markers | `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs` | the queued waypoints drawn from the unit through its list (numbered), `ORDERS <n>` on the selection card; the local click-confirm marker stays in `CommanderOrderMarkerService` |
+| Shift-queue input | `Core/CommanderInputController.cs`, `Units/CommanderMoveService.cs` | Shift held on right-click appends; a plain right-click replaces the queue with a single entry - one code path for both, so there is no second move implementation |
 | STOP clears the queue | `Units/CommanderMoveService.cs` | STOP empties the list, then stops the unit; it also cancels a disband drive and a build-order move the same way a new move order does today |
-| Hotkey cleanup | `UI/CommanderCommandCard.cs`, `Core/CommanderSettings.cs` | STOP moves `Q` -> `E`; HOLD and AI lose their hotkeys (mouse-only cells); `T` on a factory (TASK/RELEASE), `C` radar, `B` build and `G` depot rally stay, because they are not unit-selection commands. `Q`, `T`, `F`, `G` stay unbound on a unit selection until M11-B binds ATTACK / FIRE POS / MOVE FAST / REVERSE |
+| Hotkey cleanup | `UI/CommanderCommandCard.cs`, `Core/CommanderSettings.cs` | `STOP` moves `Q` -> `E`; HOLD and AI lose their hotkeys (mouse-only cells); `T` on a factory (TASK/RELEASE), `C` radar, `B` build and `G` depot rally stay, because they are not unit-selection commands. `Q`, `T`, `F`, `G` stay unbound on a unit selection until M11-B binds ATTACK / FIRE POS / MOVE FAST / REVERSE |
 | Selection contract | `Units/CommanderSelectionService.cs`, `Core/CommanderInputController.cs` | Shift+LMB **toggles** a unit in the selection (today it only adds); Ctrl+LMB selects every friendly unit of that type; control groups become 0-9 (ten slots) with Shift+Ctrl+N adding to a group instead of replacing it; `Tab` cycles by type (today it cycles idle units) |
 | Group strip | `UI/CommanderGroupCard.cs` | ten slots instead of nine, tooltips updated for the add-to-group chord |
 
@@ -74,9 +95,10 @@ because M11 changes the synced state shape and M10 has to save it.
 1. **The server owns the queue loop.** A client-side loop would break when the issuing player disconnects and would
    put order sequencing outside the authority D2 established. The cost is that a single move order also goes
    through an intent instead of the base game `Cmd`, which buys one source of truth for STOP and for the markers.
-2. **Arrival is the base game's own command stream if `ProcessSetDestination` is usable, otherwise a light poll**
-   (horizontal distance to the waypoint with a timeout, the same shape the disband and build-order arrivals already
-   use). Decided by a 15-minute spike before the service is written.
+2. **Arrival uses the hook that is already there first.** `CommanderMoveDestinationPatch` fires whenever the server
+   applies a destination, so the queue learns about every waypoint change for free; the distance poll is the
+   fallback for a unit that arrives without a new command being applied. Guard against recursion: an order the
+   queue issued itself must not re-enter the queue.
 3. **`Tab` cycles by type** means: cycle the selection to the next unit type present in the field and select all
    friendly units of that type (the schema's "cycle selection by type"). Idle-unit cycling moves to the group strip
    tooltip or is dropped - it is not in the schema.
@@ -86,9 +108,9 @@ because M11 changes the synced state shape and M10 has to save it.
 
 ### Acceptance (in-game check)
 
-1. Right-click a point: one order, unit drives there (unchanged behaviour), marker drawn.
-2. Shift+right-click two more points: the unit drives all three in order, and the queued points are drawn from it
-   with the count on the selection card. STOP in the middle ends the whole list.
+1. Right-click a point: one order, the unit drives there (unchanged behaviour), marker drawn.
+2. Shift+right-click two more points: the unit drives all three in order, the queued points are drawn from it, and
+   the count is on the selection card. STOP in the middle ends the whole list.
 3. A unit that is destroyed, or handed back to the AI (`AI` cell), drops its queue.
 4. Shift+click toggles a unit out of the selection; Ctrl+click selects every friendly unit of that type on screen;
    `Tab` jumps the selection to the next unit type.
@@ -114,10 +136,16 @@ because M11 changes the synced state shape and M10 has to save it.
   base game AI takes the unit back, or a build will fight a queued move for the same unit.
 - **One waypoint at a time.** Re-issuing a destination resets the base game's own pathing; the queue must only
   apply the next entry after arrival or timeout, never on a timer, or a unit in a long drive never gets there.
-- **Protocol 9** again invalidates older peers; a stale client is dropped, not misparsed, which is the intended
+- **Ships apply a destination without moving the way the array expects** (`ShipAI.SetDestination` pathfinds on the
+  sea-lane network and snaps to water); the queue's arrival test has to be the same horizontal tolerance for ships
+  in open water, and an unreachable queued point must time out instead of stalling the list.
+- **Protocol 9** invalidates older peers; a stale client is dropped, not misparsed, which is the intended
   behaviour of the protocol byte.
 - **Unbinding is a real cost for muscle memory.** The UI-4 hotkeys shipped in the same season; the command card
   must show the new letter on the same cell so the change is discoverable in play.
+- **A launch/near-spawn diagnostic is still wired in** (`CommanderNavalService` launch watch, ~7 s after a launch);
+  it is cheap and only runs after a launch, but it goes away with the temporary `F6-F11` debug harness at the last
+  cleanup.
 
 ## M1 delivered
 
