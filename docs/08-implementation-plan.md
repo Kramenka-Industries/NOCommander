@@ -22,7 +22,7 @@ synced state model and its transport come first, because every later service is 
 | UI-4 | Camera + order hotkeys (WASD pan, wheel zoom, edge scroll, drag pan, rotation; Q/E/R/T/F/G orders, R reserved retreat) | **done** | U8 | - |
 | M7 | Naval production and launch | **partial** | Shipyard production, naval reserve, launch intent and panel are in; ship disband/recycle remains | D9, D26, D29 |
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
-| M9 | Builder-built construction | **partial** | Build time proportional to cost and emplacement construction are in; per-builder `Repairer` rate remains | D11 (goal), D15, D28 |
+| M9 | Builder-built construction | **partial** | Build time proportional to cost and emplacement construction are in; remaining: the 5 km builder-assignment range with closest-site preference, and the per-builder `Repairer` rate as build speed (see the M9 remainder) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
 | M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | pending (M11-A **next**) | Replaces older "richer orders" scope; needs a mod-side order loop | D8, D40 |
 | M11-A | Order queue foundation + input cleanup (the first slice of M11: **M11-A1** input contract, **M11-A2** order queue) | **next** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collide with the schema | D40, U15 |
@@ -127,6 +127,7 @@ M11-A is two slices: the input contract first (no new state, immediately testabl
 | --- | --- | --- |
 | M7 ship recycle | `Core/CommanderDisbandService.cs`, `Core/CommanderNavalService.cs` | a ship disbands by sailing to the sea spawn point (no land depot), 50% of `Paid` (D16, D35); completes M7 |
 | M9 builder rate | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | build speed = `Repairer.repairRate` of the assigned builder (D28), so a jackknife and a CEV do not build at the same speed; completes M9 |
+| M9 builder assignment range | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs`, `Core/CommanderSettings.cs` | automatic builder assignment prefers the closest pending site and only reaches `BuilderAssignRangeMeters` (default 5000 m), so a builder stops driving across the whole map; a manual assignment stays unlimited. Details in the M9 section below |
 
 ### Risks to watch
 
@@ -787,6 +788,24 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | Synced construction progress | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | pending build entries carry `Progress` (-1 travelling, 0..1 constructing); protocol **7** |
 | Build menu and pending markers | `UI/CommanderBuildMenu.cs`, `UI/CommanderSelectionCard.cs`, `UI/CommanderCommandCard.cs` | fortification rows in the same sidebar, cost and build seconds on every row, `PLANNED`/`BUILDING <percent>` labels |
 | Starting cash | `Core/CommanderSettings.cs` | `StartingCash` default is 350 so a first factory (120/200) is affordable |
+
+### M9 still open (the remainder)
+
+| Item | Where | Rule |
+| --- | --- | --- |
+| Builder assignment range | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs`, `Core/CommanderSettings.cs` | an **automatically** assigned builder only takes a site within `BuilderAssignRangeMeters` (new `[Balance.Construction]` key, default **5000 m**), and among the pending orders it takes the **closest** one rather than the oldest. A free builder that is out of range is not sent: the paid order waits in the pending list (U17 queueing, nothing refunded) and starts as soon as a free builder comes within range. A **manual** assignment (right-click a planned footprint with a builder selected, or `BUILD HERE` with one selected) is never distance-limited - the player chose that unit |
+| Per-builder build speed | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | build speed = the assigned builder's `Repairer.repairRate` (D28), so a jackknife and a CEV do not build at the same rate |
+
+Why the range rule: today `CommanderConstructionService.TryFindNearestBuilder` (used both when an order is placed and by
+`CommanderBuildOrderService.Reassign`) returns the nearest *available* builder with **no distance cap**, and `Tick`
+walks the pending list oldest-first - so a builder is sent across the whole map to a far site placed earlier while a
+site placed later right next to it waits (owner report: "they are driving over the whole map instead of focusing on
+build sites close by").
+
+Acceptance: two pending orders, one far (placed first) and one 500 m away (placed later), with one free builder near
+both - the builder takes the near one first; a builder 8 km away is not sent and the order stays pending; bringing a
+builder within 5 km starts the waiting order; a manual assignment of a far builder still works; changing
+`BuilderAssignRangeMeters` moves the limit.
 
 ## M1: where the build differs from the plan
 
