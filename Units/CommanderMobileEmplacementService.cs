@@ -170,7 +170,7 @@ internal sealed class CommanderMobileEmplacementService
             : CommanderUnitClass.Trailer;
     }
 
-    /// <summary>True while this hauler is carrying a payload (loaded, waiting for an UNLOAD or a destination).</summary>
+    /// <summary>True while this hauler is carrying a payload (loaded or driving it somewhere).</summary>
     internal bool IsCarrying(Unit? hauler)
     {
         if (hauler == null)
@@ -246,26 +246,34 @@ internal sealed class CommanderMobileEmplacementService
     }
 
     /// <summary>
-    /// Server: starts a carry job for a hauler a paired spawn just created (M15, D53) - the hauler drives to the
-    /// payload, loads it, drives to the destination and sets it down, then is released. Mirrors the RELOCATE flow.
+    /// Server: puts a freshly spawned payload (trailer or container) straight onto its hauler and starts the carry
+    /// to the destination - the payload is **towed / carried from the moment it exists** (owner report after the M15
+    /// play-test: a payload spawned free on the apron is immobile and useless). The payload is captured and removed
+    /// here (no 10 s load at the depot), the job starts in the transporting stage and the hauler drives off; the
+    /// payload is restored at the destination by the normal unload step. Returns false when the pair could not be
+    /// formed, so the caller leaves the payload where it is.
     /// </summary>
-    internal void StartCarryJob(GroundVehicle payload, GroundVehicle hauler, GlobalPosition destination)
+    internal bool StartLoadedCarryJob(GroundVehicle payload, GroundVehicle hauler, GlobalPosition destination)
     {
         if (payload == null || hauler == null || payload.disabled || hauler.disabled)
         {
-            return;
+            return false;
         }
 
         if (IsRelocating(payload) || IsRelocating(hauler))
         {
-            return;
+            return false;
         }
 
         var job = new RelocationJob(payload, hauler, destination);
+        job.CaptureTrailerState();
+        RemoveTransportedTrailer(job);
+        job.Stage = RelocationStage.Transporting;
         jobs.Add(job);
         reservedHaulers.Add(hauler);
         CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
-        IssueHaulerDestination(hauler, job.PickupStagingPoint);
+        IssueHaulerDestination(hauler, job.DeliveryStagingPoint);
+        return true;
     }
 
     /// <summary>
@@ -357,14 +365,14 @@ internal sealed class CommanderMobileEmplacementService
         if (!TryFindTractor(trailer, out GroundVehicle tractor))
         {
             CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(trailer.definition as VehicleDefinition);
-            SetStatus($"Requires an idle HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} within 300 m.");
+            SetStatus($"No idle HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} is available to bring in.");
             return;
         }
 
         pendingRelocation = new PendingRelocation(trailer, tractor);
         destinationArmed = false;
         availabilityTrailer = null;
-        SetStatus("Right-click the new emplacement position in the 3D world. ESC cancels.");
+        SetStatus("Right-click the new emplacement position in the world or on the map. ESC cancels.");
     }
 
     internal bool TrySetDestinationFromWorld(Vector2 screenPosition)
@@ -514,7 +522,9 @@ internal sealed class CommanderMobileEmplacementService
             return false;
         }
 
-        float tractorDistance = float.MaxValue;
+        // Any distance (owner request after the M15 play-test): RELOCATE brings in the nearest matching hauler
+        // wherever it stands. The manual LOAD cell keeps its 300 m reach.
+        float bestDistance = float.MaxValue;
         foreach (PersistentID unitId in hq.factionUnits)
         {
             if (!unitId.TryGetUnit(out Unit unit)
@@ -528,9 +538,9 @@ internal sealed class CommanderMobileEmplacementService
             }
 
             float distance = CommanderGameAccess.HorizontalDistance(vehicle.transform.position, trailer.transform.position);
-            if (distance <= TractorRange && distance < tractorDistance)
+            if (distance < bestDistance)
             {
-                tractorDistance = distance;
+                bestDistance = distance;
                 tractor = vehicle;
             }
         }
@@ -753,6 +763,14 @@ internal sealed class CommanderMobileEmplacementService
         job.Trailer = restored;
         job.TrailerRemoved = false;
         job.LastTrailerPosition = restored.GlobalPosition();
+
+        // The payload left the ownership registry while it was carried (the object is gone); put its registration
+        // and paid price back so the restored unit stays the Commander's (M15 revision).
+        if (job.Hq != null)
+        {
+            CommanderOwnershipService.Register(job.Hq, restored, job.Paid);
+        }
+
         return true;
     }
 
@@ -789,6 +807,7 @@ internal sealed class CommanderMobileEmplacementService
             LastTrailerPosition = trailer.GlobalPosition();
             OriginalRotation = trailer.transform.rotation;
             Hq = trailer.NetworkHQ;
+            Paid = CommanderOwnershipService.TryGetPaid(trailer.persistentID.Id, out float paid) ? paid : 0f;
             Definition = trailer.definition as VehicleDefinition;
             UniqueName = trailer.UniqueName;
             Skill = trailer.skill;
@@ -820,6 +839,7 @@ internal sealed class CommanderMobileEmplacementService
         internal GlobalPosition LastTrailerPosition { get; set; }
         internal Quaternion OriginalRotation { get; }
         internal FactionHQ? Hq { get; }
+        internal float Paid { get; }
         internal VehicleDefinition? Definition { get; }
         internal string UniqueName { get; }
         internal float Skill { get; }

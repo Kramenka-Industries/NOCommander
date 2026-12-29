@@ -239,6 +239,32 @@ internal static class CommanderOwnershipService
         return false;
     }
 
+    /// <summary>
+    /// The price the Commander paid for an owned unit (D35), read from the synced owned list; false when it is not
+    /// tracked. Used when a carried payload is restored: the restored unit gets the same registration and price
+    /// back, so it stays the Commander's (M15 revision).
+    /// </summary>
+    internal static bool TryGetPaid(uint unitId, out float paid)
+    {
+        paid = 0f;
+        FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+        if (unitId == 0u || hq == null || !CommanderStateService.TryGetState(hq, out CommanderState state))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < state.OwnedUnits.Count; i++)
+        {
+            if (state.OwnedUnits[i].UnitId == unitId)
+            {
+                paid = state.OwnedUnits[i].Paid;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The faction that paid for a building, or false when it is not a Commander building.</summary>
     internal static bool TryGetBuildingOwner(uint buildingId, out FactionHQ hq)
     {

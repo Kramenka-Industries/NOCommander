@@ -1118,6 +1118,23 @@ clogging up the spawnpoint."
 - **Carry model** - the existing relocation job gained an optional destination and a `Carried` stage; ammo, rearmer
   capacities and radar state are captured on load and restored on unload as before.
 
+**Revision after the play-test (payloads spawned free on the apron):** the HLT-HEL trailer and the Sky Sentry
+container were spawned without a hauler. Two causes, both fixed:
+
+- the hauler definition was looked up **only in the faction's convoy roster**, and a mission whose roster carries no
+  tractor/flatbed found none at all (the payload then stayed free, and the LOG warned "no ... definition found").
+  `TryResolveHaulerDefinition` now falls back to **every** `VehicleDefinition` loaded in the mission (cached scan);
+- even when a hauler was spawned, the payload stood on the apron while the hauler drove over and ran the 10 s load -
+  immobile and useless in the meantime. A paired spawn now puts the payload on its hauler **immediately**
+  (`StartLoadedCarryJob`): the payload is captured and removed in the same tick it is dispensed, the job starts in
+  the transporting stage and the hauler drives off. Trailers are therefore towed and containers carried from the
+  moment they exist; the payload is restored (and re-registered with its paid price, `CommanderOwnershipService.TryGetPaid`)
+  at the destination, and the depot no longer gives a paired payload an order of its own (`TryPairSpawnedUnit` now
+  returns whether it paired).
+- **RELOCATE brings in the nearest hauler**, wherever it stands: `TryFindTractor` lost its 300 m limit for the
+  RELOCATE cell (the manual LOAD cell keeps its 300 m reach), so a payload that exists without a hauler - a
+  mission-placed one, or one just unloaded - can always be moved again.
+
 **Deviation from the plan:** the payload's road/direct-path handling while carried was not changed (the payload is
 removed while carried, so only the hauler travels), and the reserve panel does not add a class label beyond the
 selection card's `Trailer` / `Container` category.

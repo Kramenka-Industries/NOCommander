@@ -125,7 +125,9 @@ Orders fall into two tiers.
   payload within 300 m (10 s), `UNLOAD` sets it down on the current spot (10 s); while it carries a payload the hauler
   is driven with normal move orders. A tractor handles a listed trailer, a flatbed a listed container; the lists are
   the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A payload
-  dispensed from a depot arrives with its hauler, which carries it off the apron.
+  dispensed from a depot arrives **already towed / carried** by its hauler, which drives it to the destination.
+  `RELOCATE` on a payload brings in the nearest idle hauler of the matching class (tractor for a trailer, flatbed
+  for a container) from anywhere on the map.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
   **resets the view** (pan and rotation back to the standard 78 degree perspective, north-up, around the ground
   point in the middle of the screen), and the FOLLOW / CENTER / POV cells on the strip under the tactical map enter

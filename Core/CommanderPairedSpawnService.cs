@@ -9,10 +9,15 @@ namespace NuclearOptionCommander;
 ///
 /// <para>Pairing happens at spawn, not at production: the factory still produces the payload alone into the reserve
 /// (one entry, one price), and when the payload is dispensed at a depot a hauler of the matching class is spawned
-/// with it - a tractor for a trailer-like unit, a flatbed for a container-like unit, both taken from the faction's
-/// own vehicle definitions per the editable class lists (<see cref="CommanderUnitClassCatalog"/>). The hauler is
-/// Commander-owned and uncharged (the payload's price is the one paid), and it is immediately given a carry job so
-/// the pair drives off the depot apron and the spawn point is free for the next dispense.</para>
+/// with it - a tractor for a trailer-like unit, a flatbed for a container-like unit. The payload is put **on the
+/// hauler at once** (already towed / already carried, owner request after the M15 play-test: a payload that spawns
+/// free on the apron is immobile and useless until something loads it), and the hauler drives the pair to the
+/// dispense destination or clear of the apron, so the spawn point is free for the next dispense.</para>
+///
+/// <para>The hauler definition comes from the faction's own vehicle roster first and falls back to every vehicle
+/// definition loaded in the mission: a mission whose faction convoy list carries no tractor (or flatbed) must still
+/// get its hauler, otherwise the payload would be spawned free again (owner report: the HLT-HEL trailer and the Sky
+/// Sentry container spawned without their hauler).</para>
 ///
 /// <para>Server only: spawning needs the host.</para>
 /// </summary>
@@ -25,38 +30,40 @@ internal static class CommanderPairedSpawnService
     private const float ClearApronDistanceMeters = 45f;
 
     private static readonly List<VehicleDefinition> fleetScratch = new();
+    private static VehicleDefinition[] allDefinitionsScratch = null!;
 
     /// <summary>
-    /// Server: spawns the hauler a freshly dispensed payload needs and starts the carry job. Does nothing when the
-    /// payload is not a trailer or container, or when no hauler definition exists for its class. The destination is
-    /// the dispense point (a quick reinforce target) or a clear point beside the payload (a plain dispense, so the
-    /// pair leaves the apron).
+    /// Server: spawns the hauler a freshly dispensed payload needs and puts the payload on it straight away - a
+    /// trailer is spawned towed, a container carried. Returns true when the payload was handed to a hauler (the
+    /// caller must then not give the payload an order of its own: it no longer exists in the world until unload).
+    /// Does nothing and returns false when the payload is not a trailer or container, or when no hauler definition
+    /// exists for its class (the payload then stays free on the apron, as before).
     /// </summary>
-    internal static void TryPairSpawnedUnit(FactionHQ? hq, Unit? payload, GlobalPosition? destination)
+    internal static bool TryPairSpawnedUnit(FactionHQ? hq, Unit? payload, GlobalPosition? destination)
     {
         if (hq == null || payload == null || payload.disabled || payload is not GroundVehicle payloadVehicle)
         {
-            return;
+            return false;
         }
 
         CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(payload.definition as VehicleDefinition);
         if (payloadClass == CommanderUnitClass.None)
         {
-            return;
+            return false;
         }
 
         if (!TryResolveHaulerDefinition(payloadClass, out VehicleDefinition haulerDefinition))
         {
             CommanderPlugin.Log.LogWarning(
                 $"Commander paired spawn: no {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} definition found for the "
-                + $"{CommanderGameAccess.GetUnitLabel(payload)}.");
-            return;
+                + $"{CommanderGameAccess.GetUnitLabel(payload)}; it is spawned without its hauler.");
+            return false;
         }
 
         Spawner? spawner = NetworkSceneSingleton<Spawner>.i;
         if (spawner == null || haulerDefinition.unitPrefab == null)
         {
-            return;
+            return false;
         }
 
         Vector3 payloadPosition = payloadVehicle.transform.position;
@@ -87,17 +94,24 @@ internal static class CommanderPairedSpawnService
         if (hauler == null)
         {
             CommanderPlugin.Log.LogWarning("Commander paired spawn: the hauler could not be spawned.");
-            return;
+            return false;
         }
 
         // Uncharged: the payload's price is the one that was paid.
         CommanderOwnershipService.Register(hq, hauler, 0f);
 
         GlobalPosition carryDestination = destination ?? ComputeClearApronPoint(payloadPosition);
-        CommanderMobileEmplacementService.Instance?.StartCarryJob(payloadVehicle, hauler, carryDestination);
+        if (CommanderMobileEmplacementService.Instance?.StartLoadedCarryJob(payloadVehicle, hauler, carryDestination) != true)
+        {
+            CommanderPlugin.Log.LogWarning(
+                $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} could not be loaded on its hauler.");
+            return false;
+        }
+
         CommanderPlugin.Log.LogInfo(
-            $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(hauler)} spawned with the "
-            + $"{CommanderGameAccess.GetUnitLabel(payload)}.");
+            $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} spawned on the "
+            + $"{CommanderGameAccess.GetUnitLabel(hauler)} and carried to the destination.");
+        return true;
     }
 
     /// <summary>A point beside the payload and clear of the depot, so a plain dispense does not leave the pair parked.</summary>
@@ -116,9 +130,10 @@ internal static class CommanderPairedSpawnService
     }
 
     /// <summary>
-    /// The faction's own hauler definition for a payload class: a definition the catalog says can haul it (a tractor
-    /// for trailers, a flatbed for containers), preferring the faction's convoy roster and falling back to the whole
-    /// vehicle list.
+    /// The hauler definition for a payload class: a definition the catalog says can haul it (a tractor for trailers,
+    /// a flatbed for containers), taken from the faction's convoy roster first and from **every** vehicle definition
+    /// loaded in the mission when the roster carries none - a mission whose convoy list lacks the tractor must not
+    /// leave its trailers spawned free (owner report after the M15 play-test).
     /// </summary>
     private static bool TryResolveHaulerDefinition(CommanderUnitClass payloadClass, out VehicleDefinition definition)
     {
@@ -134,7 +149,30 @@ internal static class CommanderPairedSpawnService
             }
         }
 
+        if (allDefinitionsScratch == null)
+        {
+            allDefinitionsScratch = Resources.FindObjectsOfTypeAll<VehicleDefinition>();
+        }
+
+        for (int i = 0; i < allDefinitionsScratch.Length; i++)
+        {
+            VehicleDefinition candidate = allDefinitionsScratch[i];
+            if (candidate != null
+                && candidate.unitPrefab != null
+                && CommanderUnitClassCatalog.CanHaul(candidate, payloadClass))
+            {
+                definition = candidate;
+                return true;
+            }
+        }
+
         definition = null!;
         return false;
+    }
+
+    /// <summary>Drops the cached definition scan (called when the scene changes).</summary>
+    internal static void ResetCache()
+    {
+        allDefinitionsScratch = null!;
     }
 }

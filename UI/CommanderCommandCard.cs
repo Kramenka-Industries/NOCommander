@@ -705,8 +705,8 @@ internal sealed class CommanderCommandCard
             AddContext(
                 relocating ? "RELOCATING" : "RELOCATE",
                 string.Empty,
-                $"Move this {(payloadClass == CommanderUnitClass.Container ? "container" : "trailer")} with an idle "
-                + $"HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} within 300 m.",
+                $"Bring in the nearest idle HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} to move "
+                + $"this {(payloadClass == CommanderUnitClass.Container ? "container" : "trailer")} where you click.",
                 mobileEmplacementService.BeginRelocation,
                 enabled: !relocating && hauler);
         }

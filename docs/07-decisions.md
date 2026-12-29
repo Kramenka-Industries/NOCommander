@@ -788,7 +788,10 @@ Consequences:
   to a trailer and a flatbed to a container; `CommanderPairedSpawnService` pairs a spawned payload with its hauler
   (owned, uncharged) and starts a carry job to the dispense destination or clear of the apron; the relocation job
   gained an optional destination and a `Carried` stage behind the `LOAD` / `UNLOAD` contextual cell. No protocol
-  change.
+  change. **Revision after the play-test:** a paired spawn puts the payload on its hauler at once (towed / carried
+  from the moment it exists, not after a load cycle on the apron), the hauler definition falls back to every loaded
+  `VehicleDefinition` when the faction roster has none, and RELOCATE brings in the nearest matching hauler from
+  anywhere (the manual LOAD keeps its 300 m reach).
 
 ### D54 - REVERSE is a real backing drive
 
