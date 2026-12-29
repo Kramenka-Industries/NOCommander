@@ -69,7 +69,7 @@ reads `CANCEL` - another order given to the unit cancels it too (D41).
 
 | Selection | Buttons |
 | --- | --- |
-| Ground/naval units | grid: `STOP`, `ATTACK`, `FIRE POS`, `MOVE FAST`, `HOLD`, `AI`; contextual row: `BUILD` (a builder), `RADAR ON/OFF` (a radar unit), `DISBAND / DEL` (one merged cell, M11-G), `LOAD / UNLOAD` (a tractor or a trailer/container, planned M15, O48); `ROAD` is deleted in M11-F, `PIN` is gone |
+| Ground/naval units | grid: `STOP`, `ATTACK`, `FIRE POS`, `MOVE FAST`, `HOLD`, `AI`; contextual row: `BUILD` (a builder), `RADAR ON/OFF` (a radar unit), `DISBAND / DEL` (one merged cell, M11-G), `LOAD / UNLOAD` (a tractor or a flatbed, M15, O48); `ROAD` is deleted in M11-F, `PIN` is gone |
 | A factory the Commander owns | product + progress + `PAUSE`/`RESUME` (M5 continuous model) |
 | A mission factory that can be tasked | `TASK` / `RELEASE` (D10, D27) |
 | A vehicle depot | `DISPENSE` rows from the reserve (M4), one button per definition present |

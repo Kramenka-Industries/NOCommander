@@ -783,7 +783,12 @@ Consequences:
   "load, drive to the point, unload" order.
 - **Not a new base-game mechanic**: the towing stays mod-driven (the base game has no trailer pulling), so the base
   game's AI must never order a reserved hauler.
-- Planned as milestone **M15** (O48).
+- **As built (M15):** `CommanderUnitClassCatalog` reads `BepInEx/config/NuclearOptionCommander.classes.yml`
+  (defaults written when missing, reload on timestamp change, unmatched entries logged); `CanHaul` matches a tractor
+  to a trailer and a flatbed to a container; `CommanderPairedSpawnService` pairs a spawned payload with its hauler
+  (owned, uncharged) and starts a carry job to the dispense destination or clear of the apron; the relocation job
+  gained an optional destination and a `Carried` stage behind the `LOAD` / `UNLOAD` contextual cell. No protocol
+  change.
 
 ### D54 - REVERSE is a real backing drive
 

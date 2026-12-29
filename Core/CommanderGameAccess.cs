@@ -1200,6 +1200,19 @@ internal static class CommanderGameAccess
             return "UGV";
         }
 
+        // M15 (D53): the editable class lists decide the two payload classes; the manpower heuristic is kept only
+        // for the plain "Trailer" label of a unit the lists do not name.
+        CommanderUnitClass unitClass = CommanderUnitClassCatalog.Classify(definition);
+        if (unitClass == CommanderUnitClass.Trailer)
+        {
+            return "Trailer";
+        }
+
+        if (unitClass == CommanderUnitClass.Container)
+        {
+            return "Container";
+        }
+
         if (IsTrailerVehicleDefinition(definition))
         {
             return "Trailer";

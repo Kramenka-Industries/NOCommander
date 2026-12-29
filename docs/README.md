@@ -70,7 +70,9 @@ that unit's price to the Commander; the base game's automatic `WreckCollector` i
 **M14 is delivered**: holding Shift while placing a reinforcement point keeps that unit selected for rapid placement of
 several (O45, D52).
 **M12-F (the document sweep) delivered**: the root README now describes the current mod and the stale doc lines were
-fixed (O41, O42). **M15 is planned**: a tractor pulls a listed trailer and a flatbed carries a listed container from an editable YAML list, payloads spawn with their hauler and a tractor/trailer gets a contextual `LOAD` / `UNLOAD` cell (O48, D53). **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
+fixed (O41, O42). **M15 is delivered**: a tractor pulls a listed trailer and a flatbed carries a listed container from the editable
+`classes.yml` list, payloads spawn with their hauler and a hauler gets a contextual `LOAD` / `UNLOAD` cell (O48,
+D53). **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
 
 | Document | Purpose |
 | --- | --- |

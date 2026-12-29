@@ -207,7 +207,7 @@ way, nothing is paid.
   vehicle makes it leave a wreck plus a `BattlefieldGrid` obstacle after 5 s, which would block the depot. A
   recycle leaves nothing behind.
 
-### Trailer towing and container transport (planned M15, O48, D53)
+### Trailer towing and container transport (M15, O48, D53)
 
 The two immobile payload classes are data-driven in `BepInEx/config/NuclearOptionCommander.classes.yml`:
 

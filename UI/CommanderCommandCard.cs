@@ -697,16 +697,41 @@ internal sealed class CommanderCommandCard
                 selected: resupplyMode != CommanderResupplyMode.AllUnits);
         }
 
-        if (focused != null && mobileEmplacementService.IsMoveableTrailer(focused))
+        if (focused != null && mobileEmplacementService.IsMoveablePayload(focused))
         {
             bool relocating = mobileEmplacementService.IsRelocating(focused);
             bool hauler = mobileEmplacementService.HasAvailableHauler(focused);
+            CommanderUnitClass payloadClass = CommanderMobileEmplacementService.PayloadClass(focused);
             AddContext(
                 relocating ? "RELOCATING" : "RELOCATE",
                 string.Empty,
-                "Move this trailer with an idle tractor or flatbed within 300 m.",
+                $"Move this {(payloadClass == CommanderUnitClass.Container ? "container" : "trailer")} with an idle "
+                + $"HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} within 300 m.",
                 mobileEmplacementService.BeginRelocation,
                 enabled: !relocating && hauler);
+        }
+
+        // M15, O48: the manual half of the pair - a hauler loads the payload of its class standing within reach and
+        // keeps it until the player sets it down with UNLOAD.
+        if (focused != null && CommanderMobileEmplacementService.IsHaulerUnit(focused))
+        {
+            if (mobileEmplacementService.IsCarrying(focused))
+            {
+                AddContext(
+                    "UNLOAD",
+                    string.Empty,
+                    "Set the payload this hauler carries down on the spot (10 seconds).",
+                    mobileEmplacementService.BeginUnload,
+                    selected: true);
+            }
+            else if (mobileEmplacementService.HasMatchingPayloadInReach(focused))
+            {
+                AddContext(
+                    "LOAD",
+                    string.Empty,
+                    "Pick up the matching payload within 300 m (10 seconds), then drive it anywhere and UNLOAD.",
+                    mobileEmplacementService.BeginLoad);
+            }
         }
     }
 

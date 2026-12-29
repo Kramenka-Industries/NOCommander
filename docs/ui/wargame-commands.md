@@ -121,10 +121,11 @@ Orders fall into two tiers.
 - **The contextual row holds three cells** (M12-D): BUILD, RADAR ON/OFF and the merged DISBAND/DEL are filled first,
   then REPAIR, RESUPPLY, RELOCATE and LOAD / UNLOAD while a slot is free; a cell that could not act is never added (a
   disabled DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
-- **`LOAD` / `UNLOAD`** (planned M15, O48): one extra contextual cell on a tractor or a trailer/container - `LOAD`
-  picks up a matching payload within reach, `UNLOAD` sets it down on the current spot. A tractor handles a listed
-  trailer, a flatbed a listed container; the lists are the `trailers:` and `containers:` entries of
-  `BepInEx/config/NuclearOptionCommander.classes.yml`.
+- **`LOAD` / `UNLOAD`** (M15, O48): one extra contextual cell on a selected hauler - `LOAD` picks up the matching
+  payload within 300 m (10 s), `UNLOAD` sets it down on the current spot (10 s); while it carries a payload the hauler
+  is driven with normal move orders. A tractor handles a listed trailer, a flatbed a listed container; the lists are
+  the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A payload
+  dispensed from a depot arrives with its hauler, which carries it off the apron.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
   **resets the view** (pan and rotation back to the standard 78 degree perspective, north-up, around the ground
   point in the middle of the screen), and the FOLLOW / CENTER / POV cells on the strip under the tactical map enter

@@ -105,7 +105,7 @@ internal sealed class CommanderMobileEmplacementService
 
         pendingRelocation = null;
         destinationArmed = false;
-        SetStatus("Trailer relocation cancelled.");
+        SetStatus("Payload relocation cancelled.");
     }
 
     internal void TickPersistent()
@@ -132,11 +132,174 @@ internal sealed class CommanderMobileEmplacementService
         }
     }
 
-    internal bool IsMoveableTrailer(Unit? unit)
+    /// <summary>
+    /// True when this unit is a payload the towing system can move: a trailer-like or container-like unit per the
+    /// editable class lists (M15, D53) - the old <c>manpower == 0</c> heuristic is no longer the authority.
+    /// </summary>
+    internal bool IsMoveablePayload(Unit? unit)
     {
         return unit is GroundVehicle vehicle
             && CommanderGameAccess.IsFriendlyUnit(vehicle, CommanderGameAccess.GetLocalHq())
-            && CommanderGameAccess.IsTrailerVehicleDefinition(vehicle.definition as VehicleDefinition);
+            && CommanderUnitClassCatalog.IsPayload(vehicle.definition as VehicleDefinition);
+    }
+
+    internal bool IsMoveableTrailer(Unit? unit)
+    {
+        return IsMoveablePayload(unit);
+    }
+
+    /// <summary>The payload class of a selected unit: Trailer, Container or None (M15).</summary>
+    internal static CommanderUnitClass PayloadClass(Unit? unit)
+    {
+        return unit is GroundVehicle vehicle
+            ? CommanderUnitClassCatalog.Classify(vehicle.definition as VehicleDefinition)
+            : CommanderUnitClass.None;
+    }
+
+    /// <summary>True when this unit is a hauler the towing system can drive: a tractor or a flatbed (M15).</summary>
+    internal static bool IsHaulerUnit(Unit? unit)
+    {
+        return unit is GroundVehicle vehicle && CommanderUnitClassCatalog.IsHauler(vehicle.definition as VehicleDefinition);
+    }
+
+    /// <summary>The class of payload this hauler can carry: trailers for a tractor, containers for a flatbed.</summary>
+    private static CommanderUnitClass HaulerPayloadClass(Unit hauler)
+    {
+        return hauler.definition is VehicleDefinition definition && CommanderUnitClassCatalog.IsFlatbed(definition)
+            ? CommanderUnitClass.Container
+            : CommanderUnitClass.Trailer;
+    }
+
+    /// <summary>True while this hauler is carrying a payload (loaded, waiting for an UNLOAD or a destination).</summary>
+    internal bool IsCarrying(Unit? hauler)
+    {
+        if (hauler == null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < jobs.Count; i++)
+        {
+            RelocationJob job = jobs[i];
+            if (ReferenceEquals(job.Tractor, hauler) && job.TrailerRemoved
+                && (job.Stage == RelocationStage.Carried || job.Stage == RelocationStage.Transporting))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True when a matching payload stands within the hauler's reach and can be loaded right now.</summary>
+    internal bool HasMatchingPayloadInReach(Unit? hauler)
+    {
+        if (hauler is not GroundVehicle haulerVehicle || !IsHaulerUnit(haulerVehicle) || IsRelocating(haulerVehicle)
+            || reservedHaulers.Contains(haulerVehicle))
+        {
+            return false;
+        }
+
+        return TryFindPayload(haulerVehicle, out _);
+    }
+
+    /// <summary>
+    /// The manual LOAD half of the pair (M15, O48): the selected hauler picks up the nearest payload of its class
+    /// within reach and waits with it - no destination, so it can then be driven anywhere with a normal move order
+    /// and set down with UNLOAD.
+    /// </summary>
+    internal void BeginLoad()
+    {
+        if (NetworkManagerNuclearOption.i == null || !NetworkManagerNuclearOption.i.Server.Active)
+        {
+            SetStatus("Towing is host-only.");
+            return;
+        }
+
+        Unit? selected = selectionService.FocusedSelection;
+        if (selected is not GroundVehicle hauler || !IsHaulerUnit(hauler))
+        {
+            SetStatus("Select a friendly tractor or flatbed first.");
+            return;
+        }
+
+        if (IsRelocating(hauler))
+        {
+            SetStatus("This hauler already has a towing order.");
+            return;
+        }
+
+        if (!TryFindPayload(hauler, out GroundVehicle payload))
+        {
+            SetStatus(CommanderUnitClassCatalog.HaulerFamilyName(HaulerPayloadClass(hauler)) == "Flatbed"
+                ? "No container-like payload within 300 m for this flatbed."
+                : "No trailer-like payload within 300 m for this tractor.");
+            return;
+        }
+
+        var job = new RelocationJob(payload, hauler, null);
+        jobs.Add(job);
+        reservedHaulers.Add(hauler);
+        CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
+        IssueHaulerDestination(hauler, job.PickupStagingPoint);
+        SetStatus($"{CommanderGameAccess.GetUnitLabel(hauler)} is loading the {CommanderGameAccess.GetUnitLabel(payload)}.");
+    }
+
+    /// <summary>
+    /// Server: starts a carry job for a hauler a paired spawn just created (M15, D53) - the hauler drives to the
+    /// payload, loads it, drives to the destination and sets it down, then is released. Mirrors the RELOCATE flow.
+    /// </summary>
+    internal void StartCarryJob(GroundVehicle payload, GroundVehicle hauler, GlobalPosition destination)
+    {
+        if (payload == null || hauler == null || payload.disabled || hauler.disabled)
+        {
+            return;
+        }
+
+        if (IsRelocating(payload) || IsRelocating(hauler))
+        {
+            return;
+        }
+
+        var job = new RelocationJob(payload, hauler, destination);
+        jobs.Add(job);
+        reservedHaulers.Add(hauler);
+        CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
+        IssueHaulerDestination(hauler, job.PickupStagingPoint);
+    }
+
+    /// <summary>
+    /// The manual UNLOAD half (M15, O48): sets the payload the hauler is carrying down on the hauler's current spot
+    /// (the same 10 s handling step as RELOCATE), then releases the hauler.
+    /// </summary>
+    internal void BeginUnload()
+    {
+        if (NetworkManagerNuclearOption.i == null || !NetworkManagerNuclearOption.i.Server.Active)
+        {
+            SetStatus("Towing is host-only.");
+            return;
+        }
+
+        Unit? selected = selectionService.FocusedSelection;
+        if (selected is not GroundVehicle hauler)
+        {
+            return;
+        }
+
+        for (int i = 0; i < jobs.Count; i++)
+        {
+            RelocationJob job = jobs[i];
+            if (ReferenceEquals(job.Tractor, hauler) && job.Stage == RelocationStage.Carried)
+            {
+                job.Destination = hauler.GlobalPosition();
+                job.DeliveryStagingPoint = hauler.GlobalPosition();
+                job.Stage = RelocationStage.Unloading;
+                job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
+                IssueHaulerDestination(hauler, hauler.GlobalPosition());
+                SetStatus("Unloading payload (10 seconds).");
+                return;
+            }
+        }
     }
 
     internal bool IsRelocating(Unit? trailer)
@@ -179,9 +342,9 @@ internal sealed class CommanderMobileEmplacementService
         }
 
         Unit? selected = selectionService.FocusedSelection;
-        if (!IsMoveableTrailer(selected) || selected is not GroundVehicle trailer)
+        if (!IsMoveablePayload(selected) || selected is not GroundVehicle trailer)
         {
-            SetStatus("Select a friendly static trailer first.");
+            SetStatus("Select a friendly static trailer or container first.");
             return;
         }
 
@@ -193,7 +356,8 @@ internal sealed class CommanderMobileEmplacementService
 
         if (!TryFindTractor(trailer, out GroundVehicle tractor))
         {
-            SetStatus("Requires an idle HLT/MSV Tractor or Flatbed within 300 m.");
+            CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(trailer.definition as VehicleDefinition);
+            SetStatus($"Requires an idle HLT/MSV {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} within 300 m.");
             return;
         }
 
@@ -231,7 +395,7 @@ internal sealed class CommanderMobileEmplacementService
         reservedHaulers.Add(pending.Tractor);
         CommanderGameAccess.SetUnitHoldPosition(pending.Tractor, hold: true);
         IssueHaulerDestination(pending.Tractor, job.PickupStagingPoint);
-        SetStatus($"{CommanderGameAccess.GetUnitLabel(pending.Tractor)} dispatched to load the trailer.");
+        SetStatus($"{CommanderGameAccess.GetUnitLabel(pending.Tractor)} dispatched to load the payload.");
         return true;
     }
 
@@ -249,7 +413,7 @@ internal sealed class CommanderMobileEmplacementService
             case RelocationStage.ApproachingPickup:
                 if (job.Trailer == null || job.Trailer.disabled)
                 {
-                    SetStatus("Relocation cancelled: trailer unavailable.");
+                    SetStatus("Relocation cancelled: payload unavailable.");
                     return true;
                 }
 
@@ -258,14 +422,14 @@ internal sealed class CommanderMobileEmplacementService
                     job.Stage = RelocationStage.Loading;
                     job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
                     IssueHaulerDestination(job.Tractor, job.Tractor.GlobalPosition());
-                    SetStatus("Loading trailer (10 seconds).");
+                    SetStatus("Loading payload (10 seconds).");
                 }
                 break;
 
             case RelocationStage.Loading:
                 if (job.Trailer == null || job.Trailer.disabled)
                 {
-                    SetStatus("Relocation cancelled: trailer unavailable.");
+                    SetStatus("Relocation cancelled: payload unavailable.");
                     return true;
                 }
 
@@ -276,9 +440,21 @@ internal sealed class CommanderMobileEmplacementService
 
                 job.CaptureTrailerState();
                 RemoveTransportedTrailer(job);
+                if (!job.HasDestination)
+                {
+                    // Manual LOAD (M15): the hauler keeps the payload until the player finds a spot and picks UNLOAD.
+                    job.Stage = RelocationStage.Carried;
+                    SetStatus($"{CommanderGameAccess.GetUnitLabel(job.Tractor)} is carrying the payload. Move it and UNLOAD, or RELOCATE it.");
+                    break;
+                }
+
                 job.Stage = RelocationStage.Transporting;
                 IssueHaulerDestination(job.Tractor, job.DeliveryStagingPoint);
-                SetStatus("Trailer loaded. Tractor moving to destination.");
+                SetStatus("Payload loaded. Hauler moving to destination.");
+                break;
+
+            case RelocationStage.Carried:
+                // Waiting for the player: a normal move order drives the hauler around, UNLOAD sets the payload down.
                 break;
 
             case RelocationStage.Transporting:
@@ -287,7 +463,7 @@ internal sealed class CommanderMobileEmplacementService
                     job.Stage = RelocationStage.Unloading;
                     job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
                     IssueHaulerDestination(job.Tractor, job.Tractor.GlobalPosition());
-                    SetStatus("Deploying trailer (10 seconds).");
+                    SetStatus("Deploying payload (10 seconds).");
                 }
                 break;
 
@@ -299,7 +475,7 @@ internal sealed class CommanderMobileEmplacementService
 
                 if (!RestoreTrailer(job, job.Destination))
                 {
-                    SetStatus("Trailer deployment failed; it will be restored when the order is cancelled.");
+                    SetStatus("Payload deployment failed; it will be restored when the order is cancelled.");
                     return false;
                 }
 
@@ -312,18 +488,28 @@ internal sealed class CommanderMobileEmplacementService
                 CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
                 IssueHaulerDestination(job.Tractor,
                     (job.Tractor.transform.position + clearDirection.normalized * 25f).ToGlobalPosition());
-                SetStatus("Trailer deployed. Tractor released to Basegame AI.");
+                SetStatus("Payload deployed. Hauler released.");
                 return true;
         }
 
         return false;
     }
 
+    /// <summary>
+    /// The idle hauler of the right class within reach of a payload: a tractor for a trailer, a flatbed for a
+    /// container (M15, D53). A hauler of the other class is refused instead of silently towing the wrong thing.
+    /// </summary>
     private bool TryFindTractor(GroundVehicle trailer, out GroundVehicle tractor)
     {
         tractor = null!;
         FactionHQ? hq = CommanderGameAccess.GetLocalHq();
         if (hq?.factionUnits == null)
+        {
+            return false;
+        }
+
+        CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(trailer.definition as VehicleDefinition);
+        if (payloadClass == CommanderUnitClass.None)
         {
             return false;
         }
@@ -335,7 +521,7 @@ internal sealed class CommanderMobileEmplacementService
                 || unit is not GroundVehicle vehicle
                 || vehicle.disabled
                 || reservedHaulers.Contains(vehicle)
-                || !IsHauler(vehicle)
+                || !CommanderUnitClassCatalog.CanHaul(vehicle.definition, payloadClass)
                 || !IsIdle(vehicle))
             {
                 continue;
@@ -352,23 +538,69 @@ internal sealed class CommanderMobileEmplacementService
         return tractor != null;
     }
 
-    private static bool IsHauler(GroundVehicle vehicle)
+    /// <summary>
+    /// The nearest payload of the hauler's class within reach that is not already being towed and not itself a
+    /// hauler (M15). Used by the manual LOAD cell.
+    /// </summary>
+    private bool TryFindPayload(GroundVehicle hauler, out GroundVehicle payload)
     {
-        string name = vehicle.definition?.unitName ?? vehicle.unitName ?? string.Empty;
-        string key = vehicle.definition?.jsonKey ?? string.Empty;
-        return name.EndsWith("Tractor", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("Flatbed", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "HLT-T", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "Truck2-T", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "HLT-L", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "Truck2-L", StringComparison.OrdinalIgnoreCase);
+        payload = null!;
+        FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+        if (hq?.factionUnits == null)
+        {
+            return false;
+        }
+
+        CommanderUnitClass wanted = HaulerPayloadClass(hauler);
+        float bestDistance = float.MaxValue;
+        foreach (PersistentID unitId in hq.factionUnits)
+        {
+            if (!unitId.TryGetUnit(out Unit unit)
+                || unit is not GroundVehicle vehicle
+                || vehicle.disabled
+                || ReferenceEquals(vehicle, hauler)
+                || reservedHaulers.Contains(vehicle)
+                || CommanderUnitClassCatalog.Classify(vehicle.definition as VehicleDefinition) != wanted
+                || IsRelocating(vehicle))
+            {
+                continue;
+            }
+
+            float distance = CommanderGameAccess.HorizontalDistance(vehicle.transform.position, hauler.transform.position);
+            if (distance <= TractorRange && distance < bestDistance)
+            {
+                bestDistance = distance;
+                payload = vehicle;
+            }
+        }
+
+        return payload != null;
     }
 
     internal static bool IsReservedHauler(Unit? unit)
     {
         return Instance != null
             && unit is GroundVehicle vehicle
-            && Instance.reservedHaulers.Contains(vehicle);
+            && Instance.reservedHaulers.Contains(vehicle)
+            && !Instance.IsWaitingWithPayload(vehicle);
+    }
+
+    /// <summary>
+    /// True while the hauler stands loaded and waits for the player (M15, O48): the manual LOAD left it carrying a
+    /// payload, so the player owns its moves (drive anywhere, then UNLOAD) instead of the job driving it.
+    /// </summary>
+    private bool IsWaitingWithPayload(GroundVehicle hauler)
+    {
+        for (int i = 0; i < jobs.Count; i++)
+        {
+            RelocationJob job = jobs[i];
+            if (ReferenceEquals(job.Tractor, hauler) && job.Stage == RelocationStage.Carried)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -544,11 +776,16 @@ internal sealed class CommanderMobileEmplacementService
 
     private sealed class RelocationJob
     {
-        internal RelocationJob(GroundVehicle trailer, GroundVehicle tractor, GlobalPosition destination)
+        /// <summary>
+        /// A relocation job. <paramref name="destination"/> is optional (M15): a manual LOAD passes none, so the job
+        /// stops in <see cref="RelocationStage.Carried"/> after loading and the UNLOAD cell sets the payload down.
+        /// </summary>
+        internal RelocationJob(GroundVehicle trailer, GroundVehicle tractor, GlobalPosition? destination)
         {
             Trailer = trailer;
             Tractor = tractor;
-            Destination = destination;
+            HasDestination = destination.HasValue;
+            Destination = destination ?? trailer.GlobalPosition();
             LastTrailerPosition = trailer.GlobalPosition();
             OriginalRotation = trailer.transform.rotation;
             Hq = trailer.NetworkHQ;
@@ -564,7 +801,7 @@ internal sealed class CommanderMobileEmplacementService
             }
             PickupStagingPoint = (trailer.transform.position + pickupDirection.normalized * StagingDistance).ToGlobalPosition();
 
-            Vector3 destinationLocal = destination.ToLocalPosition();
+            Vector3 destinationLocal = Destination.ToLocalPosition();
             Vector3 deliveryDirection = tractor.transform.position - destinationLocal;
             deliveryDirection.y = 0f;
             if (deliveryDirection.sqrMagnitude < 0.1f)
@@ -576,9 +813,10 @@ internal sealed class CommanderMobileEmplacementService
 
         internal GroundVehicle? Trailer { get; set; }
         internal GroundVehicle Tractor { get; }
-        internal GlobalPosition Destination { get; }
+        internal bool HasDestination { get; }
+        internal GlobalPosition Destination { get; set; }
         internal GlobalPosition PickupStagingPoint { get; }
-        internal GlobalPosition DeliveryStagingPoint { get; }
+        internal GlobalPosition DeliveryStagingPoint { get; set; }
         internal GlobalPosition LastTrailerPosition { get; set; }
         internal Quaternion OriginalRotation { get; }
         internal FactionHQ? Hq { get; }
@@ -645,5 +883,8 @@ internal sealed class CommanderMobileEmplacementService
         Loading,
         Transporting,
         Unloading,
+
+        /// <summary>Loaded by the manual LOAD cell and waiting for the player (M15, O48): no destination set yet.</summary>
+        Carried,
     }
 }

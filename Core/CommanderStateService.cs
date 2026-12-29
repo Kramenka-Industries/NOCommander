@@ -167,6 +167,7 @@ internal static class CommanderStateService
         CommanderAlertService.Tick();
         CommanderRuinService.Tick();
         CommanderWreckService.Tick();
+        CommanderUnitClassCatalog.TickUnmatchedEntries();
         CommanderFlareService.Tick(SceneSingleton<DynamicMap>.i, CommanderTacticalMapService.Instance);
         CommanderOrderMarkerService.Tick();
 
@@ -1890,6 +1891,7 @@ internal static class CommanderStateService
         CommanderRepairOrderService.ResetSession();
         CommanderRuinService.ResetSession();
         CommanderWreckService.ResetSession();
+        CommanderUnitClassCatalog.ResetCache();
         CommanderArtilleryService.ResetSession();
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();

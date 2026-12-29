@@ -60,7 +60,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **FIXED** (M14: Shift+right click keeps the picked unit armed - ship launch points too - and the pick ends by itself when the reserve runs out) |
 | O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
 | O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
-| O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **OPEN** (plan M15) |
+| O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **FIXED** (M15: the YAML class catalog, class-matched haulers, paired spawns with a carry job, and the LOAD / UNLOAD cell) |
 
 ---
 
@@ -1079,7 +1079,7 @@ piece took. Acceptance is in the M16 plan in
 
 ---
 
-## O48 - Trailer towing, container transport, YAML classes and paired spawns (planned M15)
+## O48 - Trailer towing, container transport, YAML classes and paired spawns (M15)
 
 **Owner request:** "a tractor should be able to pull an otherwise immobile trailer like the \"hlt-cram\",
 \"stratolance r9 launcher\", \"hlt-hel\". A flatbed should be able to load and transport a container like vehicle like
@@ -1088,19 +1088,41 @@ launcher\". Make a yaml list to customize what is trailer like and what is conta
 tractor that pulls them. make containers spawn with a flatbed that transports them. This prevents them from just
 clogging up the spawnpoint."
 
-**Expected:** a trailer-like unit is pulled by a tractor, a container-like unit is loaded and carried by a flatbed,
-both classes come from an editable YAML list, a spawned payload arrives with its matching hauler and leaves the apron,
-and one extra contextual cell (`LOAD` / `UNLOAD`) lets the selected hauler pick the payload up or set it down.
+**Fixed in M15** (`Core/CommanderUnitClassCatalog.cs`, `Core/CommanderPairedSpawnService.cs`,
+`Units/CommanderMobileEmplacementService.cs`, `UI/CommanderCommandCard.cs`, `Core/CommanderDepotService.cs`,
+`Core/CommanderStartingForceService.cs`, `Core/CommanderGameAccess.cs`):
 
-**Today:** `CommanderMobileEmplacementService` relocates a trailer picked by the `manpower == 0` heuristic
-(`CommanderGameAccess.IsTrailerVehicleDefinition`), accepts any hauler (tractor or flatbed), and the depot spawns the
-unit alone on the apron with no hauler.
+- **The class catalog** reads `BepInEx/config/NuclearOptionCommander.classes.yml` with the two lists
+  `trailers:` and `containers:` (comments, quoted items, `- item` lines; anything else ignored with a log line). A
+  missing file is written with the owner's lists as defaults; a present file replaces both. Items match
+  case-insensitively against a definition's `jsonKey`, `code`, `unitName` or label; a definition in both lists is a
+  trailer and the overlap is logged; an entry that matches no vehicle of the mission is logged once (checked every
+  few seconds from the state tick). The file is re-read when its timestamp changes. The old `manpower == 0`
+  heuristic is kept only for the plain "Trailer" category label of a unit the lists do not name.
+- **Class-matched haulers** - `CanHaul` accepts a tractor (HLT-T / Truck2-T family) for a trailer and a flatbed
+  (HLT-L / Truck2-L family) for a container. `RELOCATE` on a payload only finds the matching family and the refusal
+  names it ("Requires an idle HLT/MSV Tractor/Flatbed within 300 m"); the card shows `Trailer` / `Container` and the
+  RELOCATE tip names the hauler class it needs.
+- **Paired spawn** - `CommanderPairedSpawnService.TryPairSpawnedUnit` runs for every ground spawn that goes through
+  the depot (a dispense / quick reinforce in `CommanderDepotService.Tick` and the starting force): a trailer-like
+  payload spawns a tractor beside it, a container-like payload a flatbed, from the faction's own vehicle definitions.
+  The hauler is Commander-owned and uncharged (the payload's price is the one paid) and immediately gets a carry job
+  (`CommanderMobileEmplacementService.StartCarryJob`) to the dispense destination, or to a point 45 m out from the
+  payload when none was given - so the pair drives off the depot apron and the spawn point is free.
+- **LOAD / UNLOAD cell** - the contextual row gains one cell for a selected hauler: `LOAD` when a payload of its
+  class stands within 300 m (drives to it, 10 s handling, then the payload is held by the hauler with no
+  destination); while carrying, the cell reads `UNLOAD` (10 s, sets the payload down on the spot, restores its ammo,
+  rearmer capacity and radar state). A hauler waiting with a payload is the player's to drive - it is no longer a
+  reserved hauler for the move-order filter - so the manual half is "load, drive anywhere, unload". Both cells are
+  host-only like RELOCATE.
+- **Carry model** - the existing relocation job gained an optional destination and a `Carried` stage; ammo, rearmer
+  capacities and radar state are captured on load and restored on unload as before.
 
-**Work (M15):** the YAML class catalog (`Core/CommanderUnitClassCatalog.cs`,
-`BepInEx/config/NuclearOptionCommander.classes.yml` with `trailers:` / `containers:`), class-matched haulers, the
-`LOAD` / `UNLOAD` contextual cell on tractor and trailer/container, paired spawns from every ground spawn path, and
-the docs/schema. Plan and the YAML example are in
-[08-implementation-plan.md](08-implementation-plan.md#m15-planned---trailer-towing-container-transport-and-paired-spawns-o48).
+**Deviation from the plan:** the payload's road/direct-path handling while carried was not changed (the payload is
+removed while carried, so only the hauler travels), and the reserve panel does not add a class label beyond the
+selection card's `Trailer` / `Container` category.
+
+No protocol change (all of it is client-side/job state on the server plus the existing spawn path).
 
 ---
 

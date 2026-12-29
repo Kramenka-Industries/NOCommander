@@ -167,6 +167,7 @@ internal static class CommanderStartingForceService
         if (spawned != null)
         {
             CommanderOwnershipService.Register(hq, spawned, 0f);
+            CommanderPairedSpawnService.TryPairSpawnedUnit(hq, spawned, null);
             queue.Units.Dequeue();
             queue.InFlight = null;
             return;
