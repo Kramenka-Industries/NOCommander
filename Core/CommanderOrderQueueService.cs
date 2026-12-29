@@ -525,6 +525,12 @@ internal static class CommanderOrderQueueService
                 CommanderGameAccess.SetUnitHoldPosition(unit, true);
                 WithIssueGuard(unit, () => StopInPlace(unit));
                 break;
+
+            case CommanderOrderKind.Reverse:
+                // The retreat is over: hand the unit back to ordinary control (the reverse drive itself was ended
+                // by ClearTransportMode on the way here).
+                CommanderGameAccess.SetUnitHoldPosition(unit, false);
+                break;
         }
     }
 
@@ -574,6 +580,13 @@ internal static class CommanderOrderQueueService
         head.Paused = false;
         head.LastEngagedAt = 0f;
 
+        // A new head replaces any reverse drive the previous one had (M11-L revision).
+        bool reverse = head.Kind == (byte)CommanderOrderKind.Reverse;
+        if (!reverse)
+        {
+            CommanderReverseService.Stop(unitId);
+        }
+
         // The mode is set before the destination so the very first pathfinder run already uses it; the destination
         // write runs under the guard so the destination patch does not read it as somebody else taking the unit.
         issuingForUnitId = unitId;
@@ -581,7 +594,19 @@ internal static class CommanderOrderQueueService
         try
         {
             ApplyTransportMode(unit, head);
-            applied = CommanderGameAccess.TrySetDestination(unit, head.Position);
+            if (reverse)
+            {
+                // REVERSE (O8): the base game cannot back a vehicle up, so the mod does it (CommanderReverseService).
+                // The unit is stopped where it is and holds, so its own steering never drives it forwards meanwhile.
+                CommanderGameAccess.SetUnitHoldPosition(unit, true);
+                StopInPlace(unit);
+                CommanderReverseService.Begin(unit, head.Position);
+                applied = true;
+            }
+            else
+            {
+                applied = CommanderGameAccess.TrySetDestination(unit, head.Position);
+            }
         }
         finally
         {
@@ -663,6 +688,9 @@ internal static class CommanderOrderQueueService
     private static void ClearTransportMode(Unit unit)
     {
         CommanderDirectPathService.TrySetCrossCountry(unit, false);
+
+        // Any ending of the ordered travel also ends a reverse drive (M11-L revision).
+        CommanderReverseService.Stop(unit.persistentID.Id);
     }
 
     /// <summary>The same, from a unit id where only the id is known (queue drop, foreign order, dead unit).</summary>

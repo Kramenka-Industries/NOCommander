@@ -32,7 +32,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D21 | Cash-flow HUD | Yes, styled like the base game's credit/kill feed |
 | D22 | Infrastructure-scaled limits | Considered, deferred |
 | D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
-| D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
+| D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (the first click waits 0.8 s for a second one; double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
 
 ## Decisions in detail
 

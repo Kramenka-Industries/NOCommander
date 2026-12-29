@@ -281,15 +281,21 @@ there is **no reverse entry point** found in `GroundVehicle`/`GroundVehicleField
 turning) from the mod, or whether the honest fallback is a facing waypoint plus a documented limitation (the unit
 turns and drives, and the hull ends up facing the direction of travel).
 
-**Spike answered in M11-H - the fallback is what shipped.** The 0.35.4 assembly has no reverse entry point:
+**Spike answered in M11-H, and the order was fixed after play-testing.** The 0.35.4 assembly has no reverse entry
+point:
 `GroundVehicleFields.reverseTimer` is a stuck-recovery manoeuvre (the Burst job forces `inputs.throttle = -1` and
 wiggles the steering while it runs - see `GroundVehicleJob_Math1.Inputs`), steering always aims the hull at the next
 waypoint (`PathfindingAgent.GetSteerpoint` called from `GroundVehicle.UpdateJobFields_Pathfinder`), and
 `UnitCommand.SetDestination` carries only a point and a `playerCommand` flag. `CommanderOrderKind.Reverse = 6` is
-therefore a retreat point: the cell `REVERSE` on `G` (still the depot rally key on a depot selection), a pale blue
-marker, cross-country travel and a plain stop - and the tooltip, this entry and
-[ui/wargame-commands.md](ui/wargame-commands.md) say that the hull ends up facing the direction of travel. It turns
-into a real reverse once a facing order exists (right-drag facing, M11-C).
+therefore first shipped as a retreat point. **Owner report: "the reverse command still drives the unit forwards" -
+so the mod now drives the hull backwards itself.** `Units/CommanderReverseService.cs` holds the unit where it is
+(`SetHoldPosition(true)` + a destination of its own position, so the game's job applies no drive force) and sets the
+rigidbody's velocity backwards along the hull at 10 m/s, easing off over the last 12 m, with a clamped yaw rate that
+only swings the tail toward the point - the nose never turns round, which is the point of the order. It runs on the
+simulating machine (`Unit.LocalSim`) from the server tick, and ends with the queue's normal arrival check. The cell
+is `REVERSE` on `G` (still the depot rally key on a depot selection) with a pale blue marker. The order is real
+now; a facing order (right-drag facing, M11-C) would let it use the game's own steering instead of a velocity
+write.
 
 **Work:** `CommanderOrderKind.Reverse = 6`, console cell on `G` (and decide the D40 collision question for the depot
 rally key - different selection context, so double-binding across contexts is likely acceptable, but it has to be a

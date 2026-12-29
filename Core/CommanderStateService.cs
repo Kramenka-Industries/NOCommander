@@ -157,6 +157,7 @@ internal static class CommanderStateService
             CommanderBuildOrderService.Tick();
             CommanderNavalService.Tick();
             CommanderOrderQueueService.Tick();
+            CommanderReverseService.Tick();
             ServerTick();
         }
 
@@ -1590,6 +1591,7 @@ internal static class CommanderStateService
         CommanderBuildOrderService.ResetSession();
         CommanderNavalService.ResetSession();
         CommanderOrderQueueService.ResetSession();
+        CommanderReverseService.ResetSession();
         CommanderAlertService.ResetSession();
         CommanderOrderMarkerService.ResetSession();
         CommanderNet.ResetSession();

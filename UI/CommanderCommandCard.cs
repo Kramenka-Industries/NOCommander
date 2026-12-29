@@ -21,10 +21,12 @@ internal sealed class CommanderCommandCard
     private const int ContextSlots = 3;
 
     /// <summary>
-    /// How fast the two clicks on the DISBAND/DEL cell have to be to mean "destroy it" instead of "disband it"
-    /// (M11-G, D41).
+    /// How long the DISBAND/DEL cell waits after the first click before it sends the disband order (M11-G revision,
+    /// D41). A second click inside the window turns the pending click into a destroy instead. Without the wait the
+    /// disband was issued at once and the cell flipped to CANCEL, so the second click cancelled it and a destroy
+    /// could never be issued.
     /// </summary>
-    private const float DestroyDoubleClickSeconds = 0.4f;
+    private const float DestroyDecisionSeconds = 0.8f;
 
     private sealed class Cell
     {
@@ -56,9 +58,13 @@ internal sealed class CommanderCommandCard
 
     private string hoverTip = string.Empty;
 
-    /// <summary>The DISBAND/DEL double-click window: which unit the last click targeted and when.</summary>
-    private uint disbandClickUnitId;
-    private float disbandClickedAt;
+    /// <summary>
+    /// The DISBAND/DEL decision window: the unit whose first click is waiting for a possible second one, when that
+    /// click happened and how many orders the unit had at that moment (so an order given meanwhile cancels it).
+    /// </summary>
+    private uint pendingDisbandUnitId;
+    private float pendingDisbandAt;
+    private int pendingDisbandOrders;
 
     internal CommanderCommandCard(
         CommanderSelectionService selectionService,
@@ -88,6 +94,7 @@ internal sealed class CommanderCommandCard
         cells.Clear();
         contextCells.Clear();
         BuildCells();
+        TickPendingDisband();
 
         if (RunHotkey(cells))
         {
@@ -95,6 +102,37 @@ internal sealed class CommanderCommandCard
         }
 
         RunHotkey(contextCells);
+    }
+
+    /// <summary>
+    /// The second half of the DISBAND/DEL click (M11-G revision): once the decision window runs out with no second
+    /// click, the disband drive is sent. The pending click is dropped when the unit is gone, already being removed,
+    /// or was given another order in the meantime.
+    /// </summary>
+    private void TickPendingDisband()
+    {
+        if (pendingDisbandUnitId == 0u)
+        {
+            return;
+        }
+
+        if (Time.unscaledTime - pendingDisbandAt < DestroyDecisionSeconds)
+        {
+            return;
+        }
+
+        uint unitId = pendingDisbandUnitId;
+        pendingDisbandUnitId = 0u;
+        if (CommanderStateService.PendingRemoval(unitId, out _) != 0
+            || CommanderOrderQueueService.QueuedCount(unitId) != pendingDisbandOrders
+            || !new PersistentID { Id = unitId }.TryGetUnit(out Unit unit)
+            || unit == null
+            || unit.disabled)
+        {
+            return;
+        }
+
+        CommanderStateService.RequestDisband(unitId);
     }
 
     /// <summary>Fires the first enabled cell whose hotkey was pressed this frame; the grid is checked before the row.</summary>
@@ -548,7 +586,7 @@ internal sealed class CommanderCommandCard
         Add(
             "REVERSE",
             "G",
-            "Back toward the point keeping the hull forward (G). The game has no reverse steering, so the unit drives there and ends up facing its direction of travel (documented limitation). Shift sends it as the next queued order.",
+            "Back toward the point keeping the hull forward (G): the unit backs up at reverse speed and only turns its tail toward the point, so it never has to swing round. Shift sends it as the next queued order.",
             () => orderTargetService.Begin(CommanderOrderKind.Reverse),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.Reverse);
@@ -626,9 +664,11 @@ internal sealed class CommanderCommandCard
     /// <summary>
     /// The merged DISBAND/DEL cell (M11-G, D41; replaces the separate DEL and DISBAND cells): one click sends the
     /// unit back to the nearest depot to be recycled for half its price, a fast second click destroys it outright
-    /// after the server's 5 s grace period. While either is running - the drive to the depot or the destroy grace -
-    /// the cell reads `CANCEL` and a click cancels that, and any other order given to the unit cancels it too
-    /// (owner report after M11-G: a disbanding unit must not swallow move orders).
+    /// after the server's 5 s grace period. The single click waits <see cref="DestroyDecisionSeconds"/> before it
+    /// sends the disband, so the second click can still turn it into a destroy (owner report after M11-G: the cell
+    /// flipped to CANCEL at once, so a destroy could never be issued). While either is running - the drive to the
+    /// depot or the destroy grace - the cell reads `CANCEL` and a click cancels that, and any other order given to
+    /// the unit cancels it too.
     /// </summary>
     private void AddDisbandCell(Unit? focused)
     {
@@ -641,6 +681,7 @@ internal sealed class CommanderCommandCard
         bool disbanding = removalKind == CommanderPendingRemovalKind.Disband;
         bool pendingDestroy = removalKind == CommanderPendingRemovalKind.Destroy;
         bool cancelling = disbanding || pendingDestroy;
+        bool waiting = canAct && !cancelling && pendingDisbandUnitId == unitId;
 
         string label = cancelling ? "CANCEL" : "DISBAND / 2x DEL";
         string tip = !canAct
@@ -649,7 +690,9 @@ internal sealed class CommanderCommandCard
                 ? "This unit is about to be destroyed. Click CANCEL, or give it any other order, to stop it."
                 : disbanding
                     ? "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it."
-                    : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
+                    : waiting
+                        ? "Click again now to destroy this unit instead (5 s grace period), or wait a moment and it disbands."
+                        : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
 
         AddContext(
             label,
@@ -657,42 +700,42 @@ internal sealed class CommanderCommandCard
             tip,
             canAct ? () => OnDisbandCellClicked(unitId) : null,
             enabled: canAct,
-            selected: cancelling,
+            selected: cancelling || waiting,
             danger: !cancelling);
     }
 
     /// <summary>
-    /// The DISBAND/DEL click state machine (M11-G, D41): a running disband drive or destroy grace is cancelled;
-    /// two clicks inside <see cref="DestroyDoubleClickSeconds"/> destroy; a single click disbands.
+    /// The DISBAND/DEL click state machine (M11-G revision, D41): a running disband drive or destroy grace is
+    /// cancelled; a second click inside <see cref="DestroyDecisionSeconds"/> destroys; the first click just starts
+    /// the decision window, and <see cref="TickPendingDisband"/> sends the disband when it runs out.
     /// </summary>
     private void OnDisbandCellClicked(uint unitId)
     {
         byte removalKind = CommanderStateService.PendingRemoval(unitId, out _);
         if (removalKind == CommanderPendingRemovalKind.Destroy)
         {
-            disbandClickUnitId = 0u;
+            pendingDisbandUnitId = 0u;
             CommanderStateService.RequestCancelDestroy(unitId);
             return;
         }
 
         if (removalKind == CommanderPendingRemovalKind.Disband)
         {
-            disbandClickUnitId = 0u;
+            pendingDisbandUnitId = 0u;
             CommanderStateService.RequestCancelDisband(unitId);
             return;
         }
 
         float now = Time.unscaledTime;
-        bool doubleClick = disbandClickUnitId == unitId && now - disbandClickedAt <= DestroyDoubleClickSeconds;
-        disbandClickUnitId = unitId;
-        disbandClickedAt = now;
-        if (doubleClick)
+        if (pendingDisbandUnitId == unitId && now - pendingDisbandAt <= DestroyDecisionSeconds)
         {
-            disbandClickUnitId = 0u;
+            pendingDisbandUnitId = 0u;
             CommanderStateService.RequestDestroy(unitId);
             return;
         }
 
-        CommanderStateService.RequestDisband(unitId);
+        pendingDisbandUnitId = unitId;
+        pendingDisbandAt = now;
+        pendingDisbandOrders = CommanderOrderQueueService.QueuedCount(unitId);
     }
 }

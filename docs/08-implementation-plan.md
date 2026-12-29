@@ -222,6 +222,7 @@ Cancel)."
 | --- | --- |
 | Orders override a disband | `CommanderOrderQueueService.TryQueueOrders` no longer skips a unit that is driving to a depot (the disband half of the old guard; the builder half stays until M11-L/O14). It calls `CommanderDisbandService.CancelDisband` and queues the order, so MOVE / ATTACK / STOP all pull the unit back; the disband service's own retask check stays as a safety net |
 | CANCEL for both states | the synced `PendingRemovals` entry carries a `Kind`, so the card can tell "driving to the depot" from "about to be destroyed". The cell reads `DISBAND / 2x DEL` normally and `CANCEL` while either runs; a click cancels the destroy (M11-G) or the disband drive (new `CancelDisband` intent, the unit stops where it is) |
+| 0.8 s decision window | the first click no longer sends the disband at once (that flipped the cell straight to `CANCEL`, so the second click cancelled and a destroy could never be issued - owner report): the click is held for `DestroyDecisionSeconds` (0.8 s), a second click inside the window turns it into the destroy (with its 5 s grace), and the disband is sent when the window runs out with no second click. The pending click is dropped if the unit is gone, already being removed, or was given another order meanwhile (its queue count changed) |
 | STOP cancels too | `TryClearOrders` clears a pending destroy **and** a disband drive, because STOP is a command like any other |
 
 Acceptance: disband a tank and right-click elsewhere mid-drive - it stops going to the depot and goes where it was
@@ -237,7 +238,7 @@ REVERSE's spike (below) found that the base game has no reverse steering, so it 
 | --- | --- | --- |
 | Order kinds | `Net/CommanderState.cs` | `CommanderOrderKind.FastAttack = 5`, `Reverse = 6`; no new wire field (**protocol 12** already carried them from M11-G). `AcceptsKind` takes both for ground vehicles with a ground point |
 | FAST ATTACK | `Core/CommanderOrderQueueService.cs` | MOVE FAST's road travel (`ApplyTransportMode` also sets the road network) plus ATTACK's stop-and-engage (`IsEngagementOrder` now covers it), so it stops and holds on contact and resumes when clear; arrival holds position like ATTACK. Marker colour olive-gold, label `FAST ATTACK`; the selection card reads `ORDER  FAST ATTACK  |  roads` |
-| REVERSE | `Core/CommanderOrderQueueService.cs`, `UI/CommanderCommandCard.cs` | cell `REVERSE` on `G`, marker colour pale blue, label `REVERSE`, cross-country travel, plain stop on arrival (no hold). The tooltip says what it really does - the unit drives to the point and ends up facing its direction of travel - because the game has no reverse kind of drive |
+| REVERSE | `Core/CommanderOrderQueueService.cs`, `Units/CommanderReverseService.cs`, `UI/CommanderCommandCard.cs` | cell `REVERSE` on `G`, marker colour pale blue, label `REVERSE`. **Revised after play-testing:** a plain point order drove the unit forward, so the mod now backs the hull up itself - the unit is stopped and holds where it is (its own steering never drives it), and `CommanderReverseService` turns only the hull's tail toward the point (limited yaw rate, nose never swings round) and sets the rigidbody's velocity backwards at reverse speed (10 m/s, easing off over the last metres), on the simulating machine (`Unit.LocalSim`) |
 | Console cells | `UI/CommanderCommandCard.cs` | `FAST ATTACK R` and `REVERSE G` join the 3x3 grid, which now holds eight cells (STOP, ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE, HOLD, AI); `G` is still the depot rally key on a depot selection (a different card, D41) |
 | Ghost and markers | `Core/CommanderOrderTargetService.cs`, `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs` | one colour/label entry per kind in the target ghost, the queue markers and the transport readout |
 
@@ -251,10 +252,15 @@ and always points the hull at the next waypoint, so a negative throttle drives a
 turning to face the waypoint anyway. `UnitCommand` has no facing or reverse field either - `SetDestination` takes a
 point and a `playerCommand` flag, nothing more, and `GroundVehicleFields` is a Burst job field written every frame.
 
-So a true "back up while keeping the hull forward" is not reachable from the mod without fighting the job every
-frame. REVERSE therefore ships as an ordered retreat point with a documented limitation, and both the cell tooltip
-and [ui/wargame-commands.md](ui/wargame-commands.md) say so. It becomes a real reverse when a facing order exists:
-right-drag facing (M11-C) is the piece that can hold a hull heading, and the order kind is the hook it will use.
+So a true "back up while keeping the hull forward" is not reachable through the game's own steering - the unit
+always drives nose-first at its waypoint. REVERSE first shipped as an ordered retreat point with that limitation,
+and the owner's play-testing report ("the reverse command still drives the unit forwards") showed the limitation is
+not acceptable: **the mod drives the rigidbody itself instead**. `CommanderReverseService` (server tick, every
+frame) holds the unit where it is - `SetHoldPosition(true)` plus a destination of its own position, so the base
+game's job applies no drive force - then sets the horizontal velocity backwards along the hull at 10 m/s (ramping
+down over the last 12 m) and a clamped yaw rate that only swings the *tail* toward the order point, so the nose
+never flips round. The order ends through the queue's normal arrival check, which also ends the drive. A proper
+facing order (right-drag facing, M11-C) would let REVERSE use the game's own steering instead of a velocity write.
 
 ## M11-L delivered - a player order releases a builder from its build order (O14)
 
