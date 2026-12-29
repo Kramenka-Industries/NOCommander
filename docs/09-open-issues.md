@@ -58,8 +58,8 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O50 | Remove selecting units on the tactical map again: it interferes with moving the camera quickly | map, selection | **FIXED** (M12-C removed: a map left click only moves the camera again; selection stays in the world and on the world markers) |
 | O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **FIXED** (M13: a builder right-clicked on a wreck drives there and recycles it through the game's own `Wreckage.Disintegrate()` for 20% of the unit price) |
 | O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **FIXED** (M14: Shift+right click keeps the picked unit armed - ship launch points too - and the pick ends by itself when the reserve runs out) |
-| O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
-| O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
+| O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **FIXED** (M16-A: the job's reverse throttle/brake input is driven through `GroundVehicleFields` and the stationary kinematic latch is cleared) |
+| O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **FIXED** (M16-B: indirect-fire detection by AI/turret flag/weapon data, mod fire control without the AI, and an ATTACK stand-off destination) |
 | O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **FIXED** (M15: the YAML class catalog, class-matched haulers, paired spawns with a carry job, and the LOAD / UNLOAD cell; revised in M17/O51 to keep the payload visible and make LOAD/UNLOAD queued orders) |
 | O51 | Trailer intersects the tractor and is flung by physics; the container is invisible while transported and no indicator names the payload; LOAD/UNLOAD are not shift-queueable; right-clicking an empty hauler on a matching payload should load it (fast-moving if out of reach); a loaded hauler should have an UNLOAD command clicked onto a terrain point; newly spawned/unloading tractors and flatbeds spin in place | mobile emplacements, order queue, input, UI | **FIXED** (M17: visible frozen attachment behind/on the hauler, unit-card carry note, LOAD/UNLOAD order kinds with Shift-append, direct right-click load, UNLOAD target pick onto the terrain, and the hold/self-destination spin fix) |
 
@@ -1037,7 +1037,7 @@ the same works for a ship on water; an empty reserve ends the mode with the stat
 
 ---
 
-## O46 - REVERSE turns but does not back up (planned M16-A)
+## O46 - REVERSE turns but does not back up (M16-A)
 
 **Owner report:** "Reverse command turns right but the vehicle has no reverse speed and stays stuck in place."
 
@@ -1053,12 +1053,17 @@ hold/brake inputs) or the body's own state can override the linear write.
 **Work (M16-A):** drive the reverse motion through the same ground-vehicle fields/inputs the base game uses (or
 release the hold/brakes while the reverse drive runs), check the yaw sign so the hull turns its tail to the point
 instead of spinning right, and log the applied velocity and body flags on the first frames of a reverse order.
-Acceptance is in the M16-B/M16-A plan in
-[08-implementation-plan.md](08-implementation-plan.md#m16-planned---fix-pass-reverse-and-artillery-fire-control-o46-o47).
+**Fixed in M16-A:** the base-game ground-vehicle job input pass sets `throttle = 0` and `brake = 1` whenever a held
+unit has no steering path, which cancelled the rigidbody velocity write; the body also becomes kinematic once it is
+classified stationary. `CommanderReversePatch` (postfix on `GroundVehicle.UpdateJobFields`) writes the native
+`GroundVehicleFields` block: it holds `reverseTimer` above zero so the job itself applies reverse throttle (-1, brake
+0) and clears the stationary latch so the body stays dynamic. `CommanderReverseService` keeps the tail-to-point yaw
+and speed clamp, forces `isKinematic = false` while driving, and logs the body/hold/sim state when a reverse starts.
+Acceptance is in [08-implementation-plan.md](08-implementation-plan.md#m16-delivered---fix-pass-reverse-and-artillery-fire-control-o46-o47).
 
 ---
 
-## O47 - Artillery FIRE POS and ATTACK on a modded mortar (planned M16-B)
+## O47 - Artillery FIRE POS and ATTACK on a modded mortar (M16-B)
 
 **Owner report:** "artillery fire position still does not work and clicking attack also does not, the artillery
 tries to go into close quarters combat somehow (tested with a serval mortar from aryx mod)."
@@ -1075,8 +1080,13 @@ order's destination is the exact clicked point, so a piece with no stand-off rul
 **Work (M16-B):** classify an owned indirect-fire piece by its weapon data / the YAML class list rather than by
 `MobileArtilleryAI` alone, run the mod's own target and lob solver for FIRE POS without the AI component, give ATTACK
 a stand-off point at the gun's range and hold the piece there, keep the turret unstowed, and log which path each
-piece took. Acceptance is in the M16 plan in
-[08-implementation-plan.md](08-implementation-plan.md#m16-planned---fix-pass-reverse-and-artillery-fire-control-o46-o47).
+piece took. **Fixed in M16-B:** an owned piece is detected as indirect fire by `MobileArtilleryAI`, the `AimSolver.artillery`
+prefab flag, or weapon data (non-missile/bomb/energy gun, >= 2 km range, <= 700 m/s muzzle velocity), and the
+chosen path is logged once. A piece without the AI gets `Park` (turrets unstowed, held when idle, lob capability
+widened), the mod's own FIRE POS and ATTACK station targets (nearest observed hostile), and the lobbed aim solver;
+its base-game target search is blocked so it cannot wipe the mod target. ATTACK / FAST ATTACK drive to an 85%-of-range
+stand-off point instead of the clicked target (also used for arrival and resume), keeping the piece at range.
+Acceptance is in [08-implementation-plan.md](08-implementation-plan.md#m16-delivered---fix-pass-reverse-and-artillery-fire-control-o46-o47).
 
 ---
 

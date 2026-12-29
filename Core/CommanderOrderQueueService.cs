@@ -280,6 +280,21 @@ internal static class CommanderOrderQueueService
                 targetScratch);
         }
 
+        // Artillery ATTACK / FAST ATTACK goes to a stand-off point at the gun's range instead of the clicked point
+        // (M16-B, O47), so an indirect-fire piece stops at range instead of driving into close-quarters combat.
+        if ((kind == CommanderOrderKind.Attack || kind == CommanderOrderKind.FastAttack) && hasGroundDestination)
+        {
+            for (int i = 0; i < targetScratch.Count; i++)
+            {
+                CommanderMoveService.MoveTarget target = targetScratch[i];
+                if (CommanderArtilleryService.TryGetStandOffDestination(target.Unit, groundDestination, out GlobalPosition standOff))
+                {
+                    target.Destination = standOff;
+                    targetScratch[i] = target;
+                }
+            }
+        }
+
         float orderRadius = kind == CommanderOrderKind.FirePos
             ? Mathf.Clamp(radius > 0f ? radius : DefaultFirePosRadiusMeters, 1f, CommanderState.MaxOrderAreaRadius)
             : 0f;
@@ -608,7 +623,9 @@ internal static class CommanderOrderQueueService
             tolerance = Mathf.Max(tolerance, head.Radius);
         }
 
-        float distance = CommanderGameAccess.HorizontalDistance(unit.transform.position, head.Position.ToLocalPosition());
+        // An artillery ATTACK arrives at its stand-off point, not at the clicked target (M16-B).
+        GlobalPosition arrivalPoint = ResolveOrderDestination(unit, head.Kind, head.Position);
+        float distance = CommanderGameAccess.HorizontalDistance(unit.transform.position, arrivalPoint.ToLocalPosition());
         bool arrived = distance <= tolerance;
         bool timedOut = Time.unscaledTime - head.AppliedAt > OrderTimeoutSeconds;
         if (!arrived && !timedOut)
@@ -690,7 +707,7 @@ internal static class CommanderOrderQueueService
         {
             // Re-apply the waypoint under the current transport mode; the pause cost the unit no travel time.
             ApplyTransportMode(unit, head);
-            CommanderGameAccess.TrySetDestination(unit, head.Position);
+            CommanderGameAccess.TrySetDestination(unit, ResolveOrderDestination(unit, head.Kind, head.Position));
         });
         return false;
     }
@@ -749,7 +766,23 @@ internal static class CommanderOrderQueueService
     private static void ReissueTargetDestination(Unit unit, QueuedOrder head, GlobalPosition targetPosition)
     {
         head.TargetDestination = targetPosition;
-        WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
+        GlobalPosition destination = ResolveOrderDestination(unit, head.Kind, targetPosition);
+        WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, destination));
+    }
+
+    /// <summary>
+    /// The point an order actually drives to: for an artillery ATTACK / FAST ATTACK it is the gun-range stand-off
+    /// point from the clicked target (M16-B, O47), for every other order the requested point itself.
+    /// </summary>
+    private static GlobalPosition ResolveOrderDestination(Unit unit, byte kind, GlobalPosition requested)
+    {
+        if ((kind == (byte)CommanderOrderKind.Attack || kind == (byte)CommanderOrderKind.FastAttack)
+            && CommanderArtilleryService.TryGetStandOffDestination(unit, requested, out GlobalPosition standOff))
+        {
+            return standOff;
+        }
+
+        return requested;
     }
 
     /// <summary>
@@ -872,7 +905,7 @@ internal static class CommanderOrderQueueService
             }
             else
             {
-                applied = CommanderGameAccess.TrySetDestination(unit, head.Position);
+                applied = CommanderGameAccess.TrySetDestination(unit, ResolveOrderDestination(unit, head.Kind, head.Position));
             }
         }
         finally

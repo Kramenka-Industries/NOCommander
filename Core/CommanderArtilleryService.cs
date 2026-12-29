@@ -34,6 +34,20 @@ internal static class CommanderArtilleryService
     private const float TickIntervalSeconds = 0.25f;
 
     /// <summary>
+    /// Weapon-data fallback for an indirect-fire piece with neither <c>MobileArtilleryAI</c> nor a high-angle turret
+    /// flag (M16-B, the modded Serval mortar report): a gun with a long reach and a low muzzle velocity. A tank gun
+    /// fires far flatter/faster, so it stays a direct-fire piece.
+    /// </summary>
+    private const float IndirectFireMinRangeMeters = 2000f;
+    private const float IndirectFireMaxMuzzleVelocity = 700f;
+
+    /// <summary>Fraction of the gun's maximum range an ATTACK stand-off point sits at (M16-B).</summary>
+    private const float AttackStandOffRangeFraction = 0.85f;
+
+    /// <summary>Closest an ATTACK stand-off point is placed to the target, in metres.</summary>
+    private const float AttackStandOffMinimumMeters = 300f;
+
+    /// <summary>
     /// The <c>MobileArtilleryAI.AIState</c> value that parks the state machine: every loop in the component waits
     /// for <c>currentState == &lt;its own state&gt;</c> and no state has this number, so all of them end.
     /// </summary>
@@ -44,6 +58,21 @@ internal static class CommanderArtilleryService
 
     /// <summary>Unit id to the target unit id the mod pushed for its FIRE POS area, so it is only re-sent on change.</summary>
     private static readonly Dictionary<uint, uint> areaTargets = new();
+
+    /// <summary>Unit id to the target the mod picked for a no-AI artillery piece on ATTACK (M16-B).</summary>
+    private static readonly Dictionary<uint, uint> engageTargets = new();
+
+    /// <summary>Unit id to the detected indirect-fire path, logged once per change (M16-B).</summary>
+    private static readonly Dictionary<uint, ArtilleryPath> detectedPaths = new();
+
+    /// <summary>How a piece was recognised as indirect fire; also names the fire-control path in the log (M16-B).</summary>
+    private enum ArtilleryPath : byte
+    {
+        None = 0,
+        AiComponent = 1,
+        HighAngleTurret = 2,
+        WeaponData = 3,
+    }
 
     private static readonly PersistentID[] noTargets = Array.Empty<PersistentID>();
 
@@ -82,6 +111,7 @@ internal static class CommanderArtilleryService
     private const float LobSimulationTimeStep = 0.2f;
 
     private static readonly FieldInfo? TurretAimSolverField = AccessTools.Field(typeof(Turret), "aimSolver");
+    private static readonly FieldInfo? AimArtilleryField = AccessTools.Field(typeof(AimSolver), "artillery");
     private static readonly FieldInfo? TurretMaxElevationField = AccessTools.Field(typeof(Turret), "maxElevation");
     private static readonly FieldInfo? AimAttachedUnitField = AccessTools.Field(typeof(AimSolver), "attachedUnit");
     private static readonly FieldInfo? AimCurrentTargetField = AccessTools.Field(typeof(AimSolver), "currentTarget");
@@ -127,9 +157,17 @@ internal static class CommanderArtilleryService
     /// </summary>
     internal static bool AllowsTargetAcquisition(Unit? unit)
     {
-        if (!IsCommanderOwned(unit) || FindAi(unit) == null)
+        ArtilleryPath path = DetectPath(unit);
+        if (!IsCommanderOwned(unit) || path == ArtilleryPath.None)
         {
             return true;
+        }
+
+        // A piece with the base-game AI keeps its own target search on engage orders; a piece without the AI is
+        // driven entirely by the mod's own station targets (M16-B), so the base-game search must never wipe them.
+        if (path != ArtilleryPath.AiComponent)
+        {
+            return false;
         }
 
         return CommanderOrderQueueService.HasEngageOrder(unit!.persistentID.Id);
@@ -139,6 +177,8 @@ internal static class CommanderArtilleryService
     {
         ownedScratch.Clear();
         areaTargets.Clear();
+        engageTargets.Clear();
+        detectedPaths.Clear();
         loggedHighAngleTargets.Clear();
         lobSolutions.Clear();
         parkedState = null;
@@ -164,20 +204,25 @@ internal static class CommanderArtilleryService
             if (!new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
             {
                 areaTargets.Remove(unitId);
+                engageTargets.Remove(unitId);
                 lobSolutions.Remove(unitId);
+                detectedPaths.Remove(unitId);
                 continue;
             }
 
-            MobileArtilleryAI? ai = FindAi(unit);
-            if (ai == null)
+            ArtilleryPath path = DetectPath(unit);
+            if (path == ArtilleryPath.None)
             {
                 areaTargets.Remove(unitId);
+                engageTargets.Remove(unitId);
                 lobSolutions.Remove(unitId);
+                detectedPaths.Remove(unitId);
                 continue;
             }
 
-            Park(ai, unit);
-            UpdateFireControl(unit, unitId);
+            LogPath(unit, unitId, path);
+            Park(FindAi(unit), unit);
+            UpdateFireControl(unit, unitId, path);
         }
     }
 
@@ -187,9 +232,9 @@ internal static class CommanderArtilleryService
     /// player order holds its position. Repeated every tick on purpose - a state machine that re-enters a state in
     /// the meantime (Reload hands over to Attack) is parked again before it can drive the unit.
     /// </summary>
-    private static void Park(MobileArtilleryAI ai, Unit unit)
+    private static void Park(MobileArtilleryAI? ai, Unit unit)
     {
-        if (CurrentStateField != null && ParkedStateValue() is object parked)
+        if (ai != null && CurrentStateField != null && ParkedStateValue() is object parked)
         {
             CurrentStateField.SetValue(ai, parked);
         }
@@ -312,7 +357,7 @@ internal static class CommanderArtilleryService
         // Note this is NOT the base game's acquisition gate - that one is deliberately blocked for FIRE POS, which
         // is exactly the order that needs the lobbed shot.
         uint unitId = unit.persistentID.Id;
-        if (!IsCommanderOwned(unit) || FindAi(unit) == null)
+        if (!IsCommanderOwned(unit) || DetectPath(unit) == ArtilleryPath.None)
         {
             return false;
         }
@@ -656,11 +701,13 @@ internal static class CommanderArtilleryService
     }
 
     /// <summary>
-    /// One pass of the mod's own fire control for one parked piece: a FIRE POS head order the unit has reached gets
-    /// the nearest observed enemy inside its circle pushed onto the weapon stations, an attack order leaves the
-    /// station targets to the base game's own target search, and anything else clears them so the piece holds fire.
+    /// One pass of the mod's own fire control for one parked piece (M11-K, M16-B): a FIRE POS head order the unit
+    /// has reached gets the nearest observed enemy inside its circle pushed onto the weapon stations; an ATTACK on a
+    /// piece without the base-game AI gets the nearest observed hostile inside its range pushed the same way; a piece
+    /// with the AI keeps the base game's own attack target search. Anything else clears the station targets so the
+    /// piece holds fire.
     /// </summary>
-    private static void UpdateFireControl(Unit unit, uint unitId)
+    private static void UpdateFireControl(Unit unit, uint unitId, ArtilleryPath path)
     {
         bool firePos = CommanderOrderQueueService.TryGetHeadOrder(unitId, out CommanderOrderQueueService.QueuedWaypoint head)
             && head.Kind == (byte)CommanderOrderKind.FirePos
@@ -668,13 +715,14 @@ internal static class CommanderArtilleryService
 
         if (firePos)
         {
+            engageTargets.Remove(unitId);
             Unit? target = FindAreaTarget(unit, head.Position, head.Radius);
             if (target != null)
             {
                 if (!areaTargets.TryGetValue(unitId, out uint assigned) || assigned != target.persistentID.Id)
                 {
                     areaTargets[unitId] = target.persistentID.Id;
-                    SetStationTarget(unit, target);
+                    SetStationTarget(unit, target, "inside its FIRE POS area");
                 }
 
                 return;
@@ -682,16 +730,234 @@ internal static class CommanderArtilleryService
         }
         else if (CommanderOrderQueueService.HasEngageOrder(unitId))
         {
-            // ATTACK, FAST ATTACK or an attack on a named unit: the base game's target search is allowed and owns
-            // the station targets (<see cref="AllowsTargetAcquisition"/>).
             areaTargets.Remove(unitId);
+            if (path == ArtilleryPath.AiComponent)
+            {
+                // ATTACK, FAST ATTACK or an attack on a named unit: the base game's target search is allowed and
+                // owns the station targets (<see cref="AllowsTargetAcquisition"/>).
+                engageTargets.Remove(unitId);
+                return;
+            }
+
+            // A piece without the base-game AI (M16-B) gets its assault target from the mod's own tracking scan:
+            // the nearest observed hostile inside the gun's range, pushed as a station target exactly like FIRE POS.
+            Unit? attackTarget = FindNearestObservedTarget(unit, GetMaxRange(unit));
+            if (attackTarget != null)
+            {
+                if (!engageTargets.TryGetValue(unitId, out uint assignedAttack) || assignedAttack != attackTarget.persistentID.Id)
+                {
+                    engageTargets[unitId] = attackTarget.persistentID.Id;
+                    SetStationTarget(unit, attackTarget, "on ATTACK");
+                }
+
+                return;
+            }
+        }
+
+        // No order that may fire, or it has no observed target: hold fire.
+        areaTargets.Remove(unitId);
+        engageTargets.Remove(unitId);
+        lobSolutions.Remove(unitId);
+        ClearStationTargets(unit);
+    }
+
+    /// <summary>
+    /// The ATTACK stand-off point for a Commander artillery piece (M16-B, O47): a point on the line from the clicked
+    /// target to the piece at <see cref="AttackStandOffRangeFraction"/> of the gun's maximum range, so the piece stops
+    /// at range instead of driving into close-quarters combat. A piece already inside that envelope stops where it
+    /// stands (or backs out to its minimum range when it is too close). False for every unit that is not owned
+    /// indirect-fire artillery.
+    /// </summary>
+    internal static bool TryGetStandOffDestination(Unit? unit, GlobalPosition clickedTarget, out GlobalPosition destination)
+    {
+        destination = clickedTarget;
+        if (unit is not GroundVehicle vehicle || !IsCommanderOwned(vehicle) || DetectPath(vehicle) == ArtilleryPath.None)
+        {
+            return false;
+        }
+
+        WeaponInfo? info = GetPrimaryWeaponInfo(vehicle);
+        float maxRange = info != null ? info.targetRequirements.maxRange : 0f;
+        if (info == null || maxRange <= 0f)
+        {
+            return false;
+        }
+
+        float minRange = Mathf.Max(0f, info.targetRequirements.minRange);
+        float standOff = Mathf.Max(AttackStandOffMinimumMeters, maxRange * AttackStandOffRangeFraction);
+        Vector3 targetLocal = clickedTarget.ToLocalPosition();
+        Vector3 unitLocal = vehicle.transform.position;
+        Vector3 targetToUnit = unitLocal - targetLocal;
+        targetToUnit.y = 0f;
+        float distance = targetToUnit.magnitude;
+
+        if (distance >= minRange && distance <= standOff)
+        {
+            destination = vehicle.transform.GlobalPosition();
+            return true;
+        }
+
+        Vector3 direction = distance > 0.01f ? targetToUnit / distance : vehicle.transform.forward;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.01f)
+        {
+            direction = Vector3.forward;
+        }
+
+        direction.Normalize();
+        float wanted = distance < minRange ? minRange : standOff;
+        Vector3 point = targetLocal + direction * wanted;
+        point = SnapToGround(point, targetLocal.y);
+        destination = point.ToGlobalPosition();
+        return true;
+    }
+
+    /// <summary>The nearest hostile the faction has observed inside the gun's maximum range (no-AI ATTACK target).</summary>
+    private static Unit? FindNearestObservedTarget(Unit unit, float maxRange)
+    {
+        if (maxRange <= 0f || !CommanderOwnershipService.TryGetOwner(unit.persistentID.Id, out FactionHQ hq))
+        {
+            return null;
+        }
+
+        Vector3 unitPosition = unit.transform.position;
+        Unit? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (KeyValuePair<PersistentID, TrackingInfo> pair in hq.trackingDatabase)
+        {
+            TrackingInfo info = pair.Value;
+            if (info == null || !info.Observed() || !info.TryGetUnit(out Unit candidate) || candidate == null || candidate.disabled)
+            {
+                continue;
+            }
+
+            if (candidate.NetworkHQ == null || candidate.NetworkHQ == hq)
+            {
+                continue;
+            }
+
+            float distance = CommanderGameAccess.HorizontalDistance(candidate.transform.position, unitPosition);
+            if (distance > maxRange || distance >= bestDistance)
+            {
+                continue;
+            }
+
+            best = candidate;
+            bestDistance = distance;
+        }
+
+        return best;
+    }
+
+    private static Vector3 SnapToGround(Vector3 localPosition, float fallbackY)
+    {
+        Vector3 probe = new(localPosition.x, fallbackY, localPosition.z);
+        if (Physics.Raycast(
+            probe + Vector3.up * 250f,
+            Vector3.down,
+            out RaycastHit hit,
+            1000f,
+            PhysicsLayers.StaticsMask,
+            QueryTriggerInteraction.Ignore))
+        {
+            return hit.point;
+        }
+
+        return probe;
+    }
+
+    private static WeaponInfo? GetPrimaryWeaponInfo(Unit unit)
+    {
+        List<WeaponStation>? stations = unit.weaponStations;
+        if (stations == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < stations.Count; i++)
+        {
+            WeaponStation? station = stations[i];
+            if (station != null && station.WeaponInfo != null)
+            {
+                return station.WeaponInfo;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Detects whether a ground vehicle is indirect-fire artillery and by which signature (M16-B).</summary>
+    private static ArtilleryPath DetectPath(Unit? unit)
+    {
+        if (unit is not GroundVehicle vehicle || vehicle.disabled)
+        {
+            return ArtilleryPath.None;
+        }
+
+        if (FindAi(vehicle) != null)
+        {
+            return ArtilleryPath.AiComponent;
+        }
+
+        List<WeaponStation>? stations = vehicle.weaponStations;
+        if (stations == null)
+        {
+            return ArtilleryPath.None;
+        }
+
+        for (int i = 0; i < stations.Count; i++)
+        {
+            WeaponStation? station = stations[i];
+            if (station?.Turrets != null)
+            {
+                for (int j = 0; j < station.Turrets.Count; j++)
+                {
+                    Turret? turret = station.Turrets[j];
+                    if (turret == null)
+                    {
+                        continue;
+                    }
+
+                    AimSolver? solver = TurretAimSolverField?.GetValue(turret) as AimSolver;
+                    if (solver != null && AimArtilleryField?.GetValue(solver) is true)
+                    {
+                        return ArtilleryPath.HighAngleTurret;
+                    }
+                }
+            }
+
+            WeaponInfo? info = station?.WeaponInfo;
+            if (info != null
+                && !info.missile
+                && !info.bomb
+                && !info.energy
+                && info.muzzleVelocity > 0f
+                && info.muzzleVelocity <= IndirectFireMaxMuzzleVelocity
+                && info.targetRequirements.maxRange >= IndirectFireMinRangeMeters)
+            {
+                return ArtilleryPath.WeaponData;
+            }
+        }
+
+        return ArtilleryPath.None;
+    }
+
+    private static void LogPath(Unit unit, uint unitId, ArtilleryPath path)
+    {
+        if (detectedPaths.TryGetValue(unitId, out ArtilleryPath logged) && logged == path)
+        {
             return;
         }
 
-        // No order that may fire, or a FIRE POS area with nothing observed inside it: hold fire.
-        areaTargets.Remove(unitId);
-        lobSolutions.Remove(unitId);
-        ClearStationTargets(unit);
+        detectedPaths[unitId] = path;
+        string reason = path switch
+        {
+            ArtilleryPath.AiComponent => "MobileArtilleryAI component (AI parked)",
+            ArtilleryPath.HighAngleTurret => "high-angle AimSolver prefab flag",
+            _ => "weapon data (long range, low muzzle velocity)",
+        };
+        CommanderPlugin.Log.LogInfo(
+            $"Commander artillery: {CommanderGameAccess.GetUnitLabel(unit)} is managed by the mod's fire control ({reason}).");
     }
 
     /// <summary>
@@ -761,7 +1027,7 @@ internal static class CommanderArtilleryService
     }
 
     /// <summary>Pushes one target onto every weapon station of the unit (the mod's FIRE POS barrage target).</summary>
-    private static void SetStationTarget(Unit unit, Unit target)
+    private static void SetStationTarget(Unit unit, Unit target, string context)
     {
         List<WeaponStation>? stations = unit.weaponStations;
         if (stations == null || stations.Count == 0)
@@ -781,7 +1047,7 @@ internal static class CommanderArtilleryService
 
         CommanderPlugin.Log.LogInfo(
             $"Commander artillery: {CommanderGameAccess.GetUnitLabel(unit)} shells {CommanderGameAccess.GetUnitLabel(target)} "
-            + $"inside its FIRE POS area.");
+            + $"{context}.");
     }
 
     /// <summary>Clears the station targets of a piece that may not fire right now (only touches stations in use).</summary>

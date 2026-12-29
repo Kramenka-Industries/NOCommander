@@ -75,7 +75,9 @@ fixed (O41, O42). **M15 is delivered**: a tractor pulls a listed trailer and a f
 visible and frozen behind the tractor / on the flatbed (never intersecting or flung), `LOAD` / `UNLOAD` are
 shift-queueable orders with a synced status note on the unit card (no 3D label over the hauler), right-clicking an empty hauler on a matching payload loads it
 (fast-moving by road when out of reach), and spawned/unloading haulers no longer spin in place (O51, D56, protocol 17).
-**M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
+**M16 is delivered**: REVERSE drives through the ground-vehicle job's own reverse input and clears the stationary
+kinematic latch (O46, D54); artillery without `MobileArtilleryAI` is detected by turret flag or weapon data, gets
+the mod's FIRE POS/ATTACK fire control and an ATTACK stand-off point at range (O47, D55).
 
 | Document | Purpose |
 | --- | --- |

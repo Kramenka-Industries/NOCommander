@@ -1,16 +1,20 @@
 using System.Collections.Generic;
+using NuclearOption.Jobs;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// REVERSE (O8, schema `G`, D41): back toward a point keeping the hull facing forward.
+/// REVERSE (O8, schema `G`, D41; O46, M16-A): back toward a point keeping the hull facing forward.
 ///
-/// <para>The base game has no reverse steering (M11-H spike: the job never throttles backwards by order, and
-/// <c>PathfindingAgent.GetSteerpoint</c> always turns the nose toward the next waypoint), so the unit is stopped
-/// where it is and the mod drives its rigidbody itself: the hull turns only as far as it takes to point its tail at
-/// the target, and the vehicle backs along its own forward axis at <see cref="ReverseSpeedMetersPerSecond"/>, slowing
-/// over the last metres so it stops on the point. The hull never flips round, which is the point of the order.</para>
+/// <para>The base game has no reverse steering (M11-H spike: <c>PathfindingAgent.GetSteerpoint</c> always turns
+/// the nose toward the next waypoint), so the unit is stopped where it is and the mod drives it itself. The
+/// M11-H version only wrote the rigidbody velocity, which the ground-vehicle job cancelled with full brake because
+/// a held unit has no steering path (the job sets <c>brake = 1 - |throttle|</c> whenever its own inputs are zero).
+/// The drive now runs the game's own reverse throttle: the job field <c>reverseTimer</c> is held above zero so the
+/// job's own input pass sets throttle to -1 (and therefore brake to 0), which makes the piece back along its
+/// forward axis. The hull yaw and speed are still clamped by this service so the piece backs straight, slowly, and
+/// parks on the ordered point.</para>
 ///
 /// <para>Server only, like the order queue that starts it: the queue calls <see cref="Begin"/> when a REVERSE head
 /// is applied and <see cref="Stop"/> when that head ends or is replaced. Only the machine simulating the unit
@@ -34,6 +38,12 @@ internal static class CommanderReverseService
     /// <summary>How quickly sideways drift from a collision or a slope is bled off, per second.</summary>
     private const float LateralDamping = 4f;
 
+    /// <summary>
+    /// Value written into the job's <c>reverseTimer</c> each fixed tick while a REVERSE drive runs. The job's input
+    /// pass subtracts 0.2 per input update, so holding it at 1 keeps the reverse input active every tick.
+    /// </summary>
+    private const float ReverseThrottleHoldSeconds = 1f;
+
     private sealed class ReverseOrder
     {
         internal uint UnitId;
@@ -42,6 +52,7 @@ internal static class CommanderReverseService
 
     private static readonly Dictionary<uint, ReverseOrder> orders = new();
     private static readonly List<uint> staleScratch = new();
+    private static readonly HashSet<uint> loggingIds = new();
 
     internal static int Count => orders.Count;
 
@@ -59,6 +70,7 @@ internal static class CommanderReverseService
         }
 
         orders[unit.persistentID.Id] = new ReverseOrder { UnitId = unit.persistentID.Id, Target = target };
+        LogReverseStart(unit);
     }
 
     /// <summary>Ends a reverse drive: the entry finished, was replaced, was cleared or the unit is gone.</summary>
@@ -67,6 +79,7 @@ internal static class CommanderReverseService
         if (unitId != 0u)
         {
             orders.Remove(unitId);
+            loggingIds.Remove(unitId);
         }
     }
 
@@ -74,6 +87,29 @@ internal static class CommanderReverseService
     {
         orders.Clear();
         staleScratch.Clear();
+        loggingIds.Clear();
+    }
+
+    /// <summary>
+    /// The fixed-tick hook (a Harmony postfix on <c>GroundVehicle.UpdateJobFields</c>): while a unit is reversing,
+    /// keeps the job's own reverse input armed and clears the stationary latch so the rigidbody stays dynamic.
+    /// </summary>
+    internal static unsafe void PrepareJobFields(GroundVehicle vehicle)
+    {
+        if (vehicle == null || !orders.ContainsKey(vehicle.persistentID.Id))
+        {
+            return;
+        }
+
+        GroundVehicleFields* fields = GetJobFields(vehicle);
+        if (fields == null)
+        {
+            return;
+        }
+
+        fields->reverseTimer = Mathf.Max(fields->reverseTimer, ReverseThrottleHoldSeconds);
+        fields->stationary = false;
+        fields->stationaryTime = 0f;
     }
 
     /// <summary>Server tick, every frame: backs each reversing unit toward its point until it gets there.</summary>
@@ -106,6 +142,7 @@ internal static class CommanderReverseService
         for (int i = 0; i < staleScratch.Count; i++)
         {
             orders.Remove(staleScratch[i]);
+            loggingIds.Remove(staleScratch[i]);
         }
     }
 
@@ -135,6 +172,13 @@ internal static class CommanderReverseService
         if (rb == null)
         {
             return false;
+        }
+
+        if (rb.isKinematic)
+        {
+            // The base game parks a stationary vehicle as kinematic; a reverse order has to make it dynamic again
+            // before any velocity write can reach it (M16-A, O46).
+            rb.isKinematic = false;
         }
 
         Vector3 forward = vehicle.transform.forward;
@@ -170,5 +214,39 @@ internal static class CommanderReverseService
 
         rb.linearVelocity = new Vector3(horizontal.x, velocity.y, horizontal.z);
         return true;
+    }
+
+    private static void LogReverseStart(Unit unit)
+    {
+        uint unitId = unit.persistentID.Id;
+        if (!loggingIds.Add(unitId))
+        {
+            return;
+        }
+
+        Rigidbody? rb = unit.rb;
+        bool hold = unit is GroundVehicle vehicle && vehicle.GetHoldPosition();
+        CommanderPlugin.Log.LogInfo(
+            $"Commander REVERSE: {CommanderGameAccess.GetUnitLabel(unit)} began backing "
+            + $"(body={(rb != null ? (rb.isKinematic ? "kinematic" : "dynamic") : "none")}, "
+            + $"hold={hold}, sim={(unit.LocalSim ? "local" : "remote")}).");
+    }
+
+    /// <summary>The native job field block of a vehicle, or null when the game has not created it yet.</summary>
+    internal static unsafe GroundVehicleFields* GetJobFields(GroundVehicle vehicle)
+    {
+        if (vehicle == null || CommanderReversePatch.JobFieldsField == null)
+        {
+            return null;
+        }
+
+        object? boxed = CommanderReversePatch.JobFieldsField.GetValue(vehicle);
+        if (boxed is not PtrAllocation<GroundVehicleFields> allocation)
+        {
+            return null;
+        }
+
+        GroundVehicleFields* pointer = allocation.ptr;
+        return pointer;
     }
 }

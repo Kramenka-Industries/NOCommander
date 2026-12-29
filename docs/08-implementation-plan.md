@@ -57,7 +57,7 @@ synced state model and its transport come first, because every later service is 
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | **done** | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
 | M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | **done** | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 | M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | **done** | The RELOCATE/trailer flow existed; it only knew the `manpower == 0` trailer heuristic and accepted either hauler | D8, D28, D53 |
-| M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | planned | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
+| M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | **done** | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
 | M17 | Visible payload transport: trailers ride behind the tractor, containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD become shift-queueable orders with a unit-card status note (protocol 17); no spin on spawn/unload (O51) | **done** | The M15 carry despawned the payload (invisible, no indication) and the placement still intersected the hauler, so physics flung it; LOAD/UNLOAD were contextual side actions, not queueable | D53, D56 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -751,9 +751,33 @@ the spot; Shift+right click queues it behind a MOVE. Dispense a trailer/containe
 without spinning, stays loaded and idle (no automatic unload); quick-reinforce it to a point: the hauler drives
 there and unloads. Host and client see the same attached payload and card note.
 
-## M16 planned - fix pass: REVERSE and artillery fire control (O46, O47)
+## M16 delivered - fix pass: REVERSE and artillery fire control (O46, O47)
 
-Two play-test reports after M14/M15, each with a concrete code path:
+Two play-test reports after M14/M15, each with a concrete code path.
+
+**As built (M16):**
+
+- **M16-A - REVERSE** (`Units/CommanderReverseService.cs`, `Units/CommanderReversePatches.cs`): the cause was the
+  ground-vehicle job itself. A held unit has no steering path, so the job's input pass resets throttle to 0 and then
+  sets `brake = 1 - |throttle|`; the full brake cancelled the rigidbody velocity the old drive wrote, and a
+  stationary vehicle's rigidbody is also parked kinematic. The patch runs as a postfix on
+  `GroundVehicle.UpdateJobFields` (main thread, before the job is scheduled) and writes the native
+  `GroundVehicleFields` block through `PtrAllocation<GroundVehicleFields>`: `reverseTimer` is held above zero so the
+  job itself sets throttle -1 (and brake 0), and the stationary latch is cleared so the body stays dynamic. The
+  service still clamps the hull yaw (tail toward the point) and the backing speed (10 m/s, easing off over the last
+  metres). One log line at the start names the body state, hold flag and simulation side.
+- **M16-B - artillery fire control** (`Core/CommanderArtilleryService.cs`, `Core/CommanderOrderQueueService.cs`):
+  an owned piece is classified as indirect fire by `MobileArtilleryAI`, then the prefab's `AimSolver.artillery` flag,
+  then weapon data (a non-missile/bomb/energy gun with at least 2 km range and at most 700 m/s muzzle velocity);
+  the path is logged once per piece. A no-AI piece now gets the same parked behaviour (turrets unstowed, held when
+  idle, elevation ceiling and firing cones widened), the mod's own station target for FIRE POS and for ATTACK (the
+  nearest observed hostile inside gun range, since the base-game search is blocked for it), and the lobbed aim
+  solver. ATTACK / FAST ATTACK destinations are replaced by a stand-off point at 85% of the gun's range along the
+  line from the clicked target to the piece (or the piece's current position when it is already inside that
+  envelope), used by the initial apply, the arrival check and the resume/reissue paths, so the piece stops at range
+  instead of driving into close quarters. Unowned base-game artillery is untouched.
+
+The original plan follows:
 
 ### M16-A - REVERSE turns but does not back up (O46)
 

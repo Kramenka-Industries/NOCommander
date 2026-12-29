@@ -93,7 +93,7 @@ Orders fall into two tiers.
 
 | Order | Key | Behavior |
 |---|---|---|
-| **ATTACK** | Q | Attack-move: advance to the point and engage any enemy spotted |
+| **ATTACK** | Q | Attack-move: advance to the point and engage any enemy spotted. An owned artillery piece stops at stand-off range (85% of its gun range) and engages from there (M16-B) |
 | **STOP** | E | Cancel all current and queued orders |
 | **FIRE POS** | T | Designate an area: a circle appears and the unit barrages that zone |
 

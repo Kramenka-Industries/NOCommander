@@ -805,7 +805,9 @@ Consequences:
 
 The M11-H reverse drive must actually move the hull: it has to use whatever the base game's ground-vehicle physics
 needs (or lift the hold/brakes while backing) instead of writing a rigidbody velocity that the vehicle job cancels,
-and the tail - not always the right side - must swing toward the point. Fixed in the M16-A pass (O46).
+and the tail - not always the right side - must swing toward the point. Fixed in the M16-A pass (O46): the ground
+vehicle job's own reverse throttle/brake input is driven through the native `GroundVehicleFields` block and the
+stationary kinematic latch is cleared; the service clamps yaw and backing speed.
 
 ### D55 - Artillery fires FIRE POS / ATTACK without the base-game AI component
 
@@ -814,7 +816,10 @@ and the tail - not always the right side - must swing toward the point. Fixed in
 
 An owned indirect-fire piece is recognised by its weapon data (not by `MobileArtilleryAI` alone), so a modded mortar
 gets the mod's FIRE POS target and lobbed elevation; ATTACK stops it at stand-off range and engages instead of
-driving the clicked point into the enemy. Fixed in the M16-B pass (O47).
+driving the clicked point into the enemy. Fixed in the M16-B pass (O47): an owned piece is detected by
+`MobileArtilleryAI`, the prefab's `AimSolver.artillery` flag or its weapon data; a piece without the AI is run by
+the mod's own station target and lob solver, and ATTACK / FAST ATTACK drive to a stand-off point at 85% of gun
+range instead of the clicked target.
 
 ### D56 - Visible payload transport and queued LOAD / UNLOAD
 
