@@ -101,7 +101,7 @@ internal sealed class CommanderOrderTargetService
             return;
         }
 
-        if (CommanderSettings.SecondaryAction.IsDown())
+        if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
         {
             clickArmed = true;
         }
@@ -159,7 +159,7 @@ internal sealed class CommanderOrderTargetService
 
         CommanderOrderKind kind = pendingKind;
         float radius = AreaRadius;
-        bool append = CommanderSettings.AddToSelection.IsPressed();
+        bool append = CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection);
         clickArmed = false;
         Cancel();
 

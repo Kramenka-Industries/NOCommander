@@ -82,7 +82,7 @@ internal sealed class CommanderReinforceService
             return;
         }
 
-        if (CommanderSettings.SecondaryAction.IsDown())
+        if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
         {
             clickArmed = true;
         }
@@ -106,7 +106,7 @@ internal sealed class CommanderReinforceService
         CommanderTacticalMapService? map = CommanderTacticalMapService.Instance;
         GlobalPosition mapPoint = default;
         bool onMap = map != null && map.TryGetMapCursorPoint(screenPosition, out mapPoint);
-        bool keepPick = CommanderSettings.AddToSelection.IsPressed() && HasReserveLeft(key);
+        bool keepPick = CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection) && HasReserveLeft(key);
 
         if (CommanderGameAccess.TryResolveShipDefinition(key, out _))
         {

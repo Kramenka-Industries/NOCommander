@@ -85,7 +85,7 @@ internal sealed class CommanderBuildService
         }
 
         // Debounce: only a press that happens while placing arms the confirm click.
-        if (CommanderSettings.PrimaryAction.IsDown())
+        if (CommanderShortcutInput.IsDown(CommanderSettings.PrimaryAction))
         {
             clickArmed = true;
         }

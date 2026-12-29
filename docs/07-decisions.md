@@ -756,7 +756,10 @@ Consequences:
 - **No new binding, no protocol change**: client-side target-mode state only.
 - **As built (M14):** `CommanderReinforceService.TryConfirmFromScreen` keeps `unitKey` when Shift is held and only
   resets `clickArmed`; `HasReserveLeft` ends a kept pick once the reserve has no stock beyond queued dispenses. The
-  ghost reads `RMB send  SHIFT keeps  ESC cancel`. No protocol change.
+  ghost reads `RMB send  SHIFT keeps  ESC cancel`. No protocol change. **Revision:** BepInEx's `KeyboardShortcut`
+  instance helpers reject a shortcut while any other key is held, so every mod shortcut test now uses
+  `CommanderShortcutInput` (the shortcut's own modifiers only) - that is what makes Shift+right click register at
+  all.
 
 ### D53 - Trailer towing and container transport are class lists with paired spawns
 

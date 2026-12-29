@@ -253,7 +253,7 @@ internal static class CommanderFlareService
             return;
         }
 
-        if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+        if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction) || CommanderGameInput.CancelDown)
         {
             CancelPlacement();
             return;
@@ -267,7 +267,7 @@ internal static class CommanderFlareService
             && dynamicMap != null
             && tacticalMap.IsCursorOnMap(mouse))
         {
-            if (CommanderSettings.PrimaryAction.IsDown() && dynamicMap.TryGetCursorCoordinates(out GlobalPosition mapPoint))
+            if (CommanderShortcutInput.IsDown(CommanderSettings.PrimaryAction) && dynamicMap.TryGetCursorCoordinates(out GlobalPosition mapPoint))
             {
                 byte kind = awaitingKind;
                 string text = awaitingText;
@@ -278,7 +278,7 @@ internal static class CommanderFlareService
             return;
         }
 
-        if (CommanderSettings.PrimaryAction.IsDown()
+        if (CommanderShortcutInput.IsDown(CommanderSettings.PrimaryAction)
             && CommanderOverlayUi.Instance?.ContainsScreenPoint(mouse) != true
             && CommanderGameAccess.TryRaycastWorldPosition(mouse, out GlobalPosition worldPoint))
         {

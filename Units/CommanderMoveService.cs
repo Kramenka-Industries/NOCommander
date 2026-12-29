@@ -88,7 +88,7 @@ internal sealed class CommanderMoveService
             return;
         }
 
-        bool append = CommanderSettings.AddToSelection.IsPressed();
+        bool append = CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection);
         CommanderStateService.RequestQueueOrder(
             unitIds,
             CommanderOrderKind.Move,
@@ -140,7 +140,7 @@ internal sealed class CommanderMoveService
             true,
             point,
             true,
-            CommanderSettings.AddToSelection.IsPressed(),
+            CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection),
             0f,
             target.persistentID.Id);
     }
@@ -184,7 +184,7 @@ internal sealed class CommanderMoveService
             true,
             point,
             true,
-            CommanderSettings.AddToSelection.IsPressed());
+            CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection));
     }
 
     /// <summary>

@@ -56,7 +56,7 @@ internal sealed class CommanderMobileEmplacementService
             return;
         }
 
-        if (CommanderSettings.SecondaryAction.IsDown())
+        if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
         {
             destinationArmed = true;
         }

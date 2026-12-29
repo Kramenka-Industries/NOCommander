@@ -157,11 +157,11 @@ internal sealed class CommanderInputController
         CommanderBuildService? build = CommanderBuildService.Instance;
         if (build?.IsPlacing == true)
         {
-            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction) || CommanderGameInput.CancelDown)
             {
                 build.Cancel();
             }
-            else if (CommanderSettings.PrimaryAction.IsUp() && !overlayUi.ContainsScreenPoint(mousePosition))
+            else if (CommanderShortcutInput.IsUp(CommanderSettings.PrimaryAction) && !overlayUi.ContainsScreenPoint(mousePosition))
             {
                 build.Confirm();
             }
@@ -299,7 +299,7 @@ internal sealed class CommanderInputController
 
     private void HandleBoxSelection(Vector2 mousePosition)
     {
-        if (CommanderSettings.PrimaryAction.IsDown())
+        if (CommanderShortcutInput.IsDown(CommanderSettings.PrimaryAction))
         {
             if (!overlayUi.ContainsScreenPoint(mousePosition))
             {
@@ -308,7 +308,7 @@ internal sealed class CommanderInputController
             }
         }
 
-        if (CommanderSettings.PrimaryAction.IsPressed())
+        if (CommanderShortcutInput.IsPressed(CommanderSettings.PrimaryAction))
         {
             if (!overlayUi.ContainsScreenPoint(mousePosition))
             {
@@ -328,7 +328,7 @@ internal sealed class CommanderInputController
             }
         }
 
-        if (CommanderSettings.PrimaryAction.IsUp())
+        if (CommanderShortcutInput.IsUp(CommanderSettings.PrimaryAction))
         {
             if (isDragging)
             {
@@ -350,7 +350,7 @@ internal sealed class CommanderInputController
     private void HandleControlGroups()
     {
         bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-        bool shift = CommanderSettings.AddToSelection.IsPressed();
+        bool shift = CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection);
         for (int i = 0; i < 10; i++)
         {
             KeyCode key = i < 9 ? KeyCode.Alpha1 + i : KeyCode.Alpha0;
@@ -391,7 +391,7 @@ internal sealed class CommanderInputController
             return;
         }
 
-        bool additive = CommanderSettings.AddToSelection.IsPressed();
+        bool additive = CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection);
         bool sameType = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
 
         // A pending build footprint is selectable as its own selection kind (UI-3).

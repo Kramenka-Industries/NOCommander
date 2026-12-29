@@ -1021,6 +1021,14 @@ allows placing another one on a new point with a new click, this allows rapid pl
 - the ghost reads `RMB send  SHIFT keeps  ESC cancel` and the panel hint mentions Shift, so the repeat is
   discoverable.
 
+**Revision after the play-test (the click did not register with Shift held):** BepInEx's `KeyboardShortcut`
+instance helpers (`IsDown` / `IsUp` / `IsPressed`) run a `ModifierKeyTest` that fails whenever **any other supported
+key or button is held**, so `SecondaryAction.IsDown()` was false while Shift was held and the confirm press never
+armed. Every shortcut test in the mod now goes through `CommanderShortcutInput` (which only requires the shortcut's
+own declared modifiers): the reinforce pick, the console order picks, the trailer relocation pick, the placement
+confirm, the box-select, Shift+click selection and the Shift queue modifier all work with Shift held. The
+`AddToSelection.IsPressed()` helper for the Shift queue modifier stays at the release frame, where it already worked.
+
 No protocol change (client-side target-mode state only). **Acceptance (in game).** Open QUICK REINFORCE, pick a unit,
 hold Shift and right-click a point: the unit is dispensed and drives there, the ghost still names the unit, a second
 Shift+right click sends another to a new point; releasing Shift and right-clicking ends the mode; ESC cancels;

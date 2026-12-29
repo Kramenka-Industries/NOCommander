@@ -354,7 +354,9 @@ internal sealed class CommanderCameraFollowService
             spacePressedAt = Time.unscaledTime;
         }
 
-        if (spaceHeld && !longSpaceTriggered && shortcut.IsPressed() && Time.unscaledTime - spacePressedAt >= 0.45f)
+        // CommanderShortcutInput, not the BepInEx KeyboardShortcut instance test: that one rejects the shortcut while
+        // any other supported key is held (M14 fix, O45 revision).
+        if (spaceHeld && !longSpaceTriggered && CommanderShortcutInput.IsPressed(shortcut) && Time.unscaledTime - spacePressedAt >= 0.45f)
         {
             if (!TryJumpToLastAlert())
             {
