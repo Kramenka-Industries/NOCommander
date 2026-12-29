@@ -44,6 +44,13 @@ internal static class CommanderOrderQueueService
     private const float TargetFollowMeters = 25f;
 
     /// <summary>
+    /// How far a followed target has to move before the synced marker is moved with it (M11-C revision, owner
+    /// report): the ATTACK marker sits on the attacked unit and tracks it while it lives, so a client sees it move
+    /// instead of staying on the point where the order was given.
+    /// </summary>
+    private const float TargetMarkerFollowMeters = 2f;
+
+    /// <summary>
     /// How long an attack-move waits after the last contact before it resumes (M11-F). Longer than a reload, so a
     /// tank does not creep forward between two shots, and short enough that a cleared area moves on promptly.
     /// </summary>
@@ -59,6 +66,13 @@ internal static class CommanderOrderQueueService
 
         /// <summary>The hostile unit this entry names ("attack this unit", M11-C); 0 for a point order.</summary>
         internal uint TargetUnitId;
+
+        /// <summary>
+        /// The point the unit was last sent to for a target order. Separate from <see cref="Position"/> since the
+        /// marker follows the target every few metres while the destination is only re-issued on a big move
+        /// (M11-C revision).
+        /// </summary>
+        internal GlobalPosition TargetDestination;
 
         /// <summary>When this entry was handed to the unit; 0 while it has not been applied yet.</summary>
         internal float AppliedAt;
@@ -91,6 +105,9 @@ internal static class CommanderOrderQueueService
     /// this service issued does not look like a foreign order and clear its own queue.
     /// </summary>
     private static uint issuingForUnitId;
+
+    /// <summary>Set when a followed target moved far enough to need a new snapshot (M11-C revision).</summary>
+    private static bool markerMoved;
 
     internal static int QueueCount => queues.Count;
 
@@ -393,14 +410,16 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
+            markerMoved = false;
             bool advanced = Advance(queue, unit, out bool headConsumed);
             if (!advanced)
             {
                 staleScratch.Add(pair.Key);
             }
-            else if (headConsumed && queue.Hq != null && !changedHqScratch.Contains(queue.Hq))
+            else if ((headConsumed || markerMoved) && queue.Hq != null && !changedHqScratch.Contains(queue.Hq))
             {
-                // A finished waypoint changes what the markers should show, so the snapshot goes out again.
+                // A finished waypoint - or a marker that followed its target - changes what the markers should
+                // show, so the snapshot goes out again.
                 changedHqScratch.Add(queue.Hq);
             }
         }
@@ -567,6 +586,12 @@ internal static class CommanderOrderQueueService
         }
 
         GlobalPosition targetPosition = target.transform.GlobalPosition();
+
+        // The marker follows the attacked unit for as long as it lives and is visible: its position in the synced
+        // queue entry is the target's position, so host and client both draw the ATTACK marker on the enemy and it
+        // tags along while the enemy moves (owner report, M11-C revision).
+        FollowTargetMarker(head, targetPosition);
+
         if (CommanderGameAccess.IsEngaging(unit))
         {
             if (!head.Paused)
@@ -577,8 +602,6 @@ internal static class CommanderOrderQueueService
                 WithIssueGuard(unit, () => StopInPlace(unit));
             }
 
-            // Keep the marker up to date so the client sees where the fight is.
-            head.Position = targetPosition;
             return true;
         }
 
@@ -586,20 +609,41 @@ internal static class CommanderOrderQueueService
         {
             head.Paused = false;
             CommanderGameAccess.SetUnitHoldPosition(unit, false);
-            WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
-            head.Position = targetPosition;
+            ReissueTargetDestination(unit, head, targetPosition);
             return true;
         }
 
-        if (!CommanderGameAccess.ApproximatelyEqual(head.Position, targetPosition, TargetFollowMeters))
+        if (!CommanderGameAccess.ApproximatelyEqual(head.TargetDestination, targetPosition, TargetFollowMeters))
         {
-            head.Position = targetPosition;
-            WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
+            ReissueTargetDestination(unit, head, targetPosition);
         }
 
         // No timeout while the target lives: the order ends when the target does, not when the clock runs out.
         head.AppliedAt = Time.unscaledTime;
         return true;
+    }
+
+    /// <summary>Sends the unit at the target's current position and remembers it as the last issued destination.</summary>
+    private static void ReissueTargetDestination(Unit unit, QueuedOrder head, GlobalPosition targetPosition)
+    {
+        head.TargetDestination = targetPosition;
+        WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
+    }
+
+    /// <summary>
+    /// Moves the order's marker onto the followed unit (M11-C revision): the synced entry's position is what the
+    /// world markers and the selection card draw, so it tracks the target while it is visible and alive. Small
+    /// moves are ignored (<see cref="TargetMarkerFollowMeters"/>) so a jittering target does not sync every tick.
+    /// </summary>
+    private static void FollowTargetMarker(QueuedOrder head, GlobalPosition targetPosition)
+    {
+        if (CommanderGameAccess.ApproximatelyEqual(head.Position, targetPosition, TargetMarkerFollowMeters))
+        {
+            return;
+        }
+
+        head.Position = targetPosition;
+        markerMoved = true;
     }
 
     /// <summary>
@@ -706,6 +750,7 @@ internal static class CommanderOrderQueueService
 
         // A failed apply (no unit command yet) is retried on the next tick instead of being counted as issued.
         head.AppliedAt = applied ? Time.unscaledTime : 0f;
+        head.TargetDestination = head.Position;
     }
 
     private static bool QueueForUnit(
@@ -821,6 +866,7 @@ internal static class CommanderOrderQueueService
         unitScratch.Clear();
         targetScratch.Clear();
         issuingForUnitId = 0u;
+        markerMoved = false;
         nextTickAt = 0f;
     }
 

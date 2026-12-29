@@ -193,7 +193,8 @@ engage it (the O5 machinery), and drop the order when the target is gone.
 runs before the ground raycast in the secondary click; `CommanderMoveService.TryIssueAttackUnitOrder` queues the
 order for the commandable ground selection. `TickTargetOrder` follows the named unit (re-issuing the destination
 when it moves more than 25 m), holds the unit where it is while `IsEngaging`, resumes when the contact drops, never
-times out while the target lives, and is consumed when the target dies.
+times out while the target lives, and is consumed when the target dies. The synced marker position moves with the
+target (re-synced past 2 m), so the ATTACK marker sits on the attacked unit for as long as it is alive and visible.
 
 ## O7 - Base-game artillery AI auto-fires Commander-built artillery
 
