@@ -72,6 +72,9 @@ internal static class CommanderFreeCameraInputPatch
     private const float MiddleDoubleClickSeconds = 0.35f;
     private static float lastMiddleClickAt;
 
+    /// <summary>True while the middle press that completed a double click is still held, so it does not rotate.</summary>
+    private static bool middlePressConsumed;
+
     private struct CameraInputState
     {
         internal bool Active;
@@ -206,12 +209,35 @@ internal static class CommanderFreeCameraInputPatch
 
         bool freeLookHeld = CommanderShortcutInput.IsPressed(CommanderSettings.CameraFreeLook);
 
-        // Middle drag rotates (M11-C, D41: the schema supersedes UI-4's drag pan). There is no drag pan any more -
-        // WASD, the arrows and the screen border pan, and the middle button belongs to the rotation.
-        bool rotateDragHeld = !freeLookHeld
+        // A double click of the middle button resets the view (M12-B revision, O44): pan (yaw) and rotation (pitch)
+        // return to the standard perspective around the ground point in the middle of the screen. It is detected on
+        // the button DOWN, before the drag block below can claim the press, and the press that completed the double
+        // click is consumed so it does not immediately rotate the view it just reset.
+        bool middleFree = !freeLookHeld
             && Application.isFocused
             && !overUi
             && !overMap
+            && !InputFieldChecker.InsideInputField;
+        if (middleFree && CommanderShortcutInput.IsDown(CommanderSettings.CameraRotateDrag))
+        {
+            float now = Time.unscaledTime;
+            if (now - lastMiddleClickAt <= MiddleDoubleClickSeconds)
+            {
+                lastMiddleClickAt = 0f;
+                ResetViewAroundCentre(cam, viewCamera, ref state);
+                middlePressConsumed = true;
+            }
+            else
+            {
+                lastMiddleClickAt = now;
+                middlePressConsumed = false;
+            }
+        }
+
+        // Middle drag rotates (M11-C, D41: the schema supersedes UI-4's drag pan). There is no drag pan any more -
+        // WASD, the arrows and the screen border pan, and the middle button belongs to the rotation.
+        bool rotateDragHeld = middleFree
+            && !middlePressConsumed
             && CommanderShortcutInput.IsPressed(CommanderSettings.CameraRotateDrag);
         if (rotateDragHeld)
         {
@@ -236,6 +262,10 @@ internal static class CommanderFreeCameraInputPatch
         else
         {
             dragPanning = false;
+            if (!CommanderShortcutInput.IsPressed(CommanderSettings.CameraRotateDrag))
+            {
+                middlePressConsumed = false;
+            }
         }
 
         Vector3 direction = flatForward * longitudinal + flatRight * lateral;
@@ -324,7 +354,6 @@ internal static class CommanderFreeCameraInputPatch
             state.Tilt = ClampPitch(state.Tilt);
         }
 
-        HandleBirdsEyeReset(cam, viewCamera, ref state, mouse, overUi, overMap);
     }
 
     private static float ClampPitch(float pitchDegrees)
@@ -336,40 +365,35 @@ internal static class CommanderFreeCameraInputPatch
     }
 
     /// <summary>
-    /// A double click of the middle button resets the camera into the birds-eye perspective (M11-W, D50: "double
-    /// klicking middle mouse button should reset the camera into the birds eye perspective"). A second double click
-    /// returns to the standard command perspective. The middle button is camera-only: it never selects a unit and
-    /// never opens a menu.
+    /// The middle-button double click (M11-W, D50; revised by O44): resets the view to its default - the standard
+    /// perspective pitch (<see cref="CommanderRtsCamera.FixedPitchDegrees"/>) and the default heading
+    /// (<see cref="CommanderRtsCamera.DefaultYawDegrees"/>, north-up) - around the ground point in the middle of the
+    /// screen. The altitude and that centre point are kept, so the reset turns and tilts the view without moving it.
+    /// The middle button is camera-only: it never selects a unit and never opens a menu.
     /// </summary>
-    private static void HandleBirdsEyeReset(
-        CameraStateManager cam,
-        Camera? viewCamera,
-        ref CameraInputState state,
-        Vector2 mouse,
-        bool overUi,
-        bool overMap)
+    private static void ResetViewAroundCentre(CameraStateManager cam, Camera? viewCamera, ref CameraInputState state)
     {
-        if (!Application.isFocused
-            || overUi
-            || overMap
-            || dragPanning
-            || InputFieldChecker.InsideInputField
-            || !CommanderShortcutInput.IsDown(CommanderSettings.CameraRotateDrag))
+        Vector3 position = cam.transform.position;
+        Vector3 centreGround = position;
+        if (viewCamera != null
+            && CommanderRtsCamera.TryGetGroundPoint(
+                viewCamera,
+                new Vector3(Screen.width * 0.5f, Screen.height * 0.5f),
+                out Vector3 hitGround,
+                out _))
         {
-            return;
+            centreGround = hitGround;
         }
 
-        float now = Time.unscaledTime;
-        bool doubleClick = now - lastMiddleClickAt <= MiddleDoubleClickSeconds;
-        lastMiddleClickAt = doubleClick ? 0f : now;
-        if (!doubleClick)
-        {
-            return;
-        }
-
-        float birdsEye = CommanderRtsCamera.BirdsEyePitchDegrees;
-        bool alreadyBirdsEye = Mathf.Abs(state.Tilt - birdsEye) <= 1.5f;
-        SetPitchAroundCentre(cam, viewCamera, ref state, alreadyBirdsEye ? CommanderRtsCamera.FixedPitchDegrees : birdsEye);
+        float pitch = CommanderRtsCamera.FixedPitchDegrees;
+        float yaw = CommanderRtsCamera.DefaultYawDegrees;
+        float altitude = Mathf.Max(CommanderRtsCamera.MinGroundClearanceMeters, position.y - centreGround.y);
+        Vector3 forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+        float backOff = altitude / Mathf.Max(0.02f, Mathf.Tan(pitch * Mathf.Deg2Rad));
+        cam.transform.position = centreGround + Vector3.up * altitude - forward * backOff;
+        state.Pan = yaw;
+        state.Tilt = pitch;
+        customVelocity = Vector3.zero;
     }
 
     /// <summary>
@@ -516,5 +540,6 @@ internal static class CommanderFreeCameraInputPatch
     {
         customVelocity = Vector3.zero;
         dragPanning = false;
+        middlePressConsumed = false;
     }
 }

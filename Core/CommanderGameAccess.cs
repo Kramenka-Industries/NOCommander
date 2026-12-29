@@ -636,6 +636,55 @@ internal static class CommanderGameAccess
         return unit != null;
     }
 
+    /// <summary>
+    /// The unit whose map icon sits under the map cursor and that the Commander may select (M12-C, O37): a left
+    /// click on a friendly icon selects it, the counterpart of <see cref="TryGetHostileAtMapCursor"/> for the attack
+    /// order. Nearest visible icon within <see cref="MapIconClickRadiusPixels"/> first.
+    /// </summary>
+    internal static bool TryGetSelectableAtMapCursor(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    {
+        unit = null!;
+        FactionHQ? localHq = hq ?? GetLocalHq();
+        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
+        if (dynamicMap == null || localHq == null || IconLookupField?.GetValue(dynamicMap) is not System.Collections.IEnumerable icons)
+        {
+            return false;
+        }
+
+        float bestDistance = MapIconClickRadiusPixels * MapIconClickRadiusPixels;
+        foreach (object? entry in icons)
+        {
+            if (entry is not System.Collections.Generic.KeyValuePair<Unit, UnitMapIcon> pair)
+            {
+                continue;
+            }
+
+            UnitMapIcon? icon = pair.Value;
+            Unit? candidate = pair.Key;
+            if (icon == null || candidate == null || candidate.disabled || !icon.iconImage.enabled)
+            {
+                continue;
+            }
+
+            if (!ShouldAllowCommanderSelection(candidate, localHq))
+            {
+                continue;
+            }
+
+            Vector3 iconPosition = icon.transform.position;
+            float dx = iconPosition.x - screenPosition.x;
+            float dy = iconPosition.y - screenPosition.y;
+            float squareDistance = dx * dx + dy * dy;
+            if (squareDistance <= bestDistance)
+            {
+                bestDistance = squareDistance;
+                unit = candidate;
+            }
+        }
+
+        return unit != null;
+    }
+
     internal static bool TryRaycastWaterPosition(Vector2 screenPosition, out GlobalPosition position)
     {
         position = default;

@@ -67,6 +67,9 @@ internal static class CommanderSettings
     internal static KeyboardShortcut CameraRotateDrag { get => GetShortcut("CameraRotateDrag", KeyCode.Mouse2, "Hold and drag to rotate the Commander camera."); set => Set("Keybinds", "CameraRotateDrag", value); }
     internal static KeyboardShortcut CameraFreeLook { get => GetShortcut("CameraFreeLook", KeyCode.Mouse2, "Hold with the modifier while moving the mouse to look around in Commander mode.", KeyCode.LeftAlt); set => Set("Keybinds", "CameraFreeLook", value); }
     internal static KeyboardShortcut CameraBoost { get => GetShortcut("CameraBoost", KeyCode.LeftShift, "Hold for faster Commander camera movement."); set => Set("Keybinds", "CameraBoost", value); }
+    // The build menu key (M12-D, O38): a real global binding, so the build sidebar opens with no selection at all
+    // (the card's BUILD cell keeps its badge for a selected builder, and the card is hidden otherwise).
+    internal static KeyboardShortcut BuildMenu { get => GetShortcut("BuildMenu", KeyCode.B, "Open or close the build menu."); set => Set("Keybinds", "BuildMenu", value); }
     // The unit information panel (M11-D, schema `I`): toggle the data sheet of the selected or hovered unit.
     internal static KeyboardShortcut UnitPanel { get => GetShortcut("UnitPanel", KeyCode.I, "Open the unit information panel for the selected or hovered unit."); set => Set("Keybinds", "UnitPanel", value); }
 

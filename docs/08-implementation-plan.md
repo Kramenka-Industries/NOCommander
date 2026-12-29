@@ -50,8 +50,8 @@ synced state model and its transport come first, because every later service is 
 | M11-W | The mouse contract: left selects and navigates, right orders, the middle button is camera only (drag rotates, double click = birds-eye), the wheel zooms and tilts with a modifier and never selects; the radial menu is kept shut (O32) | **done** | Owner request to standardize and document the mouse schema | D50 |
 | M12-A | Order pick modes on the right button: console orders, quick reinforce and trailer RELOCATE confirm with a right click, ESC cancels, the same cell/hotkey toggles the pick off (O35); schema and D50 reworded, contextual hotkeys documented | **done** | The owner reported the order panel still confirming on the left button | D50 |
 | M12-B | Tactical-map order routing: right-click move and attack from the docked and the fullscreen map, picked orders pointable on the map, base-game map waypoints kept out (O36) | **done** | The map was outside the order path (`Tick` returned before the map branch) | D50 |
-| M12-C | Tactical-map selection: left click on a friendly icon selects it into the Commander selection (Shift toggles, Ctrl same type), empty map click keeps the camera jump (O37) | planned | U5 and the schema say units can be selected on the map | D50 |
-| M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | planned | Docs promise a global `B` and the row drops a fourth cell | D41 |
+| M12-C | Tactical-map selection: left click on a friendly icon selects it into the Commander selection (Shift toggles, Ctrl same type), empty map click keeps the camera jump (O37) | **done** | U5 and the schema say units can be selected on the map | D50 |
+| M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | **done** | Docs promise a global `B` and the row drops a fourth cell | D41 |
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | planned | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
@@ -526,22 +526,30 @@ map -> they move; right-click a red icon -> attack; press `Q` then right-click t
 set and the ghost follows the map cursor; `M` (fullscreen) behaves the same and no blue base-game waypoint chain
 appears.
 
-### M12-C - map selection (O37)
+### M12-C delivered - map selection (O37)
 
-A left click on a friendly icon runs the base game's `UnitMapIcon.ClickIcon` (base icon highlight) and the map's left
-click is the camera jump; nothing reaches `CommanderSelectionService`. Bridge it: a `MapIcon` click with the left
-button feeds `SelectUnit(unit, additive: Shift)` / `SelectUnitsOfTypeOnScreen` (Ctrl), only for units the selection
-rules accept, while an empty map click keeps the camera jump. Acceptance: click a friendly icon on the docked map ->
-selection card and console show it; Shift+click a second icon -> both selected (or toggled off).
+| Piece | Where | Note |
+| --- | --- | --- |
+| Icon lookup | `Core/CommanderGameAccess.cs` | `TryGetSelectableAtMapCursor`: the nearest visible map icon of a unit the Commander may select under the map cursor |
+| Selection | `Map/CommanderTacticalMapService.cs`, `Units/CommanderSelectionService.cs` | a left click on a friendly icon selects it (Shift toggles, Ctrl calls `SelectUnitsOfTypeOnMap` - the whole faction's units of that type, the map icons are the faction-wide picture), an empty map click keeps the camera jump |
+| One owner | `Map/CommanderTacticalMapPatches.cs` | the base `DynamicMap.SelectFromMap` and `UnitMapIcon.ClickIcon` paths are skipped while the docked tactical map is open, so the base selection cannot fight the mod's selection list |
 
-### M12-D - hotkeys (O38, O39)
+**Acceptance (in game).** With the docked map open: click a friendly icon -> the selection card and the console show
+it; Shift+click a second -> both (or the first toggles off); Ctrl+click -> every unit of that type; click empty map ->
+the camera jumps there as before.
 
-- `B` becomes a real global binding (a `KeyboardShortcut` in Settings, checked in the input/overlay tick) that toggles
-  the build menu, so it works with no selection; the card cell keeps its `B` badge.
-- the contextual row: stop adding a disabled DISBAND placeholder (add the cell only when it can act) so REPAIR and
-  RESUPPLY are never pushed out; document the three-slot order (BUILD, RADAR, DISBAND) and the overflow rule.
-- audit the card hotkey set against the settings bindings for collisions (`T` FIRE POS vs TASK FACTORY, `G` REVERSE
-  vs SET RALLY, `C` RADAR, `P` PAUSE) and record the contexts in the schema.
+### M12-D delivered - hotkeys (O38, O39)
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Global build key | `Core/CommanderSettings.cs`, `UI/CommanderOverlayUi.cs` | `Keybinds/BuildMenu` (default `B`, in the bindings panel and RESET ACTIONS) toggles the build menu from `CommanderOverlayUi.Tick`, so it works with no selection and closes the reinforce sidebar when it opens the build one; it is ignored while the settings window or a text field has the focus |
+| One owner per press | `UI/CommanderCommandCard.cs` | the BUILD cell shows the binding letter as a badge but does not fire it (`Cell.HotkeyFires`), so one press never toggles twice |
+| Contextual row overflow | `UI/CommanderCommandCard.cs` | no disabled DISBAND placeholder any more: the cell is only added when the focused unit can actually be disbanded, so REPAIR and RESUPPLY are not pushed out of the three slots |
+| Hotkey audit | `docs/ui/wargame-commands.md` | the card's letters (`E`, `Q`, `T`, `F`, `R`, `G` in the grid; `B`, `C`, `P`, `T`, `G` in the contextual row) are recorded with the selection context that owns them; no letter collides with a settings binding (`Space`, `I`, `U`, `B` are global) |
+
+**Acceptance (in game).** With nothing selected press `B`: the build sidebar opens and closes. Select a builder: the
+BUILD cell shows the `B` badge and one press toggles once. Select a unit that cannot be disband (a mission-placed
+vehicle): the DISBAND cell is gone and REPAIR / RESUPPLY are visible in the row.
 
 ### M12-E - `Space` (O40)
 
@@ -745,7 +753,7 @@ The owner's pass after M11-R/M11-S.
 | Ruin list | `Core/CommanderRuinService.cs` | every peer derives the ruins of the Commander's own buildings from the synced owned-buildings and factory lists (position, yaw and product cached while they stand), so host and client agree without a wire change |
 | Rebuild order | `Core/CommanderStateService.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderInputController.cs` | right-click a builder on a ruin sends `RebuildStructure`; the server places a normal build order on the ruin's spot and yaw, charged at full price, with the selected builder |
 | Repair order | `Core/CommanderRepairOrderService.cs`, `Units/CommanderRepairPatches.cs` | right-click a builder on a damaged friendly structure sends `RepairUnit`; the server pins the structure as the builder's repair target, drops what the builder was doing, drives it there and lets the base game's own 5 s repair tick heal it. The damage test is the mod's own (`IsDamagedStructure`: any part below full health) and the base game's repair is enabled for a prefab that never flagged itself repairable (O34) |
-| Mouse contract | `Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`, `Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs` | the wheel no longer selects a unit and enters the follow camera; the wheel + tilt modifier (`CameraTiltModifier`, Alt by default) tilts between 20 degrees and the birds-eye view; a middle double click toggles the birds-eye (89 degrees) and the standard perspective (78 degrees after the play-test, O33); the base game's radial menu is kept shut in Commander mode |
+| Mouse contract | `Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`, `Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs` | the wheel no longer selects a unit and enters the follow camera; the wheel + tilt modifier (`CameraTiltModifier`, Alt by default) tilts between 20 degrees and the birds-eye view; a middle double click resets the view to the standard perspective (78 degrees after the play-test, O33; pan and rotation, O49); the base game's radial menu is kept shut in Commander mode |
 | Schema docs | `docs/ui/wargame-commands.md` | the mouse contract table is the authoritative schema (D50) |
 
 Protocol **15** adds the two intents (`RebuildStructure`, `RepairUnit`). **Acceptance (in game).** Give a Commander

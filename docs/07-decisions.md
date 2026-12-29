@@ -690,9 +690,16 @@ Consequences:
   ghost, flare, rally point) - so a console order, a quick-reinforce target and a trailer relocation all confirm on
   right click, ESC cancels the pick, and pressing the order's cell or hotkey again takes the pick back.
 - **The tilt is part of the perspective** instead of a fixed pitch that snapped back: the wheel + modifier moves the
-  pitch between 20 degrees and the birds-eye view (89 degrees), and a middle double click toggles the birds-eye
-  view and the standard perspective. That standard perspective is **78 degrees** (revised after the play-test: the
-  original 62 degrees read too much like a horizon view for an RTS camera, O33).
+  pitch between 20 degrees and the birds-eye view (89 degrees), and a middle double click **resets the view** - pan
+  (yaw) and rotation (pitch) both return to their defaults, the standard 78 degree perspective north-up, around the
+  ground point in the middle of the screen with the altitude kept (O49; before the fix the double click only toggled
+  the pitch and was swallowed by the rotate-drag block). That standard perspective is **78 degrees** (revised after
+  the play-test: the original 62 degrees read too much like a horizon view for an RTS camera, O33).
+- **The build key is global (M12-D, O38)**: `B` (`Keybinds/BuildMenu`) opens and closes the build sidebar with no
+  selection at all; the card's BUILD cell shows the binding's letter as a badge for a selected builder but does not
+  fire it, so one press toggles once. The contextual row holds three cells (M12-D, O39): a cell that cannot act is
+  never added (the disabled DISBAND placeholder is gone), so REPAIR and RESUPPLY keep their slot, and anything past
+  the third slot is simply not drawn.
 - **A builder right-click is a structure order**: on a ruin of a Commander building it rebuilds that building on the
   same spot and yaw for its full price again; on a damaged friendly structure it pins that structure as the
   builder's repair target, drives it there and lets the base game's own repair tick (one pass per five seconds)

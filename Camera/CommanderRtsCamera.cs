@@ -19,8 +19,14 @@ internal static class CommanderRtsCamera
     internal const float FixedPitchDegrees = 78f;
     internal const float MinPitchDegrees = 20f;
 
-    /// <summary>The birds-eye view a double click of the middle button resets the camera to (just short of vertical).</summary>
+    /// <summary>The steepest tilt the wheel modifier reaches (just short of vertical).</summary>
     internal const float BirdsEyePitchDegrees = 89f;
+
+    /// <summary>
+    /// The heading a view reset returns to (north-up), the "default pan" beside <see cref="FixedPitchDegrees"/>
+    /// (owner report after the M12-B play-test: a double middle click must reset pan and rotation to default).
+    /// </summary>
+    internal const float DefaultYawDegrees = 0f;
 
     internal const float DefaultAltitudeMeters = 1400f;
     internal const float MinGroundClearanceMeters = 30f;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
+using NuclearOption.MissionEditorScripts;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
@@ -151,9 +152,33 @@ internal sealed class CommanderOverlayUi
         }
 
         settingsWindowRect = CommanderUiTheme.ClampWindow(settingsWindowRect);
+        TickBuildKey();
         buildService.Tick();
         commandCard.Tick();
         unitPanel.Tick();
+    }
+
+    /// <summary>
+    /// The build key (M12-D, O38): a real global binding, so the build sidebar opens (and closes) with no unit
+    /// selected at all - the card cell that used to own `B` is only shown for a selected builder. It closes the
+    /// reinforce sidebar when it opens the build one, exactly like the cell does.
+    /// </summary>
+    private void TickBuildKey()
+    {
+        if (!CommanderShortcutInput.IsDown(CommanderSettings.BuildMenu)
+            || settingsVisible
+            || bindingCapture != null
+            || InputFieldChecker.InsideInputField)
+        {
+            return;
+        }
+
+        if (!buildMenu.IsOpen)
+        {
+            reinforceMenu.Close();
+        }
+
+        buildMenu.Toggle();
     }
 
     /// <summary>
@@ -520,6 +545,7 @@ internal sealed class CommanderOverlayUi
         DrawBinding(new Rect(right, rowY + 72f, columnWidth, 32f), "Add selection", "add_selection");
         DrawBinding(new Rect(right, rowY + 108f, columnWidth, 32f), "UI cycle", "toggle_ui");
         DrawBinding(new Rect(right, rowY + 144f, columnWidth, 32f), "Unit panel", "unit_panel");
+        DrawBinding(new Rect(right, rowY + 180f, columnWidth, 32f), "Build menu", "build_menu");
 
         if (centerFollowRect.Contains(Event.current.mousePosition))
         {
@@ -621,6 +647,7 @@ internal sealed class CommanderOverlayUi
             "center_follow" => CommanderSettings.CameraCenterFollow,
             "toggle_ui" => CommanderSettings.ToggleUi,
             "unit_panel" => CommanderSettings.UnitPanel,
+            "build_menu" => CommanderSettings.BuildMenu,
             _ => new KeyboardShortcut(KeyCode.None)
         };
     }
@@ -646,6 +673,7 @@ internal sealed class CommanderOverlayUi
             case "center_follow": CommanderSettings.CameraCenterFollow = shortcut; break;
             case "toggle_ui": CommanderSettings.ToggleUi = shortcut; break;
             case "unit_panel": CommanderSettings.UnitPanel = shortcut; break;
+            case "build_menu": CommanderSettings.BuildMenu = shortcut; break;
         }
     }
 
@@ -668,6 +696,7 @@ internal sealed class CommanderOverlayUi
     private static void ResetActionBindings()
     {
         CommanderSettings.UnitPanel = new KeyboardShortcut(KeyCode.I);
+        CommanderSettings.BuildMenu = new KeyboardShortcut(KeyCode.B);
         CommanderSettings.PrimaryAction = new KeyboardShortcut(KeyCode.Mouse0);
         CommanderSettings.SecondaryAction = new KeyboardShortcut(KeyCode.Mouse1);
         CommanderSettings.AddToSelection = new KeyboardShortcut(KeyCode.LeftShift);

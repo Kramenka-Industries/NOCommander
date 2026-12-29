@@ -40,6 +40,12 @@ internal sealed class CommanderCommandCard
         internal bool Danger;
         internal System.Action? Run;
 
+        /// <summary>
+        /// False when the cell only displays its key and another handler owns the press (the global build key,
+        /// M12-D) - the badge is drawn, the card does not fire it.
+        /// </summary>
+        internal bool HotkeyFires = true;
+
         /// <summary>0..1 fill drawn behind the label; negative means no bar.</summary>
         internal float Progress = -1f;
     }
@@ -141,7 +147,7 @@ internal sealed class CommanderCommandCard
         for (int i = 0; i < list.Count; i++)
         {
             Cell cell = list[i];
-            if (!cell.Enabled || cell.Run == null || string.IsNullOrEmpty(cell.Hotkey))
+            if (!cell.Enabled || cell.Run == null || !cell.HotkeyFires || string.IsNullOrEmpty(cell.Hotkey))
             {
                 continue;
             }
@@ -154,6 +160,14 @@ internal sealed class CommanderCommandCard
         }
 
         return false;
+    }
+
+    /// <summary>The badge letter of a configurable shortcut (M12-D): the build key is a real binding, not a literal.</summary>
+    private static string HotkeyLabel(BepInEx.Configuration.KeyboardShortcut shortcut)
+    {
+        return shortcut.MainKey >= KeyCode.A && shortcut.MainKey <= KeyCode.Z
+            ? ((char)('A' + (shortcut.MainKey - KeyCode.A))).ToString()
+            : string.Empty;
     }
 
     private static KeyCode KeyCodeFor(string hotkey)
@@ -255,7 +269,8 @@ internal sealed class CommanderCommandCard
         bool danger = false,
         float progress = -1f,
         string badge = "",
-        System.Action? rightRun = null)
+        System.Action? rightRun = null,
+        bool hotkeyFires = true)
     {
         if (contextCells.Count >= ContextSlots)
         {
@@ -274,6 +289,7 @@ internal sealed class CommanderCommandCard
             Selected = selected,
             Danger = danger,
             Progress = progress,
+            HotkeyFires = hotkeyFires,
         });
     }
 
@@ -616,15 +632,18 @@ internal sealed class CommanderCommandCard
         bool canBuild = CommanderConstructionService.IsBuilder(focused);
         if (canBuild || buildMenu.IsOpen)
         {
+            // The key is a global binding owned by the overlay tick (M12-D, O38): the cell only shows the badge, so
+            // one press never toggles twice.
             AddContext(
-                buildMenu.IsOpen ? "BUILD  <" : "BUILD  [B]",
-                canBuild ? "B" : string.Empty,
+                buildMenu.IsOpen ? "BUILD  <" : "BUILD",
+                canBuild ? HotkeyLabel(CommanderSettings.BuildMenu) : string.Empty,
                 canBuild
-                    ? "Build a factory, a fortification or a supply structure (key B). Pick the building (and a product for a factory), place it, and a CEV or jackknife drives there and constructs it."
+                    ? "Build a factory, a fortification or a supply structure. Pick the building (and a product for a factory), place it, and a CEV or jackknife drives there and constructs it."
                     : "Select a CEV or jackknife to build.",
                 ToggleBuildMenu,
                 enabled: canBuild,
-                selected: buildMenu.IsOpen);
+                selected: buildMenu.IsOpen,
+                hotkeyFires: false);
         }
 
         if (focused != null && radarService.TryGetFocusedState(out CommanderRadarService.RadarState radarState) && radarState.HasRadar)
@@ -706,7 +725,14 @@ internal sealed class CommanderCommandCard
         // Ground vehicles drive back to a depot, ships sail back to the faction's sea spawn point (M7 remainder).
         bool mobile = focused is GroundVehicle || focused is Ship;
         bool canAct = owned && mobile && focused != null;
-        uint unitId = canAct ? focused!.persistentID.Id : 0u;
+        if (!canAct)
+        {
+            // No dead placeholder cell (M12-D, O39): the contextual row holds three cells, and a permanently disabled
+            // DISBAND cell took the slot REPAIR or RESUPPLY needed on a unit that cannot be disbanded at all.
+            return;
+        }
+
+        uint unitId = focused!.persistentID.Id;
 
         byte removalKind = canAct ? CommanderStateService.PendingRemoval(unitId, out _) : (byte)0;
         bool disbanding = removalKind == CommanderPendingRemovalKind.Disband;
@@ -716,26 +742,24 @@ internal sealed class CommanderCommandCard
 
         string label = cancelling ? "CANCEL" : "DISBAND / 2x DEL";
         bool ship = focused is Ship;
-        string tip = !canAct
-            ? "Only a unit the Commander produced can be disbanded or deleted."
-            : pendingDestroy
-                ? "This unit is about to be destroyed. Click CANCEL, or give it any other order, to stop it."
-                : disbanding
-                    ? (ship
-                        ? "This ship is sailing back to the sea spawn point to be recycled. Click CANCEL, or give it any other order, to stop it."
-                        : "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it.")
-                    : waiting
-                        ? "Click again now to destroy this unit instead (5 s grace period), or wait a moment and it disbands."
-                        : (ship
-                            ? "Click once: send this ship back to the sea spawn point to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels."
-                            : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.");
+        string tip = pendingDestroy
+            ? "This unit is about to be destroyed. Click CANCEL, or give it any other order, to stop it."
+            : disbanding
+                ? (ship
+                    ? "This ship is sailing back to the sea spawn point to be recycled. Click CANCEL, or give it any other order, to stop it."
+                    : "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it.")
+                : waiting
+                    ? "Click again now to destroy this unit instead (5 s grace period), or wait a moment and it disbands."
+                    : (ship
+                        ? "Click once: send this ship back to the sea spawn point to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels."
+                        : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.");
 
         AddContext(
             label,
             string.Empty,
             tip,
-            canAct ? () => OnDisbandCellClicked(unitId) : null,
-            enabled: canAct,
+            () => OnDisbandCellClicked(unitId),
+            enabled: true,
             selected: cancelling || waiting,
             danger: !cancelling);
     }

@@ -270,8 +270,39 @@ internal sealed class CommanderTacticalMapService
             && !IsPickModeActive()
             && cameraJumpTracker.Tick(activeMap, out GlobalPosition position))
         {
-            JumpCameraTo(position);
+            // A left click on an icon selects its unit (M12-C, O37) - Shift toggles, Ctrl takes the whole type; an
+            // empty map click keeps jumping the camera there.
+            if (CommanderGameAccess.TryGetSelectableAtMapCursor(Input.mousePosition, CommanderGameAccess.GetLocalHq(), out Unit picked))
+            {
+                HandleMapIconClick(picked);
+            }
+            else
+            {
+                JumpCameraTo(position);
+            }
         }
+    }
+
+    /// <summary>
+    /// Selects the unit whose icon was left-clicked on the tactical map (M12-C): Shift toggles it in the selection,
+    /// Ctrl takes every friendly unit of that type, a plain click selects just it.
+    /// </summary>
+    private static void HandleMapIconClick(Unit picked)
+    {
+        CommanderSelectionService? selection = CommanderSelectionService.Instance;
+        if (selection == null)
+        {
+            return;
+        }
+
+        bool sameType = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+        if (sameType)
+        {
+            selection.SelectUnitsOfTypeOnMap(picked);
+            return;
+        }
+
+        selection.SelectUnit(picked, CommanderSettings.AddToSelection.IsPressed());
     }
 
     /// <summary>True while the player is placing an order, a reinforcement or a trailer relocation on the map.</summary>

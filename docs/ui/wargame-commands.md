@@ -45,7 +45,7 @@ the mode began.
 
 | Action | Input |
 |---|---|
-| Select unit | Left click |
+| Select unit | Left click (in the world or on a tactical-map icon) |
 | Box-select multiple | Left-drag |
 | Add / remove from selection | Shift + left click |
 | Select all of same type | Ctrl + left click |
@@ -107,18 +107,26 @@ Orders fall into two tiers.
   click places another reinforcement on a new point (planned M14, O45).
 - **Order target**: pick the order on the console (cell or hotkey), then **right click** the point; Shift+right click
   queues it behind the current orders; ESC or the same cell/hotkey again takes the pick back (M12-A).
-- **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a builder), `C` RADAR ON/OFF (a radar unit),
-  `P` PAUSE / RESUME (a Commander factory), `T` TASK FACTORY / RELEASE (a mission factory - the grid is empty for a
-  factory, so it never collides with FIRE POS), `G` SET RALLY / CLEAR RALLY (a depot). The merged DISBAND/DEL,
-  REPAIR, RESUPPLY and LOAD / UNLOAD cells are mouse-only.
+- **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a global binding, see below), `C` RADAR ON/OFF
+  (a radar unit), `P` PAUSE / RESUME (a Commander factory), `T` TASK FACTORY / RELEASE (a mission factory - the grid
+  is empty for a factory, so it never collides with FIRE POS), `G` SET RALLY / CLEAR RALLY (a depot). The merged
+  DISBAND/DEL, REPAIR, RESUPPLY and LOAD / UNLOAD cells are mouse-only. Letters are only ever live inside the
+  selection that shows them: `T` is FIRE POS on a unit and TASK/RELEASE on a factory, `G` is REVERSE on a unit and
+  SET RALLY on a depot.
+- **Global keys** (independent of the selection): `B` opens and closes the build menu (`Keybinds/BuildMenu`), `I` the
+  unit information panel, `U` cycles the UI, `Space` serves the follow camera and the alert jump, `Tab` cycles the
+  selection by type, `Ctrl+1-0` / `1-0` the control groups.
+- **The contextual row holds three cells** (M12-D): BUILD, RADAR ON/OFF and the merged DISBAND/DEL are filled first,
+  then REPAIR, RESUPPLY, RELOCATE and LOAD / UNLOAD while a slot is free; a cell that could not act is never added (a
+  disabled DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
 - **`LOAD` / `UNLOAD`** (planned M15, O48): one extra contextual cell on a tractor or a trailer/container - `LOAD`
   picks up a matching payload within reach, `UNLOAD` sets it down on the current spot. A tractor handles a listed
   trailer, a flatbed a listed container; the lists are the `trailers:` and `containers:` entries of
   `BepInEx/config/NuclearOptionCommander.classes.yml`.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
-  resets the camera to the birds-eye view (a second double click returns to the standard perspective), and the
-  FOLLOW / CENTER / POV cells on the strip under the tactical map enter the follow camera. **Space** serves the
-  follow and the alert jump: see the note below.
+  **resets the view** (pan and rotation back to the standard 78 degree perspective, north-up, around the ground
+  point in the middle of the screen), and the FOLLOW / CENTER / POV cells on the strip under the tactical map enter
+  the follow camera. **Space** serves the follow and the alert jump: see the note below.
 - **Flares**: four types (ATTACK, DEFENCE, HELP, custom message) fired from buttons under the minimap; they pop a smoke flare with a message on the map and audio-alert all teammates.
 - **Artillery** fires a lobbed arc (45 degrees or more) whenever a steep solution exists, on ATTACK as well as on
   FIRE POS, so rounds climb over buildings and terrain instead of hitting them (O29).
@@ -129,8 +137,5 @@ The full list of places where the code and this schema disagree is tracked as O3
 [../09-open-issues.md](../09-open-issues.md), with the implementation plan in
 [../08-implementation-plan.md](../08-implementation-plan.md) (M12-A..M12-F). The open ones are:
 
-- left click on a map icon does not select into the Commander selection (O37);
-- `B` is a card-cell hotkey only, not global (O38);
-- the contextual row holds three cells and silently drops the rest (O39);
 - `Space` behaviour differs from the description above (O40);
 - the top-level README and some older sections of the other documents still describe deleted systems (O41, O42).
