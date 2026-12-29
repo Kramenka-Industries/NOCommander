@@ -68,6 +68,10 @@ internal static class CommanderFreeCameraInputPatch
     private static bool dragPanning;
     private static Vector2 dragPanLastMouse;
 
+    /// <summary>How fast two middle-button presses have to follow each other to count as the birds-eye double click.</summary>
+    private const float MiddleDoubleClickSeconds = 0.35f;
+    private static float lastMiddleClickAt;
+
     private struct CameraInputState
     {
         internal bool Active;
@@ -255,17 +259,15 @@ internal static class CommanderFreeCameraInputPatch
 
         cam.transform.position += customVelocity * deltaTime;
 
-        // Wheel zoom: move along the ray from the camera to the ground point under the cursor, keeping the fixed
-        // pitch and clamping altitude. Suppressed while placing a building (the wheel rotates the ghost there)
-        // and while the cursor is over the HUD or the tactical map.
+        // The wheel never selects anything (M11-W, D50): held with the tilt modifier it tilts the camera, on its own
+        // it scrolls (zooms) along the ray to the ground point under the cursor, clamping the altitude. Suppressed
+        // while placing a building (the wheel rotates the ghost there) and over the HUD or the tactical map.
         if (!placing && !overUi && !overMap && viewCamera != null)
         {
             float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(scroll) > 0.01f
-                && scroll > 0f
-                && TryZoomIntoFollowCamera(mouse))
+            if (Mathf.Abs(scroll) > 0.01f && CommanderShortcutInput.IsPressed(CommanderSettings.CameraTiltModifier))
             {
-                // The wheel over a friendly unit enters the follow camera instead of zooming (M11-C, schema).
+                TiltAroundCentre(cam, viewCamera, ref state, scroll);
             }
             else if (Mathf.Abs(scroll) > 0.01f)
             {
@@ -317,37 +319,96 @@ internal static class CommanderFreeCameraInputPatch
         }
         else
         {
-            // The RTS camera is a fixed-perspective view: pitch returns to the steep command angle after an
-            // optional free-look inspection.
-            state.Tilt = Mathf.Lerp(state.Tilt, CommanderRtsCamera.FixedPitchDegrees, 1f - Mathf.Exp(-4f * deltaTime));
+            // The tilt is part of the perspective now (M11-W): the wheel + modifier tilts the camera and a double
+            // middle click resets it to the birds-eye view, so the pitch is only clamped, never snapped back.
+            state.Tilt = ClampPitch(state.Tilt);
         }
+
+        HandleBirdsEyeReset(cam, viewCamera, ref state, mouse, overUi, overMap);
+    }
+
+    private static float ClampPitch(float pitchDegrees)
+    {
+        return Mathf.Clamp(
+            pitchDegrees <= 0f ? CommanderRtsCamera.FixedPitchDegrees : pitchDegrees,
+            CommanderRtsCamera.MinPitchDegrees,
+            CommanderRtsCamera.BirdsEyePitchDegrees);
     }
 
     /// <summary>
-    /// Hovering a friendly unit and turning the wheel enters the follow camera on it (M11-C, schema: "hovering a
-    /// unit + wheel zooms into a follow cam"). The unit is selected first, because the follow service tracks the
-    /// focused selection and would otherwise release the camera on the next tick.
+    /// A double click of the middle button resets the camera into the birds-eye perspective (M11-W, D50: "double
+    /// klicking middle mouse button should reset the camera into the birds eye perspective"). A second double click
+    /// returns to the standard command perspective. The middle button is camera-only: it never selects a unit and
+    /// never opens a menu.
     /// </summary>
-    private static bool TryZoomIntoFollowCamera(Vector2 mouse)
+    private static void HandleBirdsEyeReset(
+        CameraStateManager cam,
+        Camera? viewCamera,
+        ref CameraInputState state,
+        Vector2 mouse,
+        bool overUi,
+        bool overMap)
     {
-        CommanderCameraFollowService? follow = CommanderCameraFollowService.Instance;
-        CommanderSelectionService? selection = CommanderSelectionService.Instance;
-        if (follow == null || selection == null)
+        if (!Application.isFocused
+            || overUi
+            || overMap
+            || dragPanning
+            || InputFieldChecker.InsideInputField
+            || !CommanderShortcutInput.IsDown(CommanderSettings.CameraRotateDrag))
         {
-            return false;
+            return;
         }
 
-        if (!CommanderGameAccess.TryRaycastSelectableUnit(mouse, out Unit hovered)
-            || hovered == null
-            || hovered.disabled
-            || !CommanderGameAccess.IsFriendlyUnit(hovered, CommanderGameAccess.GetLocalHq()))
+        float now = Time.unscaledTime;
+        bool doubleClick = now - lastMiddleClickAt <= MiddleDoubleClickSeconds;
+        lastMiddleClickAt = doubleClick ? 0f : now;
+        if (!doubleClick)
         {
-            return false;
+            return;
         }
 
-        selection.SelectUnit(hovered, additive: false);
-        follow.FollowFocusedUnit();
-        return true;
+        float birdsEye = CommanderRtsCamera.BirdsEyePitchDegrees;
+        bool alreadyBirdsEye = Mathf.Abs(state.Tilt - birdsEye) <= 1.5f;
+        SetPitchAroundCentre(cam, viewCamera, ref state, alreadyBirdsEye ? CommanderRtsCamera.FixedPitchDegrees : birdsEye);
+    }
+
+    /// <summary>
+    /// Tilts the camera by a wheel notch around the ground point in the middle of the screen: the pitch moves toward
+    /// the birds-eye view on wheel up and toward the flat view on wheel down, the yaw is kept.
+    /// </summary>
+    private static void TiltAroundCentre(CameraStateManager cam, Camera? viewCamera, ref CameraInputState state, float scroll)
+    {
+        float step = Mathf.Max(0.1f, CommanderSettings.CameraTiltStepDegrees);
+        float target = ClampPitch(state.Tilt + Mathf.Clamp(scroll, -5f, 5f) * step);
+        SetPitchAroundCentre(cam, viewCamera, ref state, target);
+    }
+
+    /// <summary>
+    /// Sets the pitch while keeping the ground point in the middle of the screen where it is: the camera keeps its
+    /// height above that point and backs off along the new viewing direction (the same framing the top-down snap
+    /// uses, <c>CommanderCameraController.ApplyTopDownView</c>).
+    /// </summary>
+    private static void SetPitchAroundCentre(CameraStateManager cam, Camera? viewCamera, ref CameraInputState state, float pitchDegrees)
+    {
+        float pitch = ClampPitch(pitchDegrees);
+        Vector3 position = cam.transform.position;
+
+        Vector3 centreGround = position;
+        if (viewCamera != null
+            && CommanderRtsCamera.TryGetGroundPoint(
+                viewCamera,
+                new Vector3(Screen.width * 0.5f, Screen.height * 0.5f),
+                out Vector3 hitGround,
+                out _))
+        {
+            centreGround = hitGround;
+        }
+
+        float altitude = Mathf.Max(CommanderRtsCamera.MinGroundClearanceMeters, position.y - centreGround.y);
+        Vector3 forward = Quaternion.Euler(0f, state.Pan, 0f) * Vector3.forward;
+        float backOff = altitude / Mathf.Max(0.02f, Mathf.Tan(pitch * Mathf.Deg2Rad));
+        cam.transform.position = centreGround + Vector3.up * altitude - forward * backOff;
+        state.Tilt = pitch;
     }
 
     private static void RotateAroundCentre(

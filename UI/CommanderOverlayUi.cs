@@ -493,7 +493,7 @@ internal sealed class CommanderOverlayUi
         GUI.Box(new Rect(12f, y, settingsWindowRect.width - 24f, 520f), string.Empty, CommanderUiTheme.Panel);
         GUI.Label(
             new Rect(24f, y + 8f, settingsWindowRect.width - 48f, 32f),
-            "Bindings are active only in Commander mode. Camera: WASD + wheel zoom, edge scroll, middle drag pan, Ctrl+middle drag rotate, Alt+middle free look. Escape cancels.",
+            "Bindings are active only in Commander mode. Mouse: left selects and works the menus, right orders units, the middle button is camera only (drag rotates, double click = birds-eye) and the wheel zooms, or tilts with the tilt modifier. Escape cancels.",
             CommanderUiTheme.MutedLabel);
 
         float columnWidth = (settingsWindowRect.width - 66f) * 0.5f;
@@ -511,7 +511,8 @@ internal sealed class CommanderOverlayUi
         DrawBinding(new Rect(left, rowY + 216f, columnWidth, 32f), "Drag rotate", "rotate_drag");
         DrawBinding(new Rect(left, rowY + 252f, columnWidth, 32f), "Free look", "look");
         DrawBinding(new Rect(left, rowY + 288f, columnWidth, 32f), "Speed boost", "boost");
-        Rect centerFollowRect = new(left, rowY + 324f, columnWidth, 32f);
+        DrawBinding(new Rect(left, rowY + 324f, columnWidth, 32f), "Wheel tilt", "tilt_modifier");
+        Rect centerFollowRect = new(left, rowY + 360f, columnWidth, 32f);
         DrawBinding(centerFollowRect, "Center / follow", "center_follow");
 
         DrawBinding(new Rect(right, rowY, columnWidth, 32f), "Select / place", "primary");
@@ -523,7 +524,7 @@ internal sealed class CommanderOverlayUi
         if (centerFollowRect.Contains(Event.current.mousePosition))
         {
             CommanderUiTheme.DrawHelpOverlay(
-                new Rect(right, rowY + 288f, columnWidth, 68f),
+                new Rect(right, rowY + 180f, columnWidth, 68f),
                 "Press briefly to center on the selected unit. Hold to center and follow it.");
         }
 
@@ -612,6 +613,7 @@ internal sealed class CommanderOverlayUi
             "rotate_drag" => CommanderSettings.CameraRotateDrag,
             "forward_alt" => CommanderSettings.CameraForwardAlt,
             "look" => CommanderSettings.CameraFreeLook,
+            "tilt_modifier" => CommanderSettings.CameraTiltModifier,
             "boost" => CommanderSettings.CameraBoost,
             "primary" => CommanderSettings.PrimaryAction,
             "secondary" => CommanderSettings.SecondaryAction,
@@ -636,6 +638,7 @@ internal sealed class CommanderOverlayUi
             case "rotate_drag": CommanderSettings.CameraRotateDrag = shortcut; break;
             case "forward_alt": CommanderSettings.CameraForwardAlt = shortcut; break;
             case "look": CommanderSettings.CameraFreeLook = shortcut; break;
+            case "tilt_modifier": CommanderSettings.CameraTiltModifier = shortcut; break;
             case "boost": CommanderSettings.CameraBoost = shortcut; break;
             case "primary": CommanderSettings.PrimaryAction = shortcut; break;
             case "secondary": CommanderSettings.SecondaryAction = shortcut; break;
@@ -657,6 +660,7 @@ internal sealed class CommanderOverlayUi
         CommanderSettings.CameraRotateDrag = new KeyboardShortcut(KeyCode.Mouse2);
         CommanderSettings.CameraForwardAlt = new KeyboardShortcut(KeyCode.UpArrow);
         CommanderSettings.CameraFreeLook = new KeyboardShortcut(KeyCode.Mouse2, new[] { KeyCode.LeftAlt });
+        CommanderSettings.CameraTiltModifier = new KeyboardShortcut(KeyCode.LeftAlt);
         CommanderSettings.CameraBoost = new KeyboardShortcut(KeyCode.LeftShift);
         CommanderSettings.CameraCenterFollow = new KeyboardShortcut(KeyCode.Space);
     }

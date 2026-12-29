@@ -159,6 +159,7 @@ internal static class CommanderBuildOrderService
             && CommanderConstructionService.IsBuilder(builder)
             && !IsBuilderAssigned(builder, exceptOrderId)
             && !CommanderRepairPatches.IsRepairingOrder(builder)
+            && !CommanderRepairOrderService.HasOrder(builder.persistentID.Id)
             && !CommanderOrderQueueService.HasOrders(builder.persistentID.Id)
             && !IsPlayerHeld(builder.persistentID.Id);
     }

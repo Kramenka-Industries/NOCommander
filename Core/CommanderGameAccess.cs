@@ -450,6 +450,54 @@ internal static class CommanderGameAccess
         return false;
     }
 
+    /// <summary>
+    /// The damaged friendly structure under a screen point (M11-V, right-click a builder on a friendly unit): the
+    /// nearest collider whose unit is friendly to <paramref name="hq"/> and implements <see cref="IRepairable"/>
+    /// with a repair outstanding. Independent of the selection rules, so any friendly building can be ordered
+    /// repaired, not only the ones the Commander may select.
+    /// </summary>
+    internal static bool TryRaycastFriendlyRepairable(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    {
+        unit = null!;
+
+        Camera? camera = SceneSingleton<CameraStateManager>.i?.mainCamera;
+        if (camera == null || hq == null)
+        {
+            return false;
+        }
+
+        Ray ray = camera.ScreenPointToRay(screenPosition);
+        RaycastHit[] hits = Physics.RaycastAll(ray, 500000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (hits.Length == 0)
+        {
+            return false;
+        }
+
+        System.Array.Sort(hits, static (a, b) => a.distance.CompareTo(b.distance));
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Unit? hitUnit = hits[i].collider.GetComponentInParent<Unit>();
+            if (hitUnit == null)
+            {
+                hitUnit = hits[i].collider.GetComponentInParent<UnitPart>()?.parentUnit;
+            }
+
+            if (hitUnit == null
+                || hitUnit.disabled
+                || !IsFriendlyUnit(hitUnit, hq)
+                || hitUnit is not IRepairable repairable
+                || !repairable.NeedsRepair())
+            {
+                continue;
+            }
+
+            unit = hitUnit;
+            return true;
+        }
+
+        return false;
+    }
+
     internal static bool TryRaycastSelectableUnit(Vector2 screenPosition, out Unit unit)
     {
         unit = null!;

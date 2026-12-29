@@ -3,13 +3,20 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// Shared geometry for the fixed-perspective RTS camera (UI-4): the camera keeps a fixed pitch, pans across the
-/// ground, zooms along the ray to the ground point under the cursor, and rotates around the ground point in the
-/// middle of the screen. Used by the input patch, the top-down snap and the centre action so all three agree.
+/// Shared geometry for the perspective RTS camera (UI-4, M11-W): the camera pans across the ground, zooms along the
+/// ray to the ground point under the cursor, rotates around the ground point in the middle of the screen and tilts
+/// between <see cref="MinPitchDegrees"/> and the birds-eye view. Used by the input patch, the top-down snap and the
+/// centre action so all of them agree.
 /// </summary>
 internal static class CommanderRtsCamera
 {
+    /// <summary>The standard command perspective and the two ends of the tilt control (M11-W, D50).</summary>
     internal const float FixedPitchDegrees = 62f;
+    internal const float MinPitchDegrees = 20f;
+
+    /// <summary>The birds-eye view a double click of the middle button resets the camera to (just short of vertical).</summary>
+    internal const float BirdsEyePitchDegrees = 89f;
+
     internal const float DefaultAltitudeMeters = 1400f;
     internal const float MinGroundClearanceMeters = 30f;
 

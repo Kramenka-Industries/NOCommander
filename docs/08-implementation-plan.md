@@ -44,6 +44,10 @@ synced state model and its transport come first, because every later service is 
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 | M11-R | Own factories clickable: a Commander-controlled factory (built or tasked) is selectable and marked, so the existing `PAUSE` / `RESUME` cell stops a factory from filling the reserve forever (O27) | **done** | The pause switch existed but no factory could be selected to reach it | D49 |
 | M11-S | Reinforcements travel by FAST ATTACK: a unit dispensed by the reinforce menu is queued to its point as a FAST ATTACK order instead of a bare destination (O28) | **done** | The owner wanted the reinforcements to use the order they would give by hand | D49 |
+| M11-T | Artillery lobs 45 degrees or more on ATTACK too: the elevation is solved with the base game's trajectory simulation, the firing cones are widened and an arrived ATTACK keeps the piece engaging (O29) | **done** | The owner reported ATTACK rounds still hitting buildings instead of clearing them | D50 |
+| M11-U | Right-click a builder on a destroyed structure rebuilds it: the ruin list derived from the synced owned buildings, the `RebuildStructure` intent and a build order with the selected builder (O30) | **done** | Owner request; a destroyed structure had no identity left in the world | D50 |
+| M11-V | Right-click a builder on a damaged friendly structure repairs it: a pinned repair target driven by the base game's own repair tick (O31) | **done** | Owner request; a builder with a move order no longer repaired anything | D50 |
+| M11-W | The mouse contract: left selects and navigates, right orders, the middle button is camera only (drag rotates, double click = birds-eye), the wheel zooms and tilts with a modifier and never selects; the radial menu is kept shut (O32) | **done** | Owner request to standardize and document the mouse schema | D50 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -474,6 +478,28 @@ strip, tactical map, build menu, radar/spawn/naval service, and the CMD launcher
 No protocol change (14). **Acceptance (in game).** Enter Commander mode in Cold Front: the top bar with cash, caps
 and the feed, the selection card and the command card (on a selection), the bottom group strip, the tactical map and
 the build menu all show as they do in Escalation.
+
+## M11-T..M11-W delivered - the artillery arc, the builder right-clicks and the mouse contract (O29-O32)
+
+The owner's pass after M11-R/M11-S.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Lob solver | `Core/CommanderArtilleryService.cs` | the launch elevation in [45 degrees, the ceiling] is found with the base game's own `Kinematics.TrajectorySim` (a coarse grid, then a golden-section refine), accepted when it lands within the target's radius, and cached per target for 2 s or 25 m of movement; the base game's analytic high root stays as the fallback when the simulation cannot run |
+| Indirect-fire capability | `Core/CommanderArtilleryService.cs` | the turret's elevation ceiling is raised to 89 degrees and its non-exclusion firing cones are widened to it (a cone built for flat fire clamped the lob vector back down and the turret then never fired) |
+| Arrived attackers | `Core/CommanderOrderQueueService.cs` | an ATTACK / FAST ATTACK that has arrived keeps the unit under an engage order (cleared by the next order, STOP or a foreign destination), so a Commander artillery piece keeps fighting and lobbing from where it stands |
+| Ruin list | `Core/CommanderRuinService.cs` | every peer derives the ruins of the Commander's own buildings from the synced owned-buildings and factory lists (position, yaw and product cached while they stand), so host and client agree without a wire change |
+| Rebuild order | `Core/CommanderStateService.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderInputController.cs` | right-click a builder on a ruin sends `RebuildStructure`; the server places a normal build order on the ruin's spot and yaw, charged at full price, with the selected builder |
+| Repair order | `Core/CommanderRepairOrderService.cs`, `Units/CommanderRepairPatches.cs` | right-click a builder on a damaged friendly structure sends `RepairUnit`; the server pins the structure as the builder's repair target, drops what the builder was doing, drives it there and lets the base game's own 5 s repair tick heal it |
+| Mouse contract | `Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`, `Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs` | the wheel no longer selects a unit and enters the follow camera; the wheel + tilt modifier (`CameraTiltModifier`, Alt by default) tilts between 20 degrees and the birds-eye view; a middle double click toggles the birds-eye (89 degrees) and the standard 62 degree perspective; the base game's radial menu is kept shut in Commander mode |
+| Schema docs | `docs/ui/wargame-commands.md` | the mouse contract table is the authoritative schema (D50) |
+
+Protocol **15** adds the two intents (`RebuildStructure`, `RepairUnit`). **Acceptance (in game).** Give a Commander
+artillery piece an ATTACK on a target behind buildings: the barrel climbs past 45 degrees and the rounds clear the
+obstacle. Destroy an own factory, select a CEV and right-click the ruin: the factory is ordered again for its price.
+Damage a friendly structure, right-click it with a CEV: the CEV drives there and the structure slowly repairs.
+Turn the wheel over a friendly unit: the camera zooms, nothing is selected. Alt+wheel tilts, a middle double click
+flips to the birds-eye view, and a middle click over the world opens nothing.
 
 ## M11-R and M11-S delivered - clickable factories and FAST ATTACK reinforcements (O27, O28)
 

@@ -11,6 +11,29 @@ internal static class CommanderRepairPatches
     private static readonly FieldInfo? LastRepairCheckField = AccessTools.Field(typeof(Repairer), "lastRepairCheck");
     private static readonly FieldInfo? UnitToRepairField = AccessTools.Field(typeof(Repairer), "unitToRepair");
     private static readonly FieldInfo? RepairInProgressField = AccessTools.Field(typeof(Repairer), "repairInProgress");
+    private static readonly FieldInfo? RadiusField = AccessTools.Field(typeof(Repairer), "radius");
+
+    /// <summary>The repairer's own reach in metres (the base game keeps it private); 0 when it cannot be read.</summary>
+    internal static float GetRepairRadius(Repairer? repairer)
+    {
+        return repairer != null && RadiusField?.GetValue(repairer) is float radius && radius > 0f ? radius : 0f;
+    }
+
+    /// <summary>
+    /// Hands a repairer the structure a player ordered it to repair (M11-V): the target becomes its
+    /// <c>unitToRepair</c> and the base game's 30 s search is reset so the next repair tick works on it.
+    /// </summary>
+    internal static void PinRepairTarget(Repairer? repairer, Unit target)
+    {
+        if (repairer == null || target == null)
+        {
+            return;
+        }
+
+        UnitToRepairField?.SetValue(repairer, target);
+        RepairInProgressField?.SetValue(repairer, null);
+        LastRepairCheckField?.SetValue(repairer, Time.timeSinceLevelLoad);
+    }
 
     [HarmonyPrefix]
     private static bool SearchForRepairPrefix(Repairer __instance)
@@ -19,6 +42,17 @@ internal static class CommanderRepairPatches
         if (repairerUnit == null || UnitToRepairField == null || RepairInProgressField == null)
         {
             return true;
+        }
+
+        // A structure the player ordered this builder to repair wins over everything else (M11-V): the pin holds
+        // while the structure still needs repair, so the base game's own search cannot take the builder off it.
+        uint repairerUnitId = repairerUnit.persistentID.Id;
+        if (CommanderRepairOrderService.TryGetTarget(repairerUnitId, out Unit pinned)
+            && pinned is IRepairable pinnedRepairable
+            && pinnedRepairable.NeedsRepair())
+        {
+            UnitToRepairField.SetValue(__instance, pinned);
+            return false;
         }
 
         // REPAIR: OFF - the unit never repairs (owner report: a builder should only build). Dropping the target is

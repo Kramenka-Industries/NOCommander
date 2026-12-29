@@ -33,6 +33,11 @@ internal static class CommanderSettings
     internal static float CameraPanSpeedMultiplier { get => Get("Controls", "CameraPanSpeedMultiplier", 15f); set => Set("Controls", "CameraPanSpeedMultiplier", value); }
     internal static float EdgeScrollMarginPixels { get => Get("Controls", "EdgeScrollMarginPixels", 12f); set => Set("Controls", "EdgeScrollMarginPixels", value); }
     internal static float CameraZoomStep { get => Get("Controls", "CameraZoomStep", 0.18f); set => Set("Controls", "CameraZoomStep", value); }
+    // M11-W (mouse schema, D50): the wheel alone scrolls (zooms); held with this modifier it tilts the camera
+    // between the flat view and the birds-eye one. The wheel must never select a unit any more, so the old
+    // "hover a unit + wheel enters the follow camera" is gone (the map FOLLOW cell and Space still enter it).
+    internal static KeyboardShortcut CameraTiltModifier { get => GetShortcut("CameraTiltModifier", KeyCode.LeftAlt, "Hold with the mouse wheel to tilt the Commander camera."); set => Set("Keybinds", "CameraTiltModifier", value); }
+    internal static float CameraTiltStepDegrees { get => Get("Controls", "CameraTiltStepDegrees", 2.5f); set => Set("Controls", "CameraTiltStepDegrees", value); }
     internal static float CameraMinAltitude { get => Get("Controls", "CameraMinAltitude", 120f); set => Set("Controls", "CameraMinAltitude", value); }
     internal static float CameraMaxAltitude { get => Get("Controls", "CameraMaxAltitude", 4500f); set => Set("Controls", "CameraMaxAltitude", value); }
 

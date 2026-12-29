@@ -91,6 +91,19 @@ internal enum CommanderIntentKind : byte
     /// goes and <c>Text</c> is its message.
     /// </summary>
     Flare = 23,
+
+    /// <summary>
+    /// Rebuild a destroyed Commander building on the spot the ruin sits on (M11-U): Text is the building key,
+    /// Text2 its factory product, X/Y/Z the ruin's position, Yaw its yaw and TargetId the builder that takes the
+    /// order (0 = closest free one). Charged like any other build order.
+    /// </summary>
+    RebuildStructure = 24,
+
+    /// <summary>
+    /// Order a builder to repair one damaged friendly structure (M11-V): UnitId names the builder, TargetId the
+    /// structure.
+    /// </summary>
+    RepairUnit = 25,
 }
 
 /// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>

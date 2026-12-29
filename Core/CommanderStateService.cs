@@ -158,12 +158,14 @@ internal static class CommanderStateService
             CommanderNavalService.Tick();
             CommanderOrderQueueService.Tick();
             CommanderArtilleryService.Tick();
+            CommanderRepairOrderService.Tick();
             CommanderReverseService.Tick();
             CommanderFacingService.Tick();
             ServerTick();
         }
 
         CommanderAlertService.Tick();
+        CommanderRuinService.Tick();
         CommanderFlareService.Tick(SceneSingleton<DynamicMap>.i, CommanderTacticalMapService.Instance);
         CommanderOrderMarkerService.Tick();
 
@@ -581,6 +583,32 @@ internal static class CommanderStateService
                 }
 
                 break;
+
+            case CommanderIntentKind.RebuildStructure:
+                if (!TryRebuildStructure(
+                        hq,
+                        player,
+                        intent.Text ?? string.Empty,
+                        intent.Text2 ?? string.Empty,
+                        intent.X,
+                        intent.Y,
+                        intent.Z,
+                        intent.Yaw,
+                        intent.TargetId,
+                        out string rebuildError))
+                {
+                    CommanderPlugin.Log.LogInfo($"Commander rebuild refused: {rebuildError}");
+                }
+
+                break;
+
+            case CommanderIntentKind.RepairUnit:
+                if (!TryRepairUnit(hq, player, intent.UnitId, intent.TargetId, out string repairError))
+                {
+                    CommanderPlugin.Log.LogInfo($"Commander repair refused: {repairError}");
+                }
+
+                break;
         }
     }
 
@@ -605,6 +633,47 @@ internal static class CommanderStateService
 
         var position = new GlobalPosition { x = x, y = y, z = z };
         return CommanderConstructionService.TryOrderBuilding(hq, buildingKey, productKey, position, yaw, out error);
+    }
+
+    /// <summary>
+    /// Server: rebuild a destroyed Commander building on the spot its ruin sits on (M11-U). It is a normal build
+    /// order - the building costs its full price again (D16: destroyed refunds nothing) and a builder raises it
+    /// over the usual build time - with the builder that was selected when the ruin was clicked.
+    /// </summary>
+    internal static bool TryRebuildStructure(
+        FactionHQ hq,
+        Player player,
+        string buildingKey,
+        string productKey,
+        float x,
+        float y,
+        float z,
+        float yaw,
+        uint builderId,
+        out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        var position = new GlobalPosition { x = x, y = y, z = z };
+        return CommanderConstructionService.TryOrderBuilding(hq, buildingKey, productKey, position, yaw, out error, builderId);
+    }
+
+    /// <summary>Server: order a builder to repair one damaged friendly structure (M11-V).</summary>
+    internal static bool TryRepairUnit(FactionHQ hq, Player player, uint builderId, uint targetId, out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        return CommanderRepairOrderService.TryAssign(hq, builderId, targetId, out error);
     }
 
     /// <summary>Server: cancel a pending factory order and refund it in full (UI-3 planned-build card).</summary>
@@ -1390,6 +1459,78 @@ internal static class CommanderStateService
         CommanderNet.SendIntent(CommanderIntentKind.BuildFactory, 0f, buildingKey, 0u, productKey, position, yaw);
     }
 
+    /// <summary>
+    /// Rebuild a destroyed Commander building (M11-U, right-click a builder on a ruin). Server: the order is placed
+    /// at once; client: the same data goes to the server as an intent.
+    /// </summary>
+    internal static void RequestRebuildStructure(
+        string buildingKey,
+        string productKey,
+        GlobalPosition position,
+        float yaw,
+        uint builderId)
+    {
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryRebuildStructure(
+                    hq,
+                    player,
+                    buildingKey,
+                    productKey,
+                    position.x,
+                    position.y,
+                    position.z,
+                    yaw,
+                    builderId,
+                    out string error))
+            {
+                CommanderBuildOrderService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(
+            CommanderIntentKind.RebuildStructure,
+            0f,
+            buildingKey,
+            0u,
+            productKey,
+            position,
+            yaw,
+            builderId);
+    }
+
+    /// <summary>Order a builder to repair a damaged friendly structure (M11-V, right-click the structure).</summary>
+    internal static void RequestRepairUnit(uint builderId, uint targetId)
+    {
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryRepairUnit(hq, player, builderId, targetId, out string error))
+            {
+                CommanderRepairOrderService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.RepairUnit, 0f, null, builderId, null, default, 0f, targetId);
+    }
+
     /// <summary>Hold or release a Commander factory by hand (command card).</summary>
     internal static void RequestPauseFactory(uint factoryUnitId, bool paused)
     {
@@ -1687,6 +1828,8 @@ internal static class CommanderStateService
         CommanderNavalService.ResetSession();
         CommanderOrderQueueService.ResetSession();
         CommanderResupplyService.ResetSession();
+        CommanderRepairOrderService.ResetSession();
+        CommanderRuinService.ResetSession();
         CommanderArtilleryService.ResetSession();
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();

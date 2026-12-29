@@ -39,6 +39,10 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O26 | The FRONT placement indicator should keep the arrow but drop the FRONT text | placement ghost | **FIXED** (M11-P revision: text tag removed, arrow only) |
 | O27 | Own factories must be clickable to switch production on or off, else a built factory fills the reserve forever | selection, command card | **FIXED** (M11-R: a Commander-controlled factory is selectable and marked, so the `PAUSE` / `RESUME` cell and `P` are reachable) |
 | O28 | Units brought in with the Reinforce menu should travel to the reinforcement point under a FAST ATTACK order | depot, order queue | **FIXED** (M11-S: the dispense destination is queued as FAST ATTACK, the plain destination stays as the fallback) |
+| O29 | Artillery on the ATTACK command still shoots low and hits buildings instead of lobbing over them; prefer 45 degrees or more whenever possible | artillery aim | **FIXED** (M11-T: the lob elevation is solved with the game's own trajectory simulation over [45, 89] degrees, the firing cones are widened and an arrived ATTACK keeps the piece engaging) |
+| O30 | Right-click with a builder on a destroyed structure should rebuild it | input, construction | **FIXED** (M11-U: the mod remembers its own lost buildings; a builder right-clicked on the ruin re-places the same structure, spot and yaw) |
+| O31 | Right-click with a builder on a friendly unit should repair it slowly | input, repair | **FIXED** (M11-V: the damaged structure becomes the builder's pinned repair target and the base game's 5 s repair tick heals it) |
+| O32 | The mouse schema: middle button never selects or opens menus, the wheel only scrolls and tilts with a modifier, a middle double click resets the camera to the birds-eye view, left selects, right orders | input, camera, docs | **FIXED** (M11-W: the tilt + birds-eye camera, the wheel no longer selects a unit, the base radial menu is kept shut, and the schema is documented in [ui/wargame-commands.md](ui/wargame-commands.md)) |
 
 ---
 
@@ -763,6 +767,88 @@ mobile-emplacement service has reserved), so a reinforce never leaves its unit s
 
 ---
 
+## O29 - Artillery on ATTACK shoots low instead of lobbing
+
+**Owner report:** "Artillery on attack command still shoots low instead of a high trajectory slamming the rounds
+into buildings and other obstacles instead of over them, make them prefer 45 degree plus elevation whenever
+possible."
+
+**Cause:** three limits, all of them in the way of a steep arc:
+- the lob was computed from the base game's *heuristic* effective range (M11-M) and silently gave up outside a
+  narrow band - a target close enough to need more than the 85 degree ceiling, or one where the heuristic's
+  `sin >= 1` test fired, fell back to the base game's flat shot;
+- the turret's **firing cones** clamp an aim vector that leaves the cone back to the cone edge, and the turret only
+  fires within one degree of the aim vector, so a cone built for flat fire turned the lob into a flat shot;
+- an ATTACK waypoint is consumed on arrival, so a piece that had arrived no longer counted as "under an attack
+  order" (M11-J) and stopped acquiring targets at all.
+
+**Fixed in M11-T** (`Core/CommanderArtilleryService.cs`, `Core/CommanderOrderQueueService.cs`):
+- the elevation is solved with the base game's own `Kinematics.TrajectorySim` (the same muzzle speed, drag and
+  gravity the shell obeys): a coarse grid from 45 degrees to the ceiling and a golden-section refine pick the
+  elevation with the smallest predicted miss, accepted when it lands within the target's radius; the base game's
+  analytic high root stays as the fallback when the simulation cannot be run. Solved once per target and range band
+  (cached for 2 s or 25 m of movement);
+- the elevation ceiling is 89 degrees (was 85) and the turret's non-exclusion firing cones are widened to it, so
+  the arc is laid and the piece fires;
+- an arrived ATTACK / FAST ATTACK keeps the unit under an engage order until it is given another order, STOP or a
+  foreign destination, so the piece keeps fighting from where it stands.
+
+---
+
+## O30 - Right-click a builder on a destroyed structure rebuilds it
+
+**Owner request:** "When the player right clicks with a builder onto a destroyed structure make it a repair command
+to rebuild that strucutre."
+
+**Fixed in M11-U** (`Core/CommanderRuinService.cs`, `Core/CommanderStateService.cs`,
+`Core/CommanderInputController.cs`, `Core/CommanderConstructionService.cs`):
+- every peer derives a ruin list from the synced owned buildings (position, yaw and the factory product are cached
+  while the building stands; when the entry disappears and the unit is gone, that becomes a ruin) - host and client
+  agree with no wire change, and only the Commander's own buildings are tracked;
+- a builder right-clicked on a ruin's footprint sends the `RebuildStructure` intent, which is a normal build order
+  at the ruin's position and yaw with the selected builder (full price again, D16; the usual build time and the
+  usual waiting list when no builder is free).
+
+---
+
+## O31 - Right-click a builder on a friendly unit repairs it
+
+**Owner request:** "If the player right clicks a builder onto a friendly unit the builder should repair it slowly."
+
+**Fixed in M11-V** (`Core/CommanderRepairOrderService.cs`, `Units/CommanderRepairPatches.cs`):
+- the right-click on a damaged friendly structure (any `IRepairable` that needs repair) sends the `RepairUnit`
+  intent; the server pins the structure as that builder's repair target, clears what the builder was doing, makes
+  the repairer pick the target at once and drives the builder to the repair position - re-issuing the drive every
+  6 s while it is out of range;
+- the repair itself is the base game's own: one pass every five seconds at the repairer's own rate, which is why
+  it is slow. A structure hit in the last 30 seconds is refused (`Building.IsRepairable`), so a pinned builder
+  cannot out-heal incoming fire;
+- the pin ends when the structure is repaired or destroyed, when the builder is given another order or STOP.
+
+---
+
+## O32 - The mouse contract (M11-W)
+
+**Owner request:** "Middle mouse button should not select/open menues, the scroll wheel is only for scrolling and a
+modifier for tilt camera controls. Double klicking middle mouse button should reset the camera into the birds eye
+perspective. Only left mouse button is for selection and deselection (and navigating menues). The right mouse
+button is for issuing orders to units on the map. Standardize this command schema and document it in the docs."
+
+**Fixed in M11-W** (`Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`,
+`Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs`, `UI/CommanderOverlayUi.cs`) and documented as the
+authoritative table in [ui/wargame-commands.md](ui/wargame-commands.md), decision D50:
+- the wheel over a friendly unit no longer selects it and enters the follow camera (the one place the wheel
+  selected something); the wheel zooms, and with the tilt modifier (Alt by default, `Wheel tilt` in the bindings
+  panel) it tilts the camera;
+- a double middle click resets the camera to the birds-eye view (89 degrees); a second double click returns to the
+  standard perspective;
+- the base game's radial menu / weapon wheel (`RadialMenuMain`, which polls the Rewired "Radial Menu" / "Weapon
+  Wheel" actions the middle button is bound to) is kept shut in Commander mode;
+- left and right keep their single jobs (select/navigate and order) as before; the bindings panel text now states
+  the contract.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -786,7 +872,7 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O28) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
-post-M11-Q owner pass M11-R/M11-S (O27, O28) followed the play-tests after M11-J/M11-K, and the open-issue list is
-closed.
+post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31) and M11-W (O32) followed the
+play-tests after M11-J/M11-K, and the open-issue list is closed.

@@ -313,7 +313,7 @@ internal sealed class CommanderState
     //     and the order kinds FAST ATTACK 5 and REVERSE 6 (M11-H).
     // 13: queued orders carry the target unit id of an "attack this unit" order (M11-C).
     // 14: flares in the snapshot and their intent (M11-E).
-    internal const byte CurrentProtocol = 14;
+    internal const byte CurrentProtocol = 15;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;

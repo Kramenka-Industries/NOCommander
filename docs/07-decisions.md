@@ -34,6 +34,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
 | D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (the first click waits 0.8 s for a second one; double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
 | D49 | Own factories are clickable, reinforcements travel by FAST ATTACK | A Commander-controlled factory (own or tasked) is selectable and marked so its `PAUSE` / `RESUME` switch is reachable; a unit dispensed by the reinforce menu is sent to its point with a FAST ATTACK order, a plain destination only as the fallback |
+| D50 | The mouse contract | Left selects, deselects and works the menus; right issues orders to units on the map; the middle button is camera only (drag rotates, double click resets to the birds-eye view) and never selects or opens a menu; the wheel scrolls, and with the tilt modifier tilts the camera - it never selects a unit. Builder right-clicks: a ruin rebuilds it, a damaged structure repairs it. Artillery lobs 45 degrees or more on ATTACK too |
 
 ## Decisions in detail
 
@@ -660,6 +661,39 @@ Consequences:
   road network and stops to engage contacts on the way, with the same marker and synced queue entry as a
   hand-issued order. The plain destination stays as the fallback when the queue refuses the unit, so a reinforce
   never strands a unit at the depot.
+
+### D50 - The mouse contract, the builder right-clicks and the artillery arc
+
+> "Artillery on attack command still shoots low instead of a high trajectory slamming the rounds into buildings and
+> other obstacles instead of over them, make them prefer 45 degree plus elevation whenever possible." / "When the
+> player right clicks with a builder onto a destroyed structure make it a repair command to rebuild that
+> strucutre." / "If the player right clicks a builder onto a friendly unit the builder should repair it slowly." /
+> "Middle mouse button should not select/open menues, the scroll wheel is only for scrolling and a modifier for
+> tilt camera controls. Double klicking middle mouse button should reset the camera into the birds eye perspective.
+> Only left mouse button is for selection and deselection (and navigating menues). The right mouse button is for
+> issuing orders to units on the map. Standardize this command schema and document it in the docs."
+
+Consequences:
+
+- **One job per mouse button** (the authoritative table is [ui/wargame-commands.md](ui/wargame-commands.md)): left
+  selects and works the menus, right issues orders on the map, the middle button is camera-only (drag rotates,
+  double click snaps to the birds-eye view), the wheel scrolls and - with the tilt modifier - tilts the camera. Two
+  behaviours were dropped because they broke that rule: the wheel over a friendly unit no longer selects it and
+  enters the follow camera (the FOLLOW cell and Space still do), and the base game's radial menu / weapon wheel is
+  kept shut in Commander mode so a middle click can never open it.
+- **The tilt is part of the perspective** instead of a fixed pitch that snapped back: the wheel + modifier moves the
+  pitch between 20 degrees and the birds-eye view (89 degrees), and a middle double click toggles the birds-eye
+  view and the standard 62 degree perspective.
+- **A builder right-click is a structure order**: on a ruin of a Commander building it rebuilds that building on the
+  same spot and yaw for its full price again; on a damaged friendly structure it pins that structure as the
+  builder's repair target, drives it there and lets the base game's own repair tick (one pass per five seconds)
+  heal it. Any other right-click stays a move order, and a builder ordered to repair or rebuild drops what it was
+  doing (a build order, a move, a disband drive).
+- **Artillery prefers the steep arc on every engage order** - ATTACK and FAST ATTACK as well as FIRE POS. The lob
+  elevation is solved with the base game's own trajectory simulation over [45 degrees, the turret's ceiling], the
+  turret's elevation limit is raised to 89 degrees and its firing cones are widened (exclusion cones kept) so the
+  arc is actually laid and the piece still fires; a piece that arrives at the end of an ATTACK keeps engaging from
+  where it stands instead of silently holding fire.
 
 ## Deletion policy
 

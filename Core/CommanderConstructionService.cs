@@ -87,7 +87,8 @@ internal static class CommanderConstructionService
         string productKey,
         GlobalPosition groundPosition,
         float yawDegrees,
-        out string error)
+        out string error,
+        uint builderId = 0u)
     {
         if (hq == null || hq.faction == null)
         {
@@ -126,7 +127,24 @@ internal static class CommanderConstructionService
             return false;
         }
 
-        TryFindNearestBuilder(hq, groundPosition.ToLocalPosition(), out Unit builder, out _);
+        // A rebuild ordered by right-clicking a ruin carries the selected builder (M11-U); every other order lets
+        // the closest free builder answer it. A named builder that is no longer usable is simply not passed on and
+        // the wait list picks the closest one instead of refusing the order.
+        Unit builder = null!;
+        if (builderId != 0u
+            && new PersistentID { Id = builderId }.TryGetUnit(out Unit chosen)
+            && chosen != null
+            && !chosen.disabled
+            && IsBuilder(chosen)
+            && CommanderGameAccess.IsFriendlyUnit(chosen, hq)
+            && CommanderBuildOrderService.IsBuilderAvailable(chosen))
+        {
+            builder = chosen;
+        }
+        else
+        {
+            TryFindNearestBuilder(hq, groundPosition.ToLocalPosition(), out builder, out _);
+        }
 
         float cost = CommanderFactoryCatalog.GetBuildCost(buildingKey);
         string buildingLabel = CommanderFactoryCatalog.GetBuildingLabel(buildingKey);

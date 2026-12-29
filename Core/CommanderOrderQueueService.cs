@@ -91,6 +91,14 @@ internal static class CommanderOrderQueueService
     }
 
     private static readonly Dictionary<uint, UnitQueue> queues = new();
+
+    /// <summary>
+    /// Units that reached the end of an ATTACK / FAST ATTACK order and are holding there (M11-T): the waypoint is
+    /// consumed on arrival, so without this the unit would no longer count as "under an attack order" and a
+    /// Commander-owned artillery piece would hold its fire the moment it arrived (M11-J gates its target search on
+    /// an engage order). Cleared by the next order, STOP, or any foreign destination.
+    /// </summary>
+    private static readonly HashSet<uint> arrivedAttackers = new();
     private static readonly List<uint> staleScratch = new();
     private static readonly List<FactionHQ> changedHqScratch = new();
     private static readonly List<Unit> unitScratch = new();
@@ -257,6 +265,8 @@ internal static class CommanderOrderQueueService
             CommanderDisbandService.CancelDestroy(unitId);
             CommanderDisbandService.CancelDisband(unitId);
             CommanderBuildOrderService.ReleaseBuilderForUnit(unitId, holdForPlayer: true);
+            CommanderRepairOrderService.Cancel(unitId);
+            arrivedAttackers.Remove(unitId);
 
             if (queues.Remove(unitId))
             {
@@ -306,6 +316,7 @@ internal static class CommanderOrderQueueService
 
         queues.Remove(unitId);
         ClearTransportMode(unitId);
+        arrivedAttackers.Remove(unitId);
         if (queue.Hq != null)
         {
             SyncState(queue.Hq);
@@ -509,6 +520,12 @@ internal static class CommanderOrderQueueService
         else
         {
             ApplyArrival(unit, head);
+            if (IsEngagementOrder(head.Kind))
+            {
+                // The waypoint is done but the piece keeps fighting from where it stands: the hold-at-the-end of an
+                // ATTACK still counts as an engage order (M11-T).
+                arrivedAttackers.Add(unit.persistentID.Id);
+            }
         }
 
         ClearTransportMode(unit);
@@ -768,8 +785,10 @@ internal static class CommanderOrderQueueService
             return false;
         }
 
-        // Any order given to a unit cancels the destroy grace period it may be under (M11-G, D41).
+        // Any order given to a unit cancels the destroy grace period it may be under (M11-G, D41) and a repair order
+        // it was given by hand (M11-V).
         CommanderDisbandService.CancelDestroy(unitId);
+        CommanderRepairOrderService.Cancel(unitId);
 
         if (!queues.TryGetValue(unitId, out UnitQueue? queue))
         {
@@ -778,6 +797,7 @@ internal static class CommanderOrderQueueService
         }
 
         queue.Hq = hq;
+        arrivedAttackers.Remove(unitId);
         if (!append)
         {
             // A replaced plan drops the previous head's transport mode; the new head sets its own below.
@@ -857,15 +877,33 @@ internal static class CommanderOrderQueueService
     /// </summary>
     internal static bool HasEngageOrder(uint unitId)
     {
-        if (unitId == 0u || !queues.TryGetValue(unitId, out UnitQueue? queue) || queue.Orders.Count == 0)
+        if (unitId == 0u)
         {
             return false;
         }
 
-        QueuedOrder head = queue.Orders[0];
-        return head.TargetUnitId != 0u
-            || head.Kind == (byte)CommanderOrderKind.Attack
-            || head.Kind == (byte)CommanderOrderKind.FastAttack;
+        if (queues.TryGetValue(unitId, out UnitQueue? queue) && queue.Orders.Count > 0)
+        {
+            QueuedOrder head = queue.Orders[0];
+            return head.TargetUnitId != 0u
+                || head.Kind == (byte)CommanderOrderKind.Attack
+                || head.Kind == (byte)CommanderOrderKind.FastAttack;
+        }
+
+        // The hold at the end of an arrived ATTACK / FAST ATTACK keeps the unit engaged (M11-T): the piece stays
+        // free to acquire and fire at whatever comes into its arc. The flag dies with the unit or the hold.
+        if (!arrivedAttackers.Contains(unitId))
+        {
+            return false;
+        }
+
+        if (!new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
+        {
+            arrivedAttackers.Remove(unitId);
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -895,6 +933,7 @@ internal static class CommanderOrderQueueService
     /// <summary>Drops a unit's queue outright, without a snapshot: the unit is gone (destroyed, M11-G).</summary>
     internal static void Forget(uint unitId)
     {
+        arrivedAttackers.Remove(unitId);
         if (queues.Remove(unitId))
         {
             ClearTransportMode(unitId);
@@ -904,6 +943,7 @@ internal static class CommanderOrderQueueService
     internal static void ResetSession()
     {
         queues.Clear();
+        arrivedAttackers.Clear();
         staleScratch.Clear();
         changedHqScratch.Clear();
         unitScratch.Clear();

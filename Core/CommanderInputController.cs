@@ -411,6 +411,27 @@ internal sealed class CommanderInputController
             return;
         }
 
+        // Right-click with a builder on a destroyed Commander building is a rebuild order (M11-U): the same
+        // structure, the same spot and yaw, the builder that was selected raising it again for its price.
+        if (selectionService.TryGetSelectedBuilder(out Unit repairBuilder))
+        {
+            uint builderId = repairBuilder.persistentID.Id;
+            if (CommanderGameAccess.TryRaycastWorldPosition(mousePosition, out GlobalPosition hitPoint)
+                && CommanderRuinService.TryGetRuinAt(hitPoint.ToLocalPosition(), out CommanderRuinService.Ruin ruin))
+            {
+                CommanderStateService.RequestRebuildStructure(ruin.BuildingKey, ruin.ProductKey, ruin.Position, ruin.Yaw, builderId);
+                return;
+            }
+
+            // Right-click with a builder on a damaged friendly structure is a repair order (M11-V): the builder
+            // drives there and the base game's own repair tick heals it slowly.
+            if (CommanderGameAccess.TryRaycastFriendlyRepairable(mousePosition, CommanderGameAccess.GetLocalHq(), out Unit damaged))
+            {
+                CommanderStateService.RequestRepairUnit(builderId, damaged.persistentID.Id);
+                return;
+            }
+        }
+
         // Right-click on an enemy is an "attack this unit" order, not a move (M11-C, O6).
         if (CommanderGameAccess.TryRaycastHostileUnit(mousePosition, CommanderGameAccess.GetLocalHq(), out Unit hostile))
         {
