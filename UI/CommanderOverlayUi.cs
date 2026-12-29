@@ -17,7 +17,6 @@ internal sealed class CommanderOverlayUi
     private readonly CommanderRadarService radarService;
     private readonly CommanderMobileEmplacementService mobileEmplacementService;
     private readonly CommanderRepairService repairService;
-    private readonly CommanderDirectPathService directPathService;
     private readonly CommanderNavalPurchaseService navalPurchaseService;
     private readonly CommanderNavalPurchaseUi navalPurchaseUi;
     private readonly CommanderWorldMarkerRenderer worldMarkerRenderer;
@@ -55,7 +54,6 @@ internal sealed class CommanderOverlayUi
         CommanderRadarService radarService,
         CommanderMobileEmplacementService mobileEmplacementService,
         CommanderRepairService repairService,
-        CommanderDirectPathService directPathService,
         CommanderNavalPurchaseService navalPurchaseService,
         Action exitCommander)
     {
@@ -66,7 +64,6 @@ internal sealed class CommanderOverlayUi
         this.radarService = radarService;
         this.mobileEmplacementService = mobileEmplacementService;
         this.repairService = repairService;
-        this.directPathService = directPathService;
         this.navalPurchaseService = navalPurchaseService;
         this.exitCommander = exitCommander;
         navalPurchaseUi = new CommanderNavalPurchaseUi(navalPurchaseService);
@@ -74,7 +71,7 @@ internal sealed class CommanderOverlayUi
             selectionService,
             moveService,
             spawnService);
-        selectionCard = new CommanderSelectionCard(selectionService, directPathService);
+        selectionCard = new CommanderSelectionCard(selectionService);
         groupCard = new CommanderGroupCard(selectionService);
         buildService = new CommanderBuildService();
         buildMenu = new CommanderBuildMenu(buildService);
@@ -84,7 +81,6 @@ internal sealed class CommanderOverlayUi
         commandCard = new CommanderCommandCard(
             selectionService,
             moveService,
-            directPathService,
             radarService,
             repairService,
             mobileEmplacementService,

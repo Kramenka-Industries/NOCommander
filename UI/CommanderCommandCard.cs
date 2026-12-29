@@ -33,7 +33,6 @@ internal sealed class CommanderCommandCard
 
     private readonly CommanderSelectionService selectionService;
     private readonly CommanderMoveService moveService;
-    private readonly CommanderDirectPathService directPathService;
     private readonly CommanderRadarService radarService;
     private readonly CommanderRepairService repairService;
     private readonly CommanderMobileEmplacementService mobileEmplacementService;
@@ -48,7 +47,6 @@ internal sealed class CommanderCommandCard
     internal CommanderCommandCard(
         CommanderSelectionService selectionService,
         CommanderMoveService moveService,
-        CommanderDirectPathService directPathService,
         CommanderRadarService radarService,
         CommanderRepairService repairService,
         CommanderMobileEmplacementService mobileEmplacementService,
@@ -59,7 +57,6 @@ internal sealed class CommanderCommandCard
     {
         this.selectionService = selectionService;
         this.moveService = moveService;
-        this.directPathService = directPathService;
         this.radarService = radarService;
         this.repairService = repairService;
         this.mobileEmplacementService = mobileEmplacementService;
@@ -444,26 +441,26 @@ internal sealed class CommanderCommandCard
             enabled: hasCommandable);
 
         // Console orders (M11-B, D40/U15): ATTACK Q, FIRE POS T, MOVE FAST F. Each one asks for a target point at the
-        // cursor (FIRE POS also an area radius on the wheel) and Shift+send queues it behind the current orders.
+        // cursor (FIRE POS a fixed-size area) and Shift+send queues it behind the current orders.
         bool hasGround = hasCommandable && HasCommandableGroundUnit();
         Add(
             "ATTACK",
             "Q",
-            "Attack-move: advance to the point and engage anything spotted on the way; hold position on arrival (Q). Shift sends it as the next queued order.",
+            "Attack-move: advance to the point, stop and engage anything spotted on the way, resume when clear, hold position on arrival (Q). Shift sends it as the next queued order.",
             () => orderTargetService.Begin(CommanderOrderKind.Attack),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.Attack);
         Add(
             "FIRE POS",
             "T",
-            "Designate an area: the unit moves into the circle, holds and engages there. The mouse wheel sizes the circle (T).",
+            "Designate a fixed 80 m area: the unit moves into the circle, holds and engages there (T). Shift sends it as the next queued order.",
             () => orderTargetService.Begin(CommanderOrderKind.FirePos),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.FirePos);
         Add(
             "MOVE FAST",
             "F",
-            "Fast road move to the point: travel by the road network, restoring the unit's own road setting afterwards (F).",
+            "Fast road move to the point: travel by the base game's road network instead of across country (F). Shift sends it as the next queued order.",
             () => orderTargetService.Begin(CommanderOrderKind.MoveFast),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.MoveFast);
@@ -482,20 +479,8 @@ internal sealed class CommanderCommandCard
             moveService.ResumeAiForSelectedUnits,
             enabled: hasCommandable);
 
-        bool canRoad = focused != null
-            && directPathService.CanConfigure(focused)
-            && !CommanderMobileEmplacementService.IsReservedHauler(focused);
-        bool roadBlocked = canRoad && directPathService.IsEnabled(focused);
-        // No hotkey: keeping a unit off the roads is a state toggle, not an action command.
-        Add(
-            roadBlocked ? "ROAD OFF" : "ROAD ON",
-            string.Empty,
-            canRoad
-                ? "Let this unit use the base game's road network, or drive straight across country."
-                : "Select one friendly ground vehicle to change its road setting.",
-            directPathService.ToggleFocusedUnit,
-            enabled: canRoad,
-            selected: roadBlocked);
+        // There is no ROAD cell any more (O1, D41): the transport mode is implicit in the order - a plain move
+        // drives across country, MOVE FAST travels by the road network - so there is nothing to toggle by hand.
 
         // Pinning is gone: control groups (Ctrl+0-9) do the job and the group card shows them. Delete stays.
         Add(

@@ -10,6 +10,10 @@ namespace NuclearOptionCommander;
 /// the head of a queue is ever handed to the game; the next entry is applied when the unit reaches the current one
 /// (or that entry times out).
 ///
+/// <para>M11-F adds the two behaviours the head carries: an ATTACK holds its ground while the unit is engaging a
+/// contact and resumes when the area is clear, and the transport mode (across country or by the road network) is
+/// part of the order instead of a per-unit setting.</para>
+///
 /// <para>Server only (D2): the client sends a <c>QueueOrder</c> / <c>ClearOrders</c> intent with the unit ids and
 /// the server owns the loop, which also means a host and a client get identical behaviour and a queue survives the
 /// issuing player leaving. The queue is mirrored into <see cref="CommanderState.OrderQueues"/> so a client draws
@@ -36,6 +40,12 @@ internal static class CommanderOrderQueueService
     /// </summary>
     private const float OrderTimeoutSeconds = 240f;
 
+    /// <summary>
+    /// How long an attack-move waits after the last contact before it resumes (M11-F). Longer than a reload, so a
+    /// tank does not creep forward between two shots, and short enough that a cleared area moves on promptly.
+    /// </summary>
+    private const float EngagementGraceSeconds = 3f;
+
     private sealed class QueuedOrder
     {
         internal byte Kind;
@@ -46,6 +56,12 @@ internal static class CommanderOrderQueueService
 
         /// <summary>When this entry was handed to the unit; 0 while it has not been applied yet.</summary>
         internal float AppliedAt;
+
+        /// <summary>True while an attack-move is stopped and holding because the unit is engaging something.</summary>
+        internal bool Paused;
+
+        /// <summary>When the unit was last seen engaging, so the grace window can be measured from it.</summary>
+        internal float LastEngagedAt;
     }
 
     private sealed class UnitQueue
@@ -60,12 +76,7 @@ internal static class CommanderOrderQueueService
     private static readonly List<Unit> unitScratch = new();
     private static readonly List<CommanderMoveService.MoveTarget> targetScratch = new();
 
-    /// <summary>
-    /// The road setting a MOVE FAST order overrode, per unit id: the queue restores it when the order finishes.
-    /// </summary>
-    private static readonly Dictionary<uint, bool> pathOverrides = new();
-
-    /// <summary>Default radius of a FIRE POS area when the caller does not give one.</summary>
+    /// <summary>Fixed radius of a FIRE POS area (M11-F: the wheel sizing is gone, the area is not player-sized).</summary>
     private const float DefaultFirePosRadiusMeters = 80f;
     private static float nextTickAt;
 
@@ -205,7 +216,7 @@ internal static class CommanderOrderQueueService
 
             if (queues.Remove(unitId))
             {
-                RestorePathOverride(unitId);
+                ClearTransportMode(unitId);
                 changed = true;
             }
         }
@@ -242,15 +253,15 @@ internal static class CommanderOrderQueueService
             return;
         }
 
-        // Re-applying the waypoint the unit is already driving to (the ROAD toggle does exactly that) is not a
-        // foreign order, so the rest of the plan survives.
+        // Re-applying the waypoint the unit is already driving to (the base game re-issuing the current
+        // destination, a mod path change) is not a foreign order, so the rest of the plan survives.
         if (queue.Orders.Count > 0 && CommanderGameAccess.ApproximatelyEqual(queue.Orders[0].Position, destination, 5f))
         {
             return;
         }
 
         queues.Remove(unitId);
-        RestorePathOverride(unitId);
+        ClearTransportMode(unitId);
         if (queue.Hq != null)
         {
             SyncState(queue.Hq);
@@ -372,7 +383,7 @@ internal static class CommanderOrderQueueService
             }
 
             queues.Remove(unitId);
-            RestorePathOverride(unitId);
+            ClearTransportMode(unitId);
         }
 
         for (int i = 0; i < changedHqScratch.Count; i++)
@@ -382,8 +393,9 @@ internal static class CommanderOrderQueueService
     }
 
     /// <summary>
-    /// Advances one unit's queue by one entry at most: applies the head when it has not been handed over yet, pops
-    /// it on arrival or timeout and applies the next. Returns false when the unit has no orders left.
+    /// Advances one unit's queue by one entry at most: applies the head when it has not been handed over yet, pauses
+    /// it while the unit is engaging, pops it on arrival or timeout and applies the next. Returns false when the
+    /// unit has no orders left.
     /// </summary>
     private static bool Advance(UnitQueue queue, Unit unit, out bool headConsumed)
     {
@@ -392,6 +404,13 @@ internal static class CommanderOrderQueueService
         if (head.AppliedAt <= 0f)
         {
             ApplyHead(queue, unit);
+            return true;
+        }
+
+        // An attack-move that meets a contact stops and fights instead of driving past it (M11-F, owner report).
+        // While it is paused neither the arrival test nor the entry timeout runs: the waypoint simply waits.
+        if (IsEngagementOrder(head.Kind) && TickEngagement(unit, head))
+        {
             return true;
         }
 
@@ -421,7 +440,7 @@ internal static class CommanderOrderQueueService
             ApplyArrival(unit, head);
         }
 
-        RestorePathOverride(unit.persistentID.Id);
+        ClearTransportMode(unit);
         queue.Orders.RemoveAt(0);
         headConsumed = true;
         if (queue.Orders.Count == 0)
@@ -431,6 +450,56 @@ internal static class CommanderOrderQueueService
 
         ApplyHead(queue, unit);
         return true;
+    }
+
+    /// <summary>True for the orders that stop and fight when they meet an enemy: ATTACK today, FAST ATTACK later.</summary>
+    private static bool IsEngagementOrder(byte kind)
+    {
+        return kind == (byte)CommanderOrderKind.Attack;
+    }
+
+    /// <summary>
+    /// The stop-and-engage state machine of one attack-move (M11-F, owner report): while the unit reports a target
+    /// or recent firing it holds position; once nothing has been reported for the grace window it resumes to its
+    /// waypoint - and gets the grace time back so a long fight cannot time the order out. Returns true while the
+    /// entry is paused, i.e. must not be advanced this tick.
+    /// </summary>
+    private static bool TickEngagement(Unit unit, QueuedOrder head)
+    {
+        if (CommanderGameAccess.IsEngaging(unit))
+        {
+            head.LastEngagedAt = Time.unscaledTime;
+            if (!head.Paused)
+            {
+                head.Paused = true;
+                CommanderGameAccess.SetUnitHoldPosition(unit, true);
+                WithIssueGuard(unit, () => StopInPlace(unit));
+            }
+
+            return true;
+        }
+
+        if (!head.Paused)
+        {
+            return false;
+        }
+
+        if (Time.unscaledTime - head.LastEngagedAt < EngagementGraceSeconds)
+        {
+            // Inside the grace window: stay put a moment longer, so a reload does not restart the march.
+            return true;
+        }
+
+        head.Paused = false;
+        CommanderGameAccess.SetUnitHoldPosition(unit, false);
+        head.AppliedAt = Time.unscaledTime;
+        WithIssueGuard(unit, () =>
+        {
+            // Re-apply the waypoint under the current transport mode; the pause cost the unit no travel time.
+            ApplyTransportMode(unit, head);
+            CommanderGameAccess.TrySetDestination(unit, head.Position);
+        });
+        return false;
     }
 
     /// <summary>
@@ -445,21 +514,31 @@ internal static class CommanderOrderQueueService
             case CommanderOrderKind.Attack:
             case CommanderOrderKind.FirePos:
                 CommanderGameAccess.SetUnitHoldPosition(unit, true);
-
-                // Stopping the unit re-applies a destination at its own position; that is this service acting, not
-                // somebody else taking the unit, so the foreign-order guard is told to ignore it.
-                uint unitId = unit.persistentID.Id;
-                issuingForUnitId = unitId;
-                try
-                {
-                    CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(unit.transform.GlobalPosition(), false);
-                }
-                finally
-                {
-                    issuingForUnitId = 0u;
-                }
-
+                WithIssueGuard(unit, () => StopInPlace(unit));
                 break;
+        }
+    }
+
+    /// <summary>Stops the unit where it is by re-applying its own position as the destination.</summary>
+    private static void StopInPlace(Unit unit)
+    {
+        CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(unit.transform.GlobalPosition(), false);
+    }
+
+    /// <summary>
+    /// Runs a destination write this service owns. The destination patch reads <see cref="issuingForUnitId"/> so a
+    /// write of ours is not mistaken for somebody else taking the unit and does not clear the queue.
+    /// </summary>
+    private static void WithIssueGuard(Unit unit, System.Action action)
+    {
+        issuingForUnitId = unit.persistentID.Id;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            issuingForUnitId = 0u;
         }
     }
 
@@ -481,11 +560,16 @@ internal static class CommanderOrderQueueService
         QueuedOrder head = queue.Orders[0];
         uint unitId = unit.persistentID.Id;
         CommanderGameAccess.SetUnitHoldPosition(unit, false);
-        ApplyPathOverride(unitId, unit, head);
+        head.Paused = false;
+        head.LastEngagedAt = 0f;
+
+        // The mode is set before the destination so the very first pathfinder run already uses it; the destination
+        // write runs under the guard so the destination patch does not read it as somebody else taking the unit.
         issuingForUnitId = unitId;
         bool applied;
         try
         {
+            ApplyTransportMode(unit, head);
             applied = CommanderGameAccess.TrySetDestination(unit, head.Position);
         }
         finally
@@ -520,8 +604,8 @@ internal static class CommanderOrderQueueService
         queue.Hq = hq;
         if (!append)
         {
-            // A replaced plan gives back whatever a MOVE FAST order had overridden.
-            RestorePathOverride(unitId);
+            // A replaced plan drops the previous head's transport mode; the new head sets its own below.
+            ClearTransportMode(unit);
             queue.Orders.Clear();
         }
         else if (queue.Orders.Count >= CommanderState.MaxOrdersPerUnit)
@@ -547,44 +631,38 @@ internal static class CommanderOrderQueueService
     }
 
     /// <summary>
-    /// A MOVE FAST order travels by road (M11-B): the direct path is switched off for the unit until the order
-    /// finishes, and the setting it had is remembered so it can be given back.
+    /// The transport mode is part of the order (O1, D41): MOVE FAST travels by the base game's road network, every
+    /// other ground order drives across country. There is no persistent per-unit setting any more - the mode is set
+    /// when the head is handed to the unit and cleared when the entry ends.
     /// </summary>
-    private static void ApplyPathOverride(uint unitId, Unit unit, QueuedOrder order)
+    private static void ApplyTransportMode(Unit unit, QueuedOrder order)
     {
-        if (order.Kind != (byte)CommanderOrderKind.MoveFast || pathOverrides.ContainsKey(unitId))
-        {
-            return;
-        }
-
-        if (CommanderDirectPathService.TryGetDirectPath(unit, out bool hadDirectPath) && hadDirectPath)
-        {
-            if (CommanderDirectPathService.TrySetDirectPath(unit, false))
-            {
-                pathOverrides[unitId] = hadDirectPath;
-            }
-        }
+        bool useRoads = order.Kind == (byte)CommanderOrderKind.MoveFast;
+        CommanderDirectPathService.TrySetCrossCountry(unit, !useRoads);
     }
 
-    /// <summary>Gives a unit its own road setting back after a MOVE FAST order (or when its plan is dropped).</summary>
-    private static void RestorePathOverride(uint unitId)
+    /// <summary>
+    /// Back to the base game's own travel (the road network) once the ordered travel is over. Nothing has to be
+    /// re-applied: the mode only matters for the next pathfinder run, and at this point the unit either arrived or
+    /// its plan is gone.
+    /// </summary>
+    private static void ClearTransportMode(Unit unit)
     {
-        if (!pathOverrides.TryGetValue(unitId, out bool hadDirectPath))
-        {
-            return;
-        }
+        CommanderDirectPathService.TrySetCrossCountry(unit, false);
+    }
 
-        pathOverrides.Remove(unitId);
-        if (hadDirectPath && new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null)
+    /// <summary>The same, from a unit id where only the id is known (queue drop, foreign order, dead unit).</summary>
+    private static void ClearTransportMode(uint unitId)
+    {
+        if (new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null && !unit.disabled)
         {
-            CommanderDirectPathService.TrySetDirectPath(unit, true);
+            ClearTransportMode(unit);
         }
     }
 
     internal static void ResetSession()
     {
         queues.Clear();
-        pathOverrides.Clear();
         staleScratch.Clear();
         changedHqScratch.Clear();
         unitScratch.Clear();

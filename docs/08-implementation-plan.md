@@ -28,8 +28,8 @@ synced state model and its transport come first, because every later service is 
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
-| M11-F | Order behaviour: ATTACK and FAST ATTACK hold while engaged and resume when clear; the road toggle is deleted and the transport mode is set per order (O5, O1) | **next** | The pause/resume mechanism every later order reuses, and it frees the grid slot the console layout needs | D40, D41 |
-| M11-G | Console layout: 3 wide by 4 tall card with the contextual row (BUILD, RADAR ON/OFF, DISBAND+DEL) and a hotkey badge (O2, O9) | pending | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
+| M11-F | Order behaviour: ATTACK holds while engaged and resumes when clear; the road toggle is deleted and the transport mode is set per order (O5, O1); FIRE POS radius fixed (O3 part) | **done** | The pause/resume mechanism every later order reuses, and it frees the grid slot the console layout needs | D40, D41 |
+| M11-G | Console layout: 3 wide by 4 tall card with the contextual row (BUILD, RADAR ON/OFF, DISBAND+DEL) and a hotkey badge (O2, O9) | **next** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
 | M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8); protocol **11** | pending | Reuses M11-F's pause/resume and the road override | D40, D41 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **12** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
 | M11-D | `I` unit information panel, game data only (O12) | pending | Independent UI slice, no dependency on the others | D40, D41 |
@@ -166,33 +166,41 @@ pending with its waiting message; bringing a builder within 5 km starts the wait
 far builder still works; changing `BuilderAssignRangeMeters` moves the limit; a jackknife and a CEV finish the same
 building in visibly different times, and changing `BuilderReferenceRepairRate` scales both.
 
-## Next milestone - M11-F
+## M11-F delivered - order behaviour: stop and engage, transport mode per order
+
+Two owner reports that turned out to be one mechanism (O5, O1): an attack-move that never stopped for a contact, and
+a road toggle that had no business being a per-unit setting once the order itself says how the unit travels. The
+FIRE POS wheel claim (O3) went with them because it was the same kind of thing - the wheel is the camera zoom.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Engagement test | `Core/CommanderGameAccess.cs` | `IsEngaging(unit)`: any weapon station of the unit reports a non-disabled `GetStationTarget()`, or the base game's own `Unit.RecentlyFired` window (its weapon-state mask or a shot in the last 3 s) says it is fighting. Public game API only - no new reflection |
+| Stop and engage | `Core/CommanderOrderQueueService.cs` | `Advance` hands an ATTACK head to `TickEngagement` first: while the unit is engaging it **stops and holds position**, and while it is paused neither the arrival test nor the 240 s entry timeout runs, so a long fight cannot drop the order. After 3 s with no target reported (`EngagementGraceSeconds`, longer than a reload so a tank does not creep between shots) the hold is released, the waypoint is re-applied and the entry gets its travel time back. A paused entry never reaches `ApplyArrival`, so the pause hold and the arrival hold cannot fight |
+| Transport mode per order | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | the mode is applied when a head is handed to the unit and cleared when the entry ends: MOVE FAST travels by the base game's road network, every other ground order cuts across country. The `pathOverrides` map and the "remember what the unit had" restore are gone - the queue is the only writer and the unit keeps no setting of its own |
+| Road toggle deleted | `UI/CommanderCommandCard.cs`, `Units/CommanderDirectPathService.cs` | the `ROAD ON/OFF` cell, its tooltip and `ToggleFocusedUnit` are deleted (D33); `CommanderDirectPathService` loses its selection dependency and its re-apply helper, keeping only the per-order set and the `PathfindingAgent.Pathfind` patch |
+| Transport mode on the card | `UI/CommanderSelectionCard.cs` | the `road auto/blocked` segment describes the removed setting, so it is replaced: the order line reads `ORDER  MOVE FAST  |  roads` or `ORDER  ATTACK  |  cross-country`, derived from the synced head kind so host and client agree |
+| FIRE POS radius fixed | `Core/CommanderOrderTargetService.cs`, `UI/CommanderCommandCard.cs` | the wheel sizing (and the camera-zoom conflict), the `WHEEL size` ghost label and the tooltip sentence are gone; the area is a fixed 80 m, the ghost reads `LMB send  RMB cancel  SHIFT queues`. The firing half of O3 is still M11-K |
+| Order write guard | `Core/CommanderOrderQueueService.cs` | `WithIssueGuard(unit, ...)` wraps every destination write this service owns (head apply, pause stop, arrival stop), so the `ServerSetDestination` patch never reads one of ours as a foreign order |
+
+Acceptance (in game): attack-move a tank column through an enemy - the tanks stop, hold and shoot for as long as
+the contact lasts and resume to the ordered point on their own, and the selection card still names the order
+throughout. No ROAD cell on any card; a plain move drives across country, MOVE FAST uses the roads, and after the
+order finishes the unit is back on the base game's own travel. Pressing `T` shows a fixed 80 m circle and the mouse
+wheel zooms the camera instead of resizing it.
+
+## Next milestone - M11-G
 
 Owner reports collected after M11-B (O1-O7) and the cross-check of [ui/wargame-commands.md](ui/wargame-commands.md)
 against the code (O8-O13) are tracked in [09-open-issues.md](09-open-issues.md); design questions are answered in
-D41 and the work is the [M11 remaining slices](#m11-remaining-slices-f-to-k) below. **M11-F is next**: the
-stop-and-engage pause/resume that FAST ATTACK, REVERSE and the attack-an-enemy order all reuse, plus the road
-toggle removal (O5, O1).
+D41 and the work is the [M11 remaining slices](#m11-remaining-slices-g-to-k) below. **M11-G is next**: the 3 wide
+by 4 tall command card with its contextual row (BUILD, RADAR ON/OFF, one merged DISBAND/DEL) and the hotkey badge
+(O2, O9) - FAST ATTACK and REVERSE have nowhere to sit in a 3x3 grid.
 
-## M11 remaining slices (F to K)
+## M11 remaining slices (G to K)
 
-The open issues split into slices by what they share: one behaviour mechanism (M11-F), one layout (M11-G), one kind
-list (M11-H), one wire field (M11-C), and then the three that each stand alone (M11-D, M11-E, M11-J/M11-K). Protocol
-goes **11** (order kinds), **12** (order target unit id), **13** (flares) - see D41.
-
-### M11-F - Order behaviour (O5, O1)
-
-| Piece | Where | Rule |
-| --- | --- | --- |
-| Engagement test | `Core/CommanderGameAccess.cs`, `Core/CommanderOrderQueueService.cs` | a queued ATTACK (later also FAST ATTACK and an attack-this-unit order) is *paused* while the unit has a non-disabled target on any weapon station (`WeaponStation.GetStationTarget()`) or `Unit.RecentlyFired` inside a short window; the reflection readers join the existing `SetUnitHoldPosition` family |
-| Pause and resume | `Core/CommanderOrderQueueService.cs` | pause = stop + hold position under the existing `issuingForUnitId` guard, and it **suspends the 240 s entry timeout** so a long engagement cannot drop the order; resume re-applies the head waypoint once no target has been reported for a ~3 s grace period; a paused entry never reaches `ApplyArrival`, so pause and the arrival hold cannot fight |
-| Transport mode per order | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | MOVE forces cut-across-country, MOVE FAST forces the road network, both restored when the entry ends; the existing `pathOverrides` map becomes the only writer of the setting |
-| Road cell deleted | `UI/CommanderCommandCard.cs`, `UI/CommanderSelectionCard.cs` | the `ROAD ON/OFF` cell and its manual toggle go; the selection card's `road auto/blocked` readout goes or shows the head order's transport mode instead |
-| FIRE POS radius | `Core/CommanderOrderTargetService.cs` | the wheel sizing and the `WHEEL size` ghost label go now (fixed radius, `CommanderState.MaxOrderAreaRadius` stays as the clamp); the firing half is M11-K |
-
-Acceptance: an attack-move column that meets an enemy stops, holds and shoots for as long as the contact lasts, then
-resumes to the ordered point on its own; the selection card still names the head order throughout. No ROAD cell
-anywhere; a plain move crosses country, MOVE FAST travels by road, and no unit keeps a lasting road setting.
+The open issues split into slices by what they share: one behaviour mechanism (M11-F, delivered), one layout
+(M11-G), one kind list (M11-H), one wire field (M11-C), and then the three that each stand alone (M11-D, M11-E,
+M11-J/M11-K). Protocol goes **11** (order kinds), **12** (order target unit id), **13** (flares) - see D41.
 
 ### M11-G - Console layout (O2, O9)
 
@@ -746,7 +754,7 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B and the M9 remainder are delivered; M11-F is next** - see the sections
+- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder and M11-F are delivered; M11-G is next** - see the sections
   at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
   remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -849,7 +857,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | --- | --- |
 | M11-A | Order queue foundation + input cleanup: `CommanderOrderQueueService`, Shift modifier, queue markers, STOP clears queue; unbind conflicting old unit hotkeys; group 0-9 and Shift+Ctrl add; Tab by type; Ctrl+click same type | **delivered**, see the M11-A section at the top |
 | M11-B | Basic orders: ATTACK `Q`, STOP `E`, MOVE FAST `F`, FIRE POS `T` (spike direct ground fire; fallback hold-and-engage circle) | **delivered**, see the M11-B section at the top |
-| M11-F | Order behaviour: ATTACK/FAST ATTACK stop and hold while engaged, then resume; the road toggle deleted, transport mode per order (O5, O1) | planned, see the M11 remaining slices |
+| M11-F | Order behaviour: ATTACK stops and holds while engaged, then resumes; the road toggle deleted, transport mode per order (O5, O1) | **delivered**, see the M11-F section at the top |
 | M11-G | Console layout: 3x4 grid with the contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL) and a hotkey badge (O2, O9) | planned |
 | M11-H | Advanced orders: FAST ATTACK `R`, REVERSE `G` (O4, O8); protocol 11 | planned |
 | M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 12 | planned |

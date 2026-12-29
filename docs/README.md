@@ -20,7 +20,9 @@ foundation and the input cleanup for the wargame command schema (queued waypoint
 queue, ten control groups 0-9, Shift toggle / Ctrl same-type selection, Tab by type, and the UI-4 unit hotkeys
 unbound so `Q`, `T` and `F` are free). **M11-B is delivered** too: the basic console orders ATTACK `Q`, FIRE POS
 `T` and MOVE FAST `F` on the queue (FIRE POS is the hold-and-engage area order the plan named as the fallback).
-**Next**: the M11 remaining slices M11-F to M11-K. Owner reports collected after M11-B (the road button, the second
+**M11-F is delivered** as well: an ATTACK now stops and holds while it is engaging and resumes when the area is
+clear, and the transport mode is part of the order (MOVE crosses country, MOVE FAST uses the roads) so the ROAD
+toggle is gone. **Next**: the M11 remaining slices M11-G to M11-K. Owner reports collected after M11-B (the road button, the second
 command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
 cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
 flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions

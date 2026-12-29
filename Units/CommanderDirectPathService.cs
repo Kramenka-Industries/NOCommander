@@ -4,22 +4,33 @@ using HarmonyLib;
 
 namespace NuclearOptionCommander;
 
+/// <summary>
+/// Cross-country versus road travel for ground vehicles (M11-B, M11-F): a vehicle in <c>directRouteVehicles</c>
+/// skips the base game's road pathfinding and drives straight at its destination
+/// (<see cref="CommanderDirectPathService.TryApplyShortcut"/>).
+///
+/// <para>The setting is <b>per order</b>, not per unit (O1, D41): the order queue is the only writer - a normal
+/// order drives across country, MOVE FAST travels by the road network - and it clears the setting again when the
+/// order ends, so no unit keeps a road mode of its own and there is no button to toggle by hand.</para>
+/// </summary>
 internal sealed class CommanderDirectPathService
 {
     private static readonly FieldInfo? PathfindingUnitField = AccessTools.Field(typeof(PathfindingAgent), "unit");
 
-    private readonly CommanderSelectionService selectionService;
     private readonly HashSet<GroundVehicle> directRouteVehicles = new();
 
     internal static CommanderDirectPathService? Instance { get; private set; }
 
-    internal CommanderDirectPathService(CommanderSelectionService selectionService)
+    internal CommanderDirectPathService()
     {
-        this.selectionService = selectionService;
         Instance = this;
     }
 
-    internal bool CanConfigure(Unit? unit)
+    /// <summary>
+    /// Whether this unit's travel mode can be set at all: a friendly ground vehicle that is not a trailer (a trailer
+    /// is hauled, never drives its own route).
+    /// </summary>
+    private bool CanConfigure(Unit? unit)
     {
         return unit is GroundVehicle vehicle
             && !vehicle.disabled
@@ -27,30 +38,26 @@ internal sealed class CommanderDirectPathService
             && !CommanderGameAccess.IsTrailerVehicleDefinition(vehicle.definition as VehicleDefinition);
     }
 
-    internal bool IsEnabled(Unit? unit)
-    {
-        return unit is GroundVehicle vehicle && directRouteVehicles.Contains(vehicle);
-    }
-
     /// <summary>
-    /// Forced road / cross-country setting for one unit (M11-B). A MOVE FAST order travels by road, so it forces
-    /// the direct path off for the duration of the order and restores the unit's own setting when it finishes.
-    /// Returns true when the setting actually changed, so the caller knows whether it has to restore anything.
+    /// Transport mode for the order a unit is executing (M11-F): <paramref name="crossCountry"/> true makes it
+    /// cut straight across country, false gives it the base game's road network. Returns true when the setting
+    /// actually changed. Only the pathfinder mode flips here - the caller writes the destination itself, so the
+    /// next pathfinder run already uses the new mode.
     /// </summary>
-    internal static bool TrySetDirectPath(Unit? unit, bool directPath)
+    internal static bool TrySetCrossCountry(Unit? unit, bool crossCountry)
     {
         if (Instance == null || !Instance.CanConfigure(unit) || unit is not GroundVehicle vehicle)
         {
             return false;
         }
 
-        bool wasEnabled = Instance.directRouteVehicles.Contains(vehicle);
-        if (wasEnabled == directPath)
+        bool wasCrossCountry = Instance.directRouteVehicles.Contains(vehicle);
+        if (wasCrossCountry == crossCountry)
         {
             return false;
         }
 
-        if (directPath)
+        if (crossCountry)
         {
             Instance.directRouteVehicles.Add(vehicle);
         }
@@ -59,49 +66,7 @@ internal sealed class CommanderDirectPathService
             Instance.directRouteVehicles.Remove(vehicle);
         }
 
-        ReapplyCurrentDestination(vehicle);
         return true;
-    }
-
-    /// <summary>The direct-path setting of one unit, for the queue to restore after a MOVE FAST order.</summary>
-    internal static bool TryGetDirectPath(Unit? unit, out bool directPath)
-    {
-        directPath = false;
-        if (Instance == null || !Instance.CanConfigure(unit) || unit is not GroundVehicle vehicle)
-        {
-            return false;
-        }
-
-        directPath = Instance.directRouteVehicles.Contains(vehicle);
-        return true;
-    }
-
-    internal void ToggleFocusedUnit()
-    {
-        if (selectionService.SelectedUnits.Count == 0)
-        {
-            return;
-        }
-
-        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
-        {
-            Unit unit = selectionService.SelectedUnits[i];
-
-            if (!CanConfigure(unit)
-                || unit is not GroundVehicle vehicle)
-            {
-                continue;
-            }
-
-            GroundVehicle gveh = (GroundVehicle)unit;
-
-            if (!directRouteVehicles.Remove(gveh))
-            {
-                directRouteVehicles.Add(gveh);
-            }
-
-            ReapplyCurrentDestination(gveh);
-        }
     }
 
     internal void ResetSession()
@@ -125,29 +90,6 @@ internal sealed class CommanderDirectPathService
 
         pathfinder.Shortcut(target);
         return true;
-    }
-
-    internal static void Forget(GroundVehicle? vehicle)
-    {
-        if (Instance != null && vehicle != null)
-        {
-            Instance.directRouteVehicles.Remove(vehicle);
-        }
-    }
-
-    internal static void ReapplyCurrentDestination(GroundVehicle vehicle)
-    {
-        UnitCommand? command = vehicle.UnitCommand;
-        if (command == null)
-        {
-            return;
-        }
-
-        UnitCommand.Command current = command.GetCommandCached();
-        if (current.time > 0f || current.player != null || !current.position.Equals(default(GlobalPosition)))
-        {
-            command.SetDestination(current.position, current.FromPlayer);
-        }
     }
 }
 

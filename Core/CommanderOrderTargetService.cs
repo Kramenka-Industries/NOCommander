@@ -5,18 +5,18 @@ namespace NuclearOptionCommander;
 
 /// <summary>
 /// The target-click step of the console orders ATTACK, FIRE POS and MOVE FAST (M11-B, D40/U15): the player presses
-/// the order's key (or its card cell), the cursor becomes the order's target - a point, or an area whose radius the
-/// wheel sets - and a fresh left click sends it. It follows the same click discipline as building placement and
+/// the order's key (or its card cell), the cursor becomes the order's target - a point, or a fixed-size area for
+/// FIRE POS - and a fresh left click sends it. It follows the same click discipline as building placement and
 /// quick reinforce (U16): one press arms, a separate click confirms, RMB or ESC cancels.
 /// Client-side only: the order itself travels as a <c>QueueOrder</c> intent and the server resolves and queues it.
 /// </summary>
 internal sealed class CommanderOrderTargetService
 {
-    /// <summary>Area radius of a FIRE POS order when it starts, and the step one wheel notch adds.</summary>
-    private const float DefaultAreaRadiusMeters = 80f;
-    private const float WheelRadiusStepMeters = 10f;
-    private const float MinAreaRadiusMeters = 20f;
-    private const float MaxAreaRadiusMeters = 400f;
+    /// <summary>
+    /// Area radius of a FIRE POS order, in metres. Fixed: the wheel sizes nothing (M11-F, owner report - the wheel
+    /// is the camera zoom and a player-sized area is not supported).
+    /// </summary>
+    private const float AreaRadiusMeters = 80f;
 
     private readonly CommanderSelectionService selectionService;
     private readonly List<uint> unitIds = new();
@@ -39,7 +39,7 @@ internal sealed class CommanderOrderTargetService
     /// <summary>True once the primary button was pressed after the mode began (the unit click that picked the card must not place).</summary>
     internal bool ClickArmed => clickArmed;
 
-    /// <summary>Area radius currently selected for a FIRE POS order, in metres; 0 for the point orders.</summary>
+    /// <summary>Area radius of a FIRE POS order in metres; 0 for the point orders.</summary>
     internal float AreaRadius { get; private set; }
 
     internal bool HasPoint { get; private set; }
@@ -57,7 +57,7 @@ internal sealed class CommanderOrderTargetService
         pendingKind = kind;
         clickArmed = false;
         HasPoint = false;
-        AreaRadius = kind == CommanderOrderKind.FirePos ? DefaultAreaRadiusMeters : 0f;
+        AreaRadius = kind == CommanderOrderKind.FirePos ? AreaRadiusMeters : 0f;
     }
 
     internal void Cancel()
@@ -68,7 +68,7 @@ internal sealed class CommanderOrderTargetService
         AreaRadius = 0f;
     }
 
-    /// <summary>Follows the cursor while a target is being picked: arms the confirm click and sizes a FIRE POS area.</summary>
+    /// <summary>Follows the cursor while a target is being picked: arms the confirm click and raycasts the ground point.</summary>
     internal void Tick()
     {
         if (!IsAwaitingTarget)
@@ -81,15 +81,6 @@ internal sealed class CommanderOrderTargetService
         if (CommanderSettings.PrimaryAction.IsDown())
         {
             clickArmed = true;
-        }
-
-        if (pendingKind == CommanderOrderKind.FirePos)
-        {
-            float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(scroll) > 0.01f)
-            {
-                AreaRadius = Mathf.Clamp(AreaRadius + scroll * WheelRadiusStepMeters, MinAreaRadiusMeters, MaxAreaRadiusMeters);
-            }
         }
 
         HasPoint = CommanderGameAccess.TryRaycastWorldPosition(Input.mousePosition, out GlobalPosition point);
@@ -179,7 +170,7 @@ internal sealed class CommanderOrderTargetService
         }
         else if (pendingKind == CommanderOrderKind.FirePos)
         {
-            label = $"{name}  {AreaRadius:0} m  |  LMB send  RMB cancel  WHEEL size";
+            label = $"{name}  {AreaRadius:0} m  |  LMB send  RMB cancel  SHIFT queues";
         }
         else
         {

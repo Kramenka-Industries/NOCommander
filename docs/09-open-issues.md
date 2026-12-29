@@ -11,11 +11,11 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 
 | # | Report | Area | Status |
 | --- | --- | --- | --- |
-| O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **OPEN** - M11-F |
+| O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **FIXED** (M11-F) |
 | O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **OPEN** - M11-G (decided: 3 wide by 4 tall, three contextual cells) |
-| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - wheel/label in M11-F, firing in M11-K |
+| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - the wheel, label and fixed radius are **FIXED** (M11-F), the firing is M11-K |
 | O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **OPEN** - M11-H (decided: `R`, added to the schema) |
-| O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **OPEN** - M11-F |
+| O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** - M11-C |
 | O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
 | O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) - M11-H |
@@ -44,6 +44,11 @@ hand.
 **Work:** delete the cell and the manual toggle; make the queue set the path mode **per order** - MOVE forces direct
 (cross-country) and MOVE FAST forces the road network, both restored when the order finishes (the override plumbing
 already exists). Also revisit the selection card's `road auto/blocked` readout, which describes the removed setting.
+
+**Fixed in M11-F:** the cell, its tooltip and `ToggleFocusedUnit` are deleted; the queue sets the mode per order
+(MOVE FAST = road network, every other ground order = across country) and clears it when the entry ends, so the
+`pathOverrides` map and the "remember what the unit had" restore are gone. The selection card now reads the head
+order's transport mode from the synced kind (`ORDER  MOVE FAST  |  roads`).
 
 ## O2 - A second command-card row, for BUILD
 
@@ -81,6 +86,9 @@ not user-sized from the mouse wheel.
 `Core/CommanderOrderQueueService.cs` `ApplyArrival` sets hold position on arrival, the area is reached when the unit
 is inside the radius). `Core/CommanderOrderTargetService.cs` sizes the area with the mouse wheel and its ghost label
 says `WHEEL size`; the wheel is also the camera zoom binding, so both compete.
+
+**Wheel and label fixed in M11-F:** the area is a fixed 80 m - no wheel handling, no `WHEEL size` label, and the
+card tooltip says so. Only the firing half is left (M11-K).
 
 **Verified in the 0.35.4 assembly (from the M11-B spike):**
 
@@ -137,6 +145,11 @@ unit driving through a contact keeps driving and shoots on the move.
 
 **Today:** `CommanderOrderQueueService.Tick` -> `Advance` only checks distance/timeout to the waypoint; there is no
 "is the unit engaging?" test.
+
+**Fixed in M11-F:** `CommanderGameAccess.IsEngaging` reads `WeaponStation.GetStationTarget()` and the base game's
+`Unit.RecentlyFired`; an ATTACK head pauses (stop + hold) while it reports engaged, suspends the 240 s entry timeout
+for the duration, and resumes to the waypoint 3 s after the last contact, getting the travel time back. The same
+mechanism is what FAST ATTACK (M11-H) and the attack-an-enemy order (M11-C) reuse.
 
 **Work:** add an engagement check per queued ATTACK (and FAST ATTACK) unit - a non-disabled target on any weapon
 station (`WeaponStation.GetStationTarget()`), or `Unit.RecentlyFired` as a fallback - and when it is true stop the
@@ -329,8 +342,8 @@ button, no smoke prefab or network event. Also the prerequisite for the `Space` 
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
 
-1. **M11-F** - O5 (the stop-and-engage pause/resume every later order reuses) and O1 (the road toggle and its cell
-   deleted, transport mode per order), plus the O3 wheel/label removal.
+1. ~~**M11-F**~~ - **delivered**: O5 (the stop-and-engage pause/resume every later order reuses) and O1 (the road
+   toggle and its cell deleted, transport mode per order), plus the O3 wheel/label removal.
 2. **M11-G** - O2 (the 3x4 card with its contextual row) and O9 (verify the ATTACK letter).
 3. **M11-H** - O4 (FAST ATTACK `R`) and O8 (REVERSE `G`, spike first); protocol **11** for the new order kinds.
 4. **M11-C** - O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target unit id
@@ -340,4 +353,4 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 7. **M11-J** - O7 (artillery AI suppression, spike first).
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
 
-The M9 remainder is delivered (builder assignment range and per-builder build speed), so M11-F is the next slice.
+The M9 remainder and M11-F are delivered, so M11-G (the 3x4 card) is the next slice.

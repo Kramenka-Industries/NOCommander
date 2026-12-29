@@ -5,9 +5,10 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The selection readout (U6, U1): identity, hold/road state, health, ammo and the current order for one unit, or a
-/// per-type count summary with combined health for a multi-selection. No portraits - the mod has no unit art and an
-/// empty frame is worse than none. Read-only; the orders live on the command card next to it.
+/// The selection readout (U6, U1): identity, hold state, health, ammo and the current order for one unit - the order
+/// line naming its kind and the transport mode that kind implies (M11-F) - or a per-type count summary with combined
+/// health for a multi-selection. No portraits - the mod has no unit art and an empty frame is worse than none.
+/// Read-only; the orders live on the command card next to it.
 /// </summary>
 internal sealed class CommanderSelectionCard
 {
@@ -15,16 +16,12 @@ internal sealed class CommanderSelectionCard
     private const float BarHeight = 10f;
 
     private readonly CommanderSelectionService selectionService;
-    private readonly CommanderDirectPathService directPathService;
     private readonly StringBuilder builder = new();
     private readonly Dictionary<string, int> typeCounts = new();
 
-    internal CommanderSelectionCard(
-        CommanderSelectionService selectionService,
-        CommanderDirectPathService directPathService)
+    internal CommanderSelectionCard(CommanderSelectionService selectionService)
     {
         this.selectionService = selectionService;
-        this.directPathService = directPathService;
     }
 
     internal void Draw()
@@ -137,19 +134,23 @@ internal sealed class CommanderSelectionCard
             builder.Append("  |  ship");
         }
 
-        builder.Append("  |  road ");
-        builder.Append(IsRoadBlocked(unit) ? "blocked" : "auto");
         GUI.Label(new Rect(x, y, width, 20f), builder.ToString(), CommanderUiTheme.MutedLabel);
 
         y += 20f;
         builder.Clear();
         // Queued orders (M11-A, M11-B): the head is the order the unit is executing and names its kind, the rest
-        // wait their turn.
+        // wait their turn. The transport mode is part of that order (O1, M11-F) - MOVE FAST travels by road, every
+        // other ground order drives across country - so it is read off the synced head kind instead of a unit
+        // setting, which no longer exists.
         int queued = CommanderOrderQueueService.QueuedCount(unit.persistentID.Id);
         byte headKind = CommanderOrderQueueService.HeadOrderKind(unit.persistentID.Id);
         if (queued > 0)
         {
             builder.Append("ORDER  ").Append(CommanderOrderQueueService.OrderKindLabel(headKind));
+            if (unit is GroundVehicle)
+            {
+                builder.Append("  |  ").Append(TransportModeLabel(headKind));
+            }
         }
         else if (CommanderGameAccess.TryGetCurrentCommandPosition(unit, out _))
         {
@@ -295,8 +296,9 @@ internal sealed class CommanderSelectionCard
         return unit is GroundVehicle vehicle && vehicle.NetworkholdPosition;
     }
 
-    private bool IsRoadBlocked(Unit unit)
+    /// <summary>How the head order travels (O1, M11-F): MOVE FAST takes the road network, everything else crosses country.</summary>
+    private static string TransportModeLabel(byte headKind)
     {
-        return directPathService.CanConfigure(unit) && directPathService.IsEnabled(unit);
+        return headKind == (byte)CommanderOrderKind.MoveFast ? "roads" : "cross-country";
     }
 }

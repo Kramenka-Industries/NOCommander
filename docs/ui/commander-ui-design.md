@@ -56,15 +56,16 @@ clarity). Every button carries a tooltip that says what it costs and what happen
 **Superseded by U15 / D40.** The authoritative wargame command schema is
 [`wargame-commands.md`](wargame-commands.md). Per-unit order hotkeys are `Q` ATTACK, `E` STOP, `T` FIRE POS,
 `F` MOVE FAST, `G` REVERSE; earlier conflicting unit hotkeys are unbound when M11 lands. `R` is no longer reserved
-for a separate retreat command (REVERSE is `G`). ROAD on/off, RADAR, REPAIR mode and RELOCATE remain mouse actions
-unless they conflict with the wargame schema.
+for a separate retreat command (REVERSE is `G`). RADAR, REPAIR mode and RELOCATE remain mouse actions unless they
+conflict with the wargame schema. **ROAD on/off is gone (M11-F, D41):** the transport mode is part of the order -
+a plain move crosses country, MOVE FAST takes the road network - so there is nothing to toggle.
 
 **PIN is gone.** The pinned-unit list was dead code: control groups (Ctrl+1-9 assign, 1-9 recall) are the
 selection persistence, and the new group strip (U11) shows them. The card's delete button is a plain `DEL`.
 
 | Selection | Buttons |
 | --- | --- |
-| Ground/naval units | `MOVE` (order the cursor), `STOP`, `HOLD`, `AI`, `ROAD`, `PIN`/`DEL`, `DISBAND` |
+| Ground/naval units | `MOVE` (order the cursor), `STOP`, `HOLD`, `AI`, `PIN`/`DEL`, `DISBAND` (`ROAD` is deleted in M11-F) |
 | A factory the Commander owns | product + progress + `PAUSE`/`RESUME` (M5 continuous model) |
 | A mission factory that can be tasked | `TASK` / `RELEASE` (D10, D27) |
 | A vehicle depot | `DISPENSE` rows from the reserve (M4), one button per definition present |
@@ -198,6 +199,9 @@ visible half of the highest-leverage RTS feature from the reference docs.
 per type plus combined health, and the shared order buttons (the intersection). No portraits - the mod has no unit
 art, and a blank box is worse than none.
 
+**M11-F:** the per-unit road state is gone with the ROAD toggle, so the selection card shows the transport mode the
+head order implies instead (`ORDER  MOVE FAST  |  roads` / `ORDER  ATTACK  |  cross-country`).
+
 ## U7 - Alerts
 
 **DECIDED (scope).** Only two alerts for now, as badges in the top bar:
@@ -274,8 +278,8 @@ existing hotkey, the existing binding is unbound.
 
 - **Console (unit commands panel)**: ATTACK `Q`, STOP `E`, FIRE POS `T`, MOVE FAST `F`, REVERSE `G`.
   **Built in M11-A:** STOP is `E` (and clears the queue). **Built in M11-B:** ATTACK `Q`, FIRE POS `T` and MOVE
-  FAST `F` (a target-click mode per order, wheel-sized area for FIRE POS); REVERSE `G` is still open and HOLD / AI
-  remain mouse-only cells.
+  FAST `F` (a target-click mode per order, a fixed 80 m area for FIRE POS since M11-F - the wheel is the camera
+  zoom); REVERSE `G` is still open and HOLD / AI remain mouse-only cells.
 - **Selection**: LMB, box select, Shift add/remove, Ctrl+click same type, Tab cycle by type, Ctrl+1-0 create group,
   1-0 recall, Shift+Ctrl+number add to group. **All of this is built in M11-A**: Shift+LMB toggles, Ctrl+LMB selects
   the same type on screen, Tab cycles by type, and there are ten control groups (Ctrl+0 binds the tenth).

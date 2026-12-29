@@ -39,7 +39,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         tacticalMapService = new CommanderTacticalMapService(cameraFollowService);
         radarService = new CommanderRadarService(selectionService);
         mobileEmplacementService = new CommanderMobileEmplacementService(selectionService);
-        directPathService = new CommanderDirectPathService(selectionService);
+        directPathService = new CommanderDirectPathService();
         repairService = new CommanderRepairService();
         navalPurchaseService = new CommanderNavalPurchaseService(tacticalMapService);
         spawnService = new CommanderSpawnService(selectionService, tacticalMapService);
@@ -53,7 +53,6 @@ internal sealed class CommanderModeController : MonoBehaviour
             radarService,
             mobileEmplacementService,
             repairService,
-            directPathService,
             navalPurchaseService,
             () => Deactivate());
         inputController = new CommanderInputController(

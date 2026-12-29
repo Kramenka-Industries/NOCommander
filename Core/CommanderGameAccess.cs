@@ -532,6 +532,41 @@ internal static class CommanderGameAccess
         }
     }
 
+    /// <summary>
+    /// True while the unit is engaging something: one of its weapon stations reports a live target
+    /// (<c>WeaponStation.GetStationTarget()</c>), or the base game's own <c>Unit.RecentlyFired</c> window says it
+    /// fired in the last few seconds. The order queue reads this to pause an attack-move instead of driving past a
+    /// contact (M11-F, owner report: "the tanks are clearly engaging an enemy but are not stopping").
+    /// </summary>
+    internal static bool IsEngaging(Unit? unit)
+    {
+        if (unit == null || unit.disabled)
+        {
+            return false;
+        }
+
+        List<WeaponStation>? stations = unit.weaponStations;
+        if (stations != null)
+        {
+            for (int i = 0; i < stations.Count; i++)
+            {
+                WeaponStation station = stations[i];
+                if (station == null)
+                {
+                    continue;
+                }
+
+                Unit target = station.GetStationTarget();
+                if (target != null && !target.disabled)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return unit.RecentlyFired;
+    }
+
     internal static bool TryGetCurrentCommandPosition(Unit unit, out GlobalPosition position)
     {
         position = default;
