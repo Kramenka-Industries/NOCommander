@@ -444,6 +444,22 @@ internal static class CommanderStateService
 
                 break;
 
+            case CommanderIntentKind.DestroyUnit:
+                if (!TryDestroy(hq, player, unitId, out string destroyError))
+                {
+                    CommanderDepotService.SetStatus(destroyError);
+                }
+
+                break;
+
+            case CommanderIntentKind.CancelDestroy:
+                if (!TryCancelDestroy(hq, player, unitId, out string cancelDestroyError))
+                {
+                    CommanderDepotService.SetStatus(cancelDestroyError);
+                }
+
+                break;
+
             case CommanderIntentKind.BuildFactory:
                 if (!TryBuildFactory(hq, player, text, intent.Text2 ?? string.Empty, intent.X, intent.Y, intent.Z, intent.Yaw, out string buildError))
                 {
@@ -797,6 +813,32 @@ internal static class CommanderStateService
         return true;
     }
 
+    /// <summary>Server: destroy one Commander-owned unit outright after the grace period (M11-G, D41), no refund.</summary>
+    internal static bool TryDestroy(FactionHQ hq, Player player, uint unitId, out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        return CommanderDisbandService.TryMarkForDestroy(hq, unitId, out error);
+    }
+
+    /// <summary>Server: cancel a pending destruction of one unit (M11-G, D41).</summary>
+    internal static bool TryCancelDestroy(FactionHQ hq, Player player, uint unitId, out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        return CommanderDisbandService.TryCancelDestroy(hq, unitId, out error);
+    }
+
     /// <summary>Server: send a newly announced peer the state of its own faction.</summary>
     internal static void SendCurrentTo(INetworkPlayer player)
     {
@@ -1096,6 +1138,72 @@ internal static class CommanderStateService
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
         AddRecycleMarker(localHq, unitId);
         CommanderNet.SendIntent(CommanderIntentKind.Disband, 0f, null, unitId);
+    }
+
+    /// <summary>Destroy one Commander-owned unit outright after the grace period (M11-G, D41 - the DEL half of the cell).</summary>
+    internal static void RequestDestroy(uint unitId)
+    {
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryDestroy(hq, player, unitId, out string error))
+            {
+                CommanderDepotService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.DestroyUnit, 0f, null, unitId);
+    }
+
+    /// <summary>Cancel a pending destruction (M11-G, D41): clicking the cell again while the grace runs.</summary>
+    internal static void RequestCancelDestroy(uint unitId)
+    {
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryCancelDestroy(hq, player, unitId, out string error))
+            {
+                CommanderDepotService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.CancelDestroy, 0f, null, unitId);
+    }
+
+    /// <summary>Grace period left for a unit's pending destruction, or -1 when nothing is pending (M11-G readout).</summary>
+    internal static float PendingDestroySeconds(uint unitId)
+    {
+        CommanderState? state = LocalState;
+        if (state == null)
+        {
+            return -1f;
+        }
+
+        for (int i = 0; i < state.PendingDestroys.Count; i++)
+        {
+            if (state.PendingDestroys[i].UnitId == unitId)
+            {
+                return state.PendingDestroys[i].SecondsRemaining;
+            }
+        }
+
+        return -1f;
     }
 
     /// <summary>Local order confirmation marker at the depot gate a disbanding unit is heading to (UI-3).</summary>

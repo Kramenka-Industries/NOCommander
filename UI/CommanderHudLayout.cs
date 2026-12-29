@@ -13,6 +13,9 @@ namespace NuclearOptionCommander;
 /// Two panels are conditional (owner feedback after UI-2): the command card only exists while something is
 /// selected, and the group strip only while at least one control group has units. When the command card is hidden
 /// the group strip drops to the bottom edge in its place.
+///
+/// The command card is 3 wide by 4 tall (M11-G, O2): the 3x3 unit/order grid on top and one contextual row of three
+/// slots below it (BUILD, RADAR ON/OFF, the merged DISBAND/DEL cell).
 /// </summary>
 internal static class CommanderHudLayout
 {
@@ -21,7 +24,14 @@ internal static class CommanderHudLayout
     internal const float SelectionCardWidth = 420f;
     internal const float SelectionCardHeight = 96f;
     internal const float CommandCardWidth = 300f;
-    internal const float CommandCardHeight = 150f;
+
+    /// <summary>The 3x3 unit/order grid, which keeps its size; the contextual row is added below it.</summary>
+    internal const float CommandCardGridHeight = 150f;
+
+    /// <summary>Height of the fourth, contextual row (one cell row plus the gap above it).</summary>
+    internal const float CommandCardContextRowHeight = 44f;
+    internal const float CommandCardRowGap = 4f;
+    internal const float CommandCardHeight = CommandCardGridHeight + CommandCardRowGap + CommandCardContextRowHeight;
     internal const float GroupCardHeight = 34f;
     internal const float BuildMenuWidth = 300f;
 
@@ -32,6 +42,16 @@ internal static class CommanderHudLayout
         CommanderUiScale.Height - CommandCardHeight - Margin,
         CommandCardWidth,
         CommandCardHeight);
+
+    /// <summary>The 3x3 unit/order grid: the top part of the command card.</summary>
+    internal static Rect CommandCardGrid => new(CommandCard.x, CommandCard.y, CommandCard.width, CommandCardGridHeight);
+
+    /// <summary>The contextual row under the grid: BUILD, RADAR ON/OFF and the merged DISBAND/DEL cell.</summary>
+    internal static Rect CommandCardContextRow => new(
+        CommandCard.x,
+        CommandCard.y + CommandCardGridHeight + CommandCardRowGap,
+        CommandCard.width,
+        CommandCardContextRowHeight);
 
     /// <summary>The control-group strip: above the command card while it is shown, else bottom-right.</summary>
     internal static Rect GroupCard(bool commandCardVisible)

@@ -4,9 +4,11 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The contextual 3x3 command grid (U2): the same nine cells in the same screen position always, with the actions
-/// that fit the current selection - ground units, a factory, a depot, or a selection with nothing to order. Every
-/// button carries a hotkey letter and a tooltip that says what it costs and what happens, never just the label.
+/// The contextual command card (U2, M11-G): a 3x3 grid of order cells in the same screen position always, with the
+/// actions that fit the current selection - ground units, a factory, a depot, or a selection with nothing to order -
+/// and a fourth, contextual row of three slots below it (BUILD for a builder, RADAR ON/OFF for a radar-equipped
+/// unit, and the merged DISBAND/DEL cell; REPAIR: NEAREST and RELOCATE take a free slot). Every button carries a
+/// hotkey letter in a corner badge and a tooltip that says what it costs and what happens, never just the label.
 /// </summary>
 internal sealed class CommanderCommandCard
 {
@@ -14,6 +16,15 @@ internal sealed class CommanderCommandCard
     private const float Pad = 6f;
     private const int Columns = 3;
     private const int Rows = 3;
+
+    /// <summary>Slots in the contextual row under the grid (M11-G, O2).</summary>
+    private const int ContextSlots = 3;
+
+    /// <summary>
+    /// How fast the two clicks on the DISBAND/DEL cell have to be to mean "destroy it" instead of "disband it"
+    /// (M11-G, D41).
+    /// </summary>
+    private const float DestroyDoubleClickSeconds = 0.4f;
 
     private sealed class Cell
     {
@@ -41,8 +52,13 @@ internal sealed class CommanderCommandCard
     private readonly CommanderBuildService buildService;
     private readonly CommanderOrderTargetService orderTargetService;
     private readonly List<Cell> cells = new();
+    private readonly List<Cell> contextCells = new();
 
     private string hoverTip = string.Empty;
+
+    /// <summary>The DISBAND/DEL double-click window: which unit the last click targeted and when.</summary>
+    private uint disbandClickUnitId;
+    private float disbandClickedAt;
 
     internal CommanderCommandCard(
         CommanderSelectionService selectionService,
@@ -66,15 +82,27 @@ internal sealed class CommanderCommandCard
         this.orderTargetService = orderTargetService;
     }
 
-    /// <summary>Per-frame: rebuilds the cell list from the current selection and fires any card hotkey that was pressed.</summary>
+    /// <summary>Per-frame: rebuilds the cell lists from the current selection and fires any card hotkey that was pressed.</summary>
     internal void Tick()
     {
         cells.Clear();
+        contextCells.Clear();
         BuildCells();
 
-        for (int i = 0; i < cells.Count; i++)
+        if (RunHotkey(cells))
         {
-            Cell cell = cells[i];
+            return;
+        }
+
+        RunHotkey(contextCells);
+    }
+
+    /// <summary>Fires the first enabled cell whose hotkey was pressed this frame; the grid is checked before the row.</summary>
+    private static bool RunHotkey(List<Cell> list)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            Cell cell = list[i];
             if (!cell.Enabled || cell.Run == null || string.IsNullOrEmpty(cell.Hotkey))
             {
                 continue;
@@ -83,9 +111,11 @@ internal sealed class CommanderCommandCard
             if (Input.GetKeyDown(KeyCodeFor(cell.Hotkey)))
             {
                 cell.Run.Invoke();
-                return;
+                return true;
             }
         }
+
+        return false;
     }
 
     private static KeyCode KeyCodeFor(string hotkey)
@@ -99,19 +129,34 @@ internal sealed class CommanderCommandCard
         CommanderUiTheme.Ensure();
         GUI.Box(card, string.Empty, CommanderUiTheme.Panel);
         hoverTip = string.Empty;
-
-        float cellWidth = (card.width - Pad * 2f - Gap * (Columns - 1)) / Columns;
-        float cellHeight = (card.height - Pad * 2f - Gap * (Rows - 1)) / Rows;
         bool oldEnabled = GUI.enabled;
 
-        for (int i = 0; i < cells.Count && i < Columns * Rows; i++)
+        // The 3x3 order grid keeps its own rect; the contextual row sits under it (M11-G).
+        DrawCells(CommanderHudLayout.CommandCardGrid, cells, Rows, oldEnabled);
+        DrawCells(CommanderHudLayout.CommandCardContextRow, contextCells, 1, oldEnabled);
+
+        if (!string.IsNullOrEmpty(hoverTip))
         {
-            Cell cell = cells[i];
+            Rect tip = new(card.x - 4f, card.y - 34f, card.width + 8f, 30f);
+            GUI.Box(tip, string.Empty, CommanderUiTheme.Panel);
+            GUI.Label(new Rect(tip.x + 6f, tip.y + 4f, tip.width - 12f, 22f), hoverTip, CommanderUiTheme.MutedLabel);
+        }
+    }
+
+    /// <summary>Draws one block of cells (the grid or the contextual row) inside its own rect.</summary>
+    private void DrawCells(Rect area, List<Cell> list, int rows, bool oldEnabled)
+    {
+        float cellWidth = (area.width - Pad * 2f - Gap * (Columns - 1)) / Columns;
+        float cellHeight = (area.height - Pad * 2f - Gap * (rows - 1)) / rows;
+
+        for (int i = 0; i < list.Count && i < Columns * rows; i++)
+        {
+            Cell cell = list[i];
             int column = i % Columns;
             int row = i / Columns;
             Rect rect = new(
-                card.x + Pad + column * (cellWidth + Gap),
-                card.y + Pad + row * (cellHeight + Gap),
+                area.x + Pad + column * (cellWidth + Gap),
+                area.y + Pad + row * (cellHeight + Gap),
                 cellWidth,
                 cellHeight);
 
@@ -140,9 +185,13 @@ internal sealed class CommanderCommandCard
             }
 
             GUI.enabled = oldEnabled;
+
+            // The hotkey sits in its own corner badge instead of overlapping the centred label (M11-G, O9: the
+            // owner read the ATTACK cell's "Q" as "O" at 2x UI scale).
             if (!string.IsNullOrEmpty(cell.Hotkey))
             {
-                GUI.Label(new Rect(rect.x + 3f, rect.y + 1f, rect.width - 6f, 14f), cell.Hotkey, CommanderUiTheme.MutedLabel);
+                Rect badge = new(rect.x + 2f, rect.y + 2f, 15f, 13f);
+                GUI.Label(badge, cell.Hotkey, CommanderUiTheme.HotkeyBadge);
             }
 
             if (!string.IsNullOrEmpty(cell.Badge))
@@ -155,13 +204,39 @@ internal sealed class CommanderCommandCard
                 hoverTip = cell.Tip;
             }
         }
+    }
 
-        if (!string.IsNullOrEmpty(hoverTip))
+    /// <summary>Adds one cell to the contextual row; a fourth candidate is dropped, the row holds three (M11-G).</summary>
+    private void AddContext(
+        string label,
+        string hotkey,
+        string tip,
+        System.Action? run,
+        bool enabled = true,
+        bool selected = false,
+        bool danger = false,
+        float progress = -1f,
+        string badge = "",
+        System.Action? rightRun = null)
+    {
+        if (contextCells.Count >= ContextSlots)
         {
-            Rect tip = new(card.x - 4f, card.y - 34f, card.width + 8f, 30f);
-            GUI.Box(tip, string.Empty, CommanderUiTheme.Panel);
-            GUI.Label(new Rect(tip.x + 6f, tip.y + 4f, tip.width - 12f, 22f), hoverTip, CommanderUiTheme.MutedLabel);
+            return;
         }
+
+        contextCells.Add(new Cell
+        {
+            Label = label,
+            Hotkey = hotkey,
+            Badge = badge,
+            Tip = tip,
+            Run = run,
+            RightRun = rightRun,
+            Enabled = enabled && run != null,
+            Selected = selected,
+            Danger = danger,
+            Progress = progress,
+        });
     }
 
     private void Add(
@@ -482,52 +557,13 @@ internal sealed class CommanderCommandCard
         // There is no ROAD cell any more (O1, D41): the transport mode is implicit in the order - a plain move
         // drives across country, MOVE FAST travels by the road network - so there is nothing to toggle by hand.
 
-        // Pinning is gone: control groups (Ctrl+0-9) do the job and the group card shows them. Delete stays.
-        Add(
-            "DEL",
-            string.Empty,
-            "Delete the selected units.",
-            selectionService.DeleteSelectedUnits,
-            enabled: selectionService.CanDeleteSelection,
-            danger: true);
-
-        bool owned = focused != null && CommanderOwnershipService.TryGetOwner(focused.persistentID.Id, out _);
-        Add(
-            "DISBAND",
-            string.Empty,
-            owned
-                ? "Send this unit back to the nearest depot; it is recycled there for half the price paid."
-                : "Only a unit the Commander produced can be disbanded.",
-            focused != null && owned ? () => CommanderStateService.RequestDisband(focused.persistentID.Id) : null,
-            enabled: focused != null && owned && focused is GroundVehicle,
-            danger: true);
-
-        if (focused != null && radarService.TryGetFocusedState(out CommanderRadarService.RadarState radarState) && radarState.HasRadar)
-        {
-            Add(
-                radarState.IsRadarOnline ? "RADAR OFF" : "RADAR ON",
-                "C",
-                "Switch this unit's own radar emitter.",
-                radarService.ToggleRadar,
-                selected: radarState.IsRadarOnline);
-        }
-
-        if (focused != null && repairService.IsRepairUnit(focused))
-        {
-            bool nearest = repairService.UsesNearestTarget(focused);
-            Add(
-                nearest ? "REPAIR: NEAREST" : "REPAIR: PRIORITY",
-                string.Empty,
-                "Nearest repair targets the closest damaged friendly structure; priority uses the base game's weighting.",
-                () => repairService.ToggleNearestTarget(focused),
-                selected: nearest);
-        }
-
-        // Building is only the builder's job (owner): the BUILD command exists while a CEV or jackknife is selected.
+        // The contextual row below the grid (M11-G, O2, D41): three slots, filled in the owner's order - BUILD for a
+        // builder, RADAR ON/OFF for a radar-equipped unit, the merged DISBAND/DEL cell - and REPAIR: NEAREST /
+        // RELOCATE take a free slot when the selection offers them. Pinning is gone; the grid keeps the orders only.
         bool canBuild = CommanderConstructionService.IsBuilder(focused);
         if (canBuild || buildMenu.IsOpen)
         {
-            Add(
+            AddContext(
                 buildMenu.IsOpen ? "BUILD  <" : "BUILD  [B]",
                 canBuild ? "B" : string.Empty,
                 canBuild
@@ -538,16 +574,101 @@ internal sealed class CommanderCommandCard
                 selected: buildMenu.IsOpen);
         }
 
+        if (focused != null && radarService.TryGetFocusedState(out CommanderRadarService.RadarState radarState) && radarState.HasRadar)
+        {
+            AddContext(
+                radarState.IsRadarOnline ? "RADAR OFF" : "RADAR ON",
+                "C",
+                "Switch this unit's own radar emitter.",
+                radarService.ToggleRadar,
+                selected: radarState.IsRadarOnline);
+        }
+
+        AddDisbandCell(focused);
+
+        if (focused != null && repairService.IsRepairUnit(focused))
+        {
+            bool nearest = repairService.UsesNearestTarget(focused);
+            AddContext(
+                nearest ? "REPAIR: NEAREST" : "REPAIR: PRIORITY",
+                string.Empty,
+                "Nearest repair targets the closest damaged friendly structure; priority uses the base game's weighting.",
+                () => repairService.ToggleNearestTarget(focused),
+                selected: nearest);
+        }
+
         if (focused != null && mobileEmplacementService.IsMoveableTrailer(focused))
         {
             bool relocating = mobileEmplacementService.IsRelocating(focused);
             bool hauler = mobileEmplacementService.HasAvailableHauler(focused);
-            Add(
+            AddContext(
                 relocating ? "RELOCATING" : "RELOCATE",
                 string.Empty,
                 "Move this trailer with an idle tractor or flatbed within 300 m.",
                 mobileEmplacementService.BeginRelocation,
                 enabled: !relocating && hauler);
         }
+    }
+
+    /// <summary>
+    /// The merged DISBAND/DEL cell (M11-G, D41; replaces the separate DEL and DISBAND cells): one click sends the
+    /// unit back to the nearest depot to be recycled for half its price, a fast second click destroys it outright
+    /// after the server's 5 s grace period. While that grace runs the cell reads CANCEL DEL and a click cancels it;
+    /// any other order given to the unit cancels it too (server side).
+    /// </summary>
+    private void AddDisbandCell(Unit? focused)
+    {
+        bool owned = focused != null && CommanderOwnershipService.TryGetOwner(focused.persistentID.Id, out _);
+        bool ground = focused is GroundVehicle;
+        bool canAct = owned && ground && focused != null;
+        uint unitId = canAct ? focused!.persistentID.Id : 0u;
+
+        float remaining = canAct
+            ? CommanderStateService.PendingDestroySeconds(unitId)
+            : -1f;
+        bool pendingDestroy = remaining > 0f;
+
+        string label = pendingDestroy ? $"CANCEL DEL  {remaining:0}" : "DISBAND / DEL";
+        string tip = !canAct
+            ? "Only a ground unit the Commander produced can be disbanded or deleted."
+            : pendingDestroy
+                ? "This unit is about to be destroyed. Click to cancel, or give it any other order."
+                : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
+
+        AddContext(
+            label,
+            string.Empty,
+            tip,
+            canAct ? () => OnDisbandCellClicked(unitId) : null,
+            enabled: canAct,
+            selected: pendingDestroy,
+            danger: !pendingDestroy);
+    }
+
+    /// <summary>
+    /// The DISBAND/DEL click state machine (M11-G, D41): a pending destroy cancels; two clicks inside
+    /// <see cref="DestroyDoubleClickSeconds"/> destroy; a single click disbands.
+    /// </summary>
+    private void OnDisbandCellClicked(uint unitId)
+    {
+        if (CommanderStateService.PendingDestroySeconds(unitId) > 0f)
+        {
+            disbandClickUnitId = 0u;
+            CommanderStateService.RequestCancelDestroy(unitId);
+            return;
+        }
+
+        float now = Time.unscaledTime;
+        bool doubleClick = disbandClickUnitId == unitId && now - disbandClickedAt <= DestroyDoubleClickSeconds;
+        disbandClickUnitId = unitId;
+        disbandClickedAt = now;
+        if (doubleClick)
+        {
+            disbandClickUnitId = 0u;
+            CommanderStateService.RequestDestroy(unitId);
+            return;
+        }
+
+        CommanderStateService.RequestDisband(unitId);
     }
 }

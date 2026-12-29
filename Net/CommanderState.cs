@@ -143,6 +143,20 @@ internal struct CommanderDispenseQueueEntry
     internal int Count;
 }
 
+/// <summary>
+/// A unit waiting out the destroy grace period of the merged DISBAND/DEL cell (M11-G, D41): it dies when the
+/// seconds run out unless another order or a click cancels it first. Mirrored into the synced state so the card on
+/// host and client shows the same countdown.
+/// </summary>
+internal struct CommanderPendingDestroyEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the unit about to be destroyed.</summary>
+    internal uint UnitId;
+
+    /// <summary>Grace period left to run, in seconds.</summary>
+    internal float SecondsRemaining;
+}
+
 /// <summary>Kinds of transient Commander alert carried in the synced state for the HUD and the tactical map.</summary>
 internal static class CommanderAlertKind
 {
@@ -221,7 +235,8 @@ internal sealed class CommanderState
 {
     /// <summary>Wire protocol version. A peer on a different version is ignored instead of misread.</summary>
     // 10: queued orders carry their kind and an area radius (M11-B).
-    internal const byte CurrentProtocol = 10;
+    // 11: pending-destroy entries for the DISBAND/DEL grace period (M11-G) and the new order kinds (M11-H).
+    internal const byte CurrentProtocol = 11;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -237,6 +252,7 @@ internal sealed class CommanderState
     internal const int MaxPendingBuilds = 32;
     internal const int MaxDispenseQueues = 32;
     internal const int MaxAlerts = 8;
+    internal const int MaxPendingDestroys = 32;
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
     internal const int MaxOrdersPerUnit = 16;
@@ -295,6 +311,9 @@ internal sealed class CommanderState
 
     /// <summary>Queued unit orders (M11-A): the plan the player gave, synced so a client draws the same markers.</summary>
     internal List<CommanderOrderQueueEntry> OrderQueues = new();
+
+    /// <summary>Units waiting out the destroy grace period (M11-G, D41).</summary>
+    internal List<CommanderPendingDestroyEntry> PendingDestroys = new();
 
     /// <summary>How many orders are queued for one unit (0 when it has none).</summary>
     internal int QueuedOrderCount(uint unitId)
@@ -369,10 +388,21 @@ internal sealed class CommanderState
         if (PendingBuilds.Count > MaxPendingBuilds
             || DispenseQueues.Count > MaxDispenseQueues
             || Alerts.Count > MaxAlerts
-            || OrderQueues.Count > MaxOrderQueueEntries)
+            || OrderQueues.Count > MaxOrderQueueEntries
+            || PendingDestroys.Count > MaxPendingDestroys)
         {
-            reason = "a pending-build, dispense-queue, alert or order-queue list exceeds its ceiling";
+            reason = "a pending-build, dispense-queue, alert, order-queue or pending-destroy list exceeds its ceiling";
             return false;
+        }
+
+        for (int i = 0; i < PendingDestroys.Count; i++)
+        {
+            CommanderPendingDestroyEntry destroy = PendingDestroys[i];
+            if (destroy.UnitId == 0u || !IsFinite(destroy.SecondsRemaining) || destroy.SecondsRemaining < 0f)
+            {
+                reason = "a pending-destroy entry has no unit or a bad grace countdown";
+                return false;
+            }
         }
 
         for (int i = 0; i < OrderQueues.Count; i++)

@@ -73,6 +73,12 @@ internal enum CommanderIntentKind : byte
 
     /// <summary>Cancel every current and queued order of the listed units (M11-A, STOP): UnitIds names them.</summary>
     ClearOrders = 18,
+
+    /// <summary>Destroy one Commander-owned unit outright after the grace period (M11-G, D41): UnitId names it.</summary>
+    DestroyUnit = 19,
+
+    /// <summary>Cancel a pending destruction (M11-G, D41): UnitId names the unit.</summary>
+    CancelDestroy = 20,
 }
 
 /// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>

@@ -214,6 +214,9 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
+            // STOP is a command like any other: it cancels a pending destruction (M11-G, D41).
+            CommanderDisbandService.CancelDestroy(unitId);
+
             if (queues.Remove(unitId))
             {
                 ClearTransportMode(unitId);
@@ -595,6 +598,9 @@ internal static class CommanderOrderQueueService
             return false;
         }
 
+        // Any order given to a unit cancels the destroy grace period it may be under (M11-G, D41).
+        CommanderDisbandService.CancelDestroy(unitId);
+
         if (!queues.TryGetValue(unitId, out UnitQueue? queue))
         {
             queue = new UnitQueue { Hq = hq };
@@ -657,6 +663,15 @@ internal static class CommanderOrderQueueService
         if (new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null && !unit.disabled)
         {
             ClearTransportMode(unit);
+        }
+    }
+
+    /// <summary>Drops a unit's queue outright, without a snapshot: the unit is gone (destroyed, M11-G).</summary>
+    internal static void Forget(uint unitId)
+    {
+        if (queues.Remove(unitId))
+        {
+            ClearTransportMode(unitId);
         }
     }
 

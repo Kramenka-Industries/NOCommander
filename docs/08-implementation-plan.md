@@ -24,18 +24,19 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A (queue + input cleanup) and M11-B (ATTACK / FIRE POS / MOVE FAST) are delivered; the owner-reported fixes and the rest of the schema are the slices M11-F to M11-K below | D8, D40, D41 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A (queue + input cleanup), M11-B (ATTACK / FIRE POS / MOVE FAST), M11-F (stop-and-engage, transport mode per order) and M11-G (3x4 card, contextual row, merged DISBAND/DEL) are delivered; the rest of the schema and the owner reports are the slices M11-H to M11-L below | D8, D40, D41 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
 | M11-F | Order behaviour: ATTACK holds while engaged and resumes when clear; the road toggle is deleted and the transport mode is set per order (O5, O1); FIRE POS radius fixed (O3 part) | **done** | The pause/resume mechanism every later order reuses, and it frees the grid slot the console layout needs | D40, D41 |
-| M11-G | Console layout: 3 wide by 4 tall card with the contextual row (BUILD, RADAR ON/OFF, DISBAND+DEL) and a hotkey badge (O2, O9) | **next** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
-| M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8); protocol **11** | pending | Reuses M11-F's pause/resume and the road override | D40, D41 |
+| M11-G | Console layout: 3 wide by 4 tall card, contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL with a 5 s destroy grace), hotkey badge (O2, O9); protocol **11** | **done** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
+| M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) | **next** | Reuses M11-F's pause/resume and the road override | D40, D41 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **12** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
 | M11-D | `I` unit information panel, game data only (O12) | pending | Independent UI slice, no dependency on the others | D40, D41 |
 | M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **13** | pending | Makes the `Space` jump target addressable, which is why it comes after M11-C | D40, D41 |
 | M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | pending | Spike first; its station-target findings are what M11-K needs | D40 |
 | M11-K | FIRE POS as a real barrage (O3) | pending | Runs after M11-J because both answer the same turret/weapon-station question | D40, D41 |
+| M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | pending | Small and independent, so it lands right after M11-G | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -188,39 +189,47 @@ throughout. No ROAD cell on any card; a plain move drives across country, MOVE F
 order finishes the unit is back on the base game's own travel. Pressing `T` shows a fixed 80 m circle and the mouse
 wheel zooms the camera instead of resizing it.
 
-## Next milestone - M11-G
+## M11-G delivered - the 3x4 command card, contextual row and merged DISBAND/DEL
 
-Owner reports collected after M11-B (O1-O7) and the cross-check of [ui/wargame-commands.md](ui/wargame-commands.md)
-against the code (O8-O13) are tracked in [09-open-issues.md](09-open-issues.md); design questions are answered in
-D41 and the work is the [M11 remaining slices](#m11-remaining-slices-g-to-k) below. **M11-G is next**: the 3 wide
-by 4 tall command card with its contextual row (BUILD, RADAR ON/OFF, one merged DISBAND/DEL) and the hotkey badge
-(O2, O9) - FAST ATTACK and REVERSE have nowhere to sit in a 3x3 grid.
+The console had outgrown its 3x3 grid: with STOP, ATTACK, FIRE POS, MOVE FAST, HOLD and AI the grid was full, and
+FAST ATTACK and REVERSE (M11-H) still had no slot. The owner asked for a second line of cells for the contextual
+commands and one merged DISBAND/DEL button (O2, O9, D41).
 
-## M11 remaining slices (G to K)
+| Piece | Where | Note |
+| --- | --- | --- |
+| 3 wide by 4 tall | `UI/CommanderHudLayout.cs`, `UI/CommanderCommandCard.cs` | the card keeps its 300 px width and 150 px 3x3 grid and gains a 44 px contextual row below it (`CommandCardHeight` 150 -> 198, `CommandCardGrid` + `CommandCardContextRow` rects); the group strip and `ContainsScreenPoint` follow the card rect, so nothing else had to move. `DrawCells` draws one block of cells into its own rect, the grid first, then the row |
+| Contextual row | `UI/CommanderCommandCard.cs` | three slots (`ContextSlots`), filled in the owner's order: BUILD (a CEV/jackknife is selected, or the build menu is open), RADAR ON/OFF (a radar-equipped unit), the merged DISBAND/DEL cell, then REPAIR: NEAREST and RELOCATE when the selection offers them and a slot is free. Hotkeys still fire: the grid is checked before the row, `B` and `C` keep working |
+| DISBAND/DEL merged | `UI/CommanderCommandCard.cs`, `Core/CommanderDisbandService.cs`, `Core/CommanderStateService.cs`, `Net/CommanderMessages.cs` | one cell for a Commander-owned ground vehicle: one click sends it to the nearest depot for half its price (D16, unchanged); two clicks inside 0.4 s mark it for outright destruction. The server applies that after a **5 s grace period** with no refund, and any other command cancels it - a queued order (`QueueOrder`), STOP (`ClearOrders`) and the disband drive all call `CancelDestroy`. While the grace runs the cell reads `CANCEL DEL  n` and a click cancels it (`DestroyUnit` / `CancelDestroy` intents) |
+| Synced grace countdown | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | `PendingDestroys` (unit id + seconds left, `MaxPendingDestroys` 32) is mirrored so host and client show the same countdown; **protocol 11**. The old local `DEL` cell and the client-side `DeleteSelectedUnits` cheat path are deleted (D33) - deletion is now a server-side, ownership-checked, no-refund destroy |
+| Hotkey badge | `UI/CommanderCommandCard.cs`, `UI/CommanderUiTheme.cs` | the hotkey letter moved out of the overlapping `MutedLabel` into a 15x13 corner badge (`CommanderUiTheme.HotkeyBadge`) so `Q` on the ATTACK cell cannot be read as `O` at 2x UI scale (O9) |
+
+Acceptance (in game): a CEV selection shows `BUILD [B]` in the row under the grid and `B` still opens the build
+menu; a radar unit shows `RADAR ON`/`RADAR OFF` there; a Commander tank shows `DISBAND / DEL` (the row is otherwise
+empty and the 3x3 grid is unchanged). One click sends the tank driving to the depot; a fast double click shows
+`CANCEL DEL  5` counting down, and clicking it or ordering the tank anywhere cancels the destroy; a disband drive
+followed by a fast second click destroys instead (nothing refunded). Every hotkey letter is readable at 2x UI scale,
+and host and client see the same countdown.
+
+## Next milestone - M11-H
+
+Owner reports collected after M11-B (O1-O7, O14) and the cross-check of
+[ui/wargame-commands.md](ui/wargame-commands.md) against the code (O8-O13) are tracked in
+[09-open-issues.md](09-open-issues.md); design questions are answered in D41 and the work is the
+[M11 remaining slices](#m11-remaining-slices-h-to-l) below. **M11-H is next**: FAST ATTACK `R` and REVERSE `G` on the
+console row M11-G just freed up (O4, O8), with REVERSE's steering spike first.
+
+## M11 remaining slices (H to L)
 
 The open issues split into slices by what they share: one behaviour mechanism (M11-F, delivered), one layout
-(M11-G), one kind list (M11-H), one wire field (M11-C), and then the three that each stand alone (M11-D, M11-E,
-M11-J/M11-K). Protocol goes **11** (order kinds), **12** (order target unit id), **13** (flares) - see D41.
+(M11-G, delivered), one kind list (M11-H), one wire field (M11-C), and then the ones that each stand alone (M11-D,
+M11-E, M11-J/M11-K, M11-L for O14). Protocol goes **11** (the destroy intents and their grace entries in M11-G, plus
+the new order kinds in M11-H), **12** (order target unit id), **13** (flares) - see D41.
 
-### M11-G - Console layout (O2, O9)
-
-| Piece | Where | Rule |
-| --- | --- | --- |
-| 3 wide by 4 tall grid | `UI/CommanderHudLayout.cs`, `UI/CommanderCommandCard.cs` | `Rows` goes 3 -> 4 (twelve slots); `CommandCardHeight` grows by one row, the group strip and `ContainsScreenPoint` move with it. The fourth row is contextual: it is drawn empty when the selection has nothing for it |
-| Contextual row | `UI/CommanderCommandCard.cs` | up to three cells, filled in the order BUILD (a builder), RADAR ON/OFF (a radar-equipped unit), DISBAND (below), then REPAIR: NEAREST, RELOCATE; the grid keeps the unit/order commands and the factory, depot and pending-build cards keep their own grids |
-| DISBAND and DEL merged | `UI/CommanderCommandCard.cs`, `Core/CommanderStateService.cs`, `Core/CommanderCapService.cs` | one button: one click requests the disband drive (D16 half refund); a fast second click requests an outright destroy, applied after a **5 s grace period**; any other order given to that unit, or the button clicked again, cancels the pending destroy. The destroy is a server-side intent with the same ownership and cap bookkeeping as a disband (no refund) |
-| Hotkey badge | `UI/CommanderCommandCard.cs` | O9 is checked in game first: the letter is drawn in a 12 px `MutedLabel` in a 14 px rect over the centred button text at `HudScale` 2, so the likely fix is a corner badge rather than a code change; if the owner really reads `O`, the fault is in `KeyCodeFor` |
-
-Acceptance: a CEV selection shows BUILD in the row and `B` still opens the build menu; a radar unit shows RADAR ON/OFF
-there; a plain tank selection leaves the row empty and the grid unchanged; one DISBAND click sends the unit to the
-depot, a double click destroys it after 5 s unless the order is cancelled; every hotkey letter is unambiguous at 2x
-UI scale.
-
-### M11-H - Advanced console orders (O4, O8) - protocol 11
+### M11-H - Advanced console orders (O4, O8)
 
 | Piece | Where | Rule |
 | --- | --- | --- |
-| Order kinds | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | `FastAttack = 5`, `Reverse = 6`; no new wire field, so protocol 11 is the enum and the two cells |
+| Order kinds | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | `FastAttack = 5`, `Reverse = 6`; no new wire field, so protocol stays **11** (M11-G already bumped it for the destroy intents) |
 | FAST ATTACK `R` | `Core/CommanderOrderQueueService.cs`, `UI/CommanderCommandCard.cs`, `Units/CommanderWorldMarkerRenderer.cs` | MOVE FAST's road override plus ATTACK's pause/resume from M11-F; own marker colour and label |
 | REVERSE `G` | same | **spike first**: whether the job-layer steering (`NuclearOption.Jobs.GroundVehicleFields`) takes negative throttle without the vehicle turning; the honest fallback is a facing waypoint plus a documented limitation. Arrival faces the original heading; `G` stays the depot rally key on a depot selection (D41) |
 
@@ -241,6 +250,15 @@ UI scale.
 | M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | the alert feed is `Core/CommanderAlertService.cs` (`Active` pings and unit-lost lines), so `Space` reads the last alert instead of a new feed; the flare visual needs the prefab/particle spike |
 | M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | spike which of `MobileArtilleryAI`, a faction AI destination, or turret fire-support acquisition overtakes the unit; then suppress it for Commander-owned units only, without leaving the turret stowed (`StowTurrets(true)` in `MobileArtilleryAI_OnInitialize`) |
 | M11-K | FIRE POS as a real barrage | the spike M11-J already needs: aim the turret at the point and fire with a null target, or assign the nearest detected enemy inside the circle as the station target. Either way the unit shoots when there is something to shoot at |
+| M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | `CommanderOrderQueueService.TryQueueOrders` stops skipping build-assigned units; instead the assignment is released first (the site goes back to the waiting list, nothing refunded) and `CommanderBuildOrderService` stops re-issuing moves to a builder the player retasked. `TryClearOrders` (STOP) releases too, and a builder that has not reached its site after a long timeout hands the site back instead of being pinned forever. No protocol change |
+
+### M11-L - Builder orders (O14)
+
+| Piece | Where | Rule |
+| --- | --- | --- |
+| Release on player order | `Core/CommanderOrderQueueService.cs`, `Core/CommanderBuildOrderService.cs` | one function (`ReleaseBuilder(orderId)`) both sides call: the order's `BuilderId` goes back to 0, `Constructing` clears and the site re-enters the waiting list; the queue then accepts the order for that unit as for any other |
+| Stop re-issuing | `Core/CommanderBuildOrderService.cs` | `Tick` only re-issues a move to a builder that is still on its own drive; once the player retasked the unit the order believes it has no builder and waits for a free one |
+| Stuck-builder timeout | `Core/CommanderBuildOrderService.cs` | a builder that has not touched the footprint within a long window (minutes) releases the order so another free builder can take it; the site is never silently dropped or refunded (U17) |
 
 ## M1 delivered
 
@@ -754,7 +772,7 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder and M11-F are delivered; M11-G is next** - see the sections
+- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F and M11-G are delivered; M11-H is next** - see the sections
   at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
   remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -858,7 +876,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | M11-A | Order queue foundation + input cleanup: `CommanderOrderQueueService`, Shift modifier, queue markers, STOP clears queue; unbind conflicting old unit hotkeys; group 0-9 and Shift+Ctrl add; Tab by type; Ctrl+click same type | **delivered**, see the M11-A section at the top |
 | M11-B | Basic orders: ATTACK `Q`, STOP `E`, MOVE FAST `F`, FIRE POS `T` (spike direct ground fire; fallback hold-and-engage circle) | **delivered**, see the M11-B section at the top |
 | M11-F | Order behaviour: ATTACK stops and holds while engaged, then resumes; the road toggle deleted, transport mode per order (O5, O1) | **delivered**, see the M11-F section at the top |
-| M11-G | Console layout: 3x4 grid with the contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL) and a hotkey badge (O2, O9) | planned |
+| M11-G | Console layout: 3x4 grid with the contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL) and a hotkey badge (O2, O9) | **delivered**, see the M11-G section at the top |
 | M11-H | Advanced orders: FAST ATTACK `R`, REVERSE `G` (O4, O8); protocol 11 | planned |
 | M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 12 | planned |
 | M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | planned |

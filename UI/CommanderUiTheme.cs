@@ -23,6 +23,9 @@ internal static class CommanderUiTheme
     internal static GUIStyle Label { get; private set; } = null!;
     internal static GUIStyle MutedLabel { get; private set; } = null!;
     internal static GUIStyle Header { get; private set; } = null!;
+
+    /// <summary>The corner badge a command card cell draws its hotkey letter in (M11-G, O9).</summary>
+    internal static GUIStyle HotkeyBadge { get; private set; } = null!;
     internal static GUIStyle Money { get; private set; } = null!;
     internal static GUIStyle HelpButton { get; private set; } = null!;
     internal static GUIStyle Toggle { get; private set; } = null!;
@@ -72,6 +75,14 @@ internal static class CommanderUiTheme
             fontStyle = FontStyle.Bold,
             normal = { textColor = Accent },
             alignment = TextAnchor.MiddleLeft
+        };
+        HotkeyBadge = new GUIStyle(Label)
+        {
+            fontSize = 11,
+            fontStyle = FontStyle.Bold,
+            wordWrap = false,
+            alignment = TextAnchor.MiddleCenter,
+            normal = { background = panelTexture, textColor = Accent }
         };
         Window = new GUIStyle(GUI.skin.window)
         {

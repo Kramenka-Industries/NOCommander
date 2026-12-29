@@ -82,48 +82,6 @@ internal sealed class CommanderSelectionService
         SyncDetailUi();
     }
 
-    internal bool CanDeleteSelection
-    {
-        get
-        {
-            FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
-            if (selectedUnits.Count == 0 || localHq == null)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < selectedUnits.Count; i++)
-            {
-                if (!CommanderGameAccess.IsFriendlyUnit(selectedUnits[i], localHq))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-    }
-
-    internal void DeleteSelectedUnits()
-    {
-        if (selectedUnits.Count == 0)
-        {
-            return;
-        }
-
-        List<Unit> unitsToDelete = new(selectedUnits);
-        DeselectAll();
-        for (int i = 0; i < unitsToDelete.Count; i++)
-        {
-            Unit unit = unitsToDelete[i];
-            if (!CommanderGameAccess.IsFriendlyUnit(unit, CommanderGameAccess.GetLocalHq()))
-            {
-                continue;
-            }
-
-            unit.DisableUnit();
-        }
-    }
-
     internal bool IsSelected(Unit unit)
     {
         return selectedUnits.Contains(unit);

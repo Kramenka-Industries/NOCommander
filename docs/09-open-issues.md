@@ -12,18 +12,19 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | # | Report | Area | Status |
 | --- | --- | --- | --- |
 | O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **FIXED** (M11-F) |
-| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **OPEN** - M11-G (decided: 3 wide by 4 tall, three contextual cells) |
+| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **FIXED** (M11-G) |
 | O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - the wheel, label and fixed radius are **FIXED** (M11-F), the firing is M11-K |
 | O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **OPEN** - M11-H (decided: `R`, added to the schema) |
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** - M11-C |
 | O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
 | O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) - M11-H |
-| O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **OPEN** (verify) - M11-G |
+| O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
 | O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** - M11-C |
 | O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** - M11-C, the `Space` jump in M11-E |
 | O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** - M11-D |
 | O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
+| O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **OPEN** - M11-L |
 
 ---
 
@@ -63,6 +64,13 @@ commands** of the selection: `BUILD` (a builder), `RADAR ON/OFF` (a radar-equipp
 `DISBAND`/`DEL` button (one click = disband drive, a fast second click = destroy after a 5 s grace period; another
 order or another click cancels it). `REPAIR: NEAREST` and `RELOCATE` take a free row slot when the selection offers
 them.
+
+**Fixed in M11-G:** the card is 300 px wide with the 150 px 3x3 grid unchanged and a 44 px contextual row under it
+(`CommandCardGrid` + `CommandCardContextRow` in `CommanderHudLayout`); the row holds three cells in the order BUILD,
+RADAR ON/OFF, DISBAND/DEL, then REPAIR: NEAREST and RELOCATE. `B` and `C` still work from the row (the grid is
+checked first). The merged cell disbands on one click, destroys after a 5 s grace on a double click, and reads
+`CANCEL DEL  n` while that grace runs - the countdown is synced (protocol 11), and the old client-side `DEL` path
+(`DeleteSelectedUnits`) is deleted.
 
 **Today:** `UI/CommanderHudLayout.cs` computes one `CommandCard` rect (`CommandCardHeight = 150`), the group strip is
 placed above it (`GroupCard`) and `ContainsScreenPoint` blocks the HUD. `UI/CommanderCommandCard.cs` draws exactly
@@ -284,6 +292,10 @@ recorded decision), marker label/colour, arrival = facing the original direction
 owner read belongs to another cell (the STOP cell sits next to ATTACK and its letter is `E`). If the glyph is simply
 hard to read, the fix is presentation (draw the hotkey in a corner badge instead of overlapping the button text).
 
+**Fixed in M11-G:** the hotkey letter is drawn in its own 15x13 corner badge (`CommanderUiTheme.HotkeyBadge`, an
+accent-on-dark bold 11 px glyph) instead of a muted label across the whole top of the cell, so `Q` on ATTACK and `E`
+on STOP cannot be confused at 2x UI scale.
+
 ## O10 - Right-clicking the map does not order a move
 
 **Expected (schema):** "Right click on ground **or minimap** = move".
@@ -336,6 +348,42 @@ The schema's four flare types (ATTACK, DEFENCE, HELP, custom message) fired from
 smoke flare with a message on the map and audio-alerting all teammates. Nothing exists: no flare state, no map
 button, no smoke prefab or network event. Also the prerequisite for the `Space` jump in O11.
 
+## O14 - A builder on a build order refuses player orders
+
+**Owner report:** "Player should be able to issue new commands to builder that is trying to autobuild, I had a
+builder stuck on terrain refusing to take any order because it got assigned to building."
+
+**Expected:** the player can always take a builder back. An order given to a builder that is driving to (or working
+on) a site releases that build assignment: the builder obeys the player, and the site goes back to waiting for a
+free builder - the money stays spent and nothing is refunded (U17), exactly like a site that never got a builder at
+all.
+
+**Today:**
+
+- `Core/CommanderOrderQueueService.cs` `TryQueueOrders` **skips** any unit that
+  `CommanderBuildOrderService.IsBuilderAssigned(unit)` (or `CommanderDisbandService.IsDisbanding`) reports as
+  tasked, so the whole selection fails with "No unit in the selection can take that order."
+- `Core/CommanderBuildOrderService.cs` re-issues the builder's move order every 4 s (`IssueMove` /
+  `ReissueIntervalSeconds`) until it touches the footprint, so even an order that got through would be overwritten
+  on the next tick - and the destination patch would read the player's destination as a foreign order and drop the
+  queue.
+- A builder that never reaches the site (stuck on terrain) never sets `Constructing`, so the order never completes,
+  the assignment never clears, and `AssignWaitingOrders` never hands that site to another builder. The unit is
+  pinned for the rest of the match.
+
+**Work:** when a player order is queued for a unit that has a pending build order, release the assignment first
+(the order's `BuilderId` goes back to 0 and it re-enters the waiting list, then `AssignWaitingOrders` picks the
+closest free builder - possibly the same one again once the player's order finishes, which is fine); make
+`CommanderBuildOrderService` stop re-issuing a move to a builder the player has retasked, and have the queue's
+`TryClearOrders` (STOP) do the same release; add a stuck-builder timeout so a builder that has not reached the site
+after a long time hands the site back to the waiting list instead of being pinned forever. No protocol change.
+
+**Risk:** releasing on every order must not fight `CommanderBuildOrderService.Tick`, which reads the builder from
+the order each tick; the release has to happen through one function both sides call
+(`CommanderBuildOrderService.ReleaseBuilder(orderId)`), and the manual-assignment pin (a builder the player sent
+with `BUILD HERE` stays on that site) is unchanged - this is about the *player giving that unit a different order*,
+not about reassigning the site.
+
 ---
 
 ## Suggested order
@@ -344,13 +392,16 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 
 1. ~~**M11-F**~~ - **delivered**: O5 (the stop-and-engage pause/resume every later order reuses) and O1 (the road
    toggle and its cell deleted, transport mode per order), plus the O3 wheel/label removal.
-2. **M11-G** - O2 (the 3x4 card with its contextual row) and O9 (verify the ATTACK letter).
-3. **M11-H** - O4 (FAST ATTACK `R`) and O8 (REVERSE `G`, spike first); protocol **11** for the new order kinds.
+2. ~~**M11-G**~~ - **delivered**: O2 (the 3x4 card with its contextual row and the merged DISBAND/DEL) and O9 (the
+   hotkey corner badge); protocol **11** for the destroy intents and their synced grace countdown.
+3. **M11-H** - O4 (FAST ATTACK `R`) and O8 (REVERSE `G`, spike first); the order kinds ride on protocol **11**.
 4. **M11-C** - O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target unit id
    (protocol **12**); the O11 camera contract lands here too.
 5. **M11-D** - O12 (the `I` unit panel, game data only).
 6. **M11-E** - O13 (flares, protocol **13**) and the `Space` jump of O11.
 7. **M11-J** - O7 (artillery AI suppression, spike first).
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
+9. **M11-L** - O14 (a player order releases a builder from its build order, plus the stuck-builder timeout). Small
+   and independent, so it lands right after M11-G rather than at the end of the list.
 
-The M9 remainder and M11-F are delivered, so M11-G (the 3x4 card) is the next slice.
+The M9 remainder, M11-F and M11-G are delivered, so M11-H (FAST ATTACK `R`, REVERSE `G`) is the next slice.

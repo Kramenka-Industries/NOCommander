@@ -509,16 +509,16 @@ Consequences:
 - **Camera per the schema**: WASD **and** the arrows pan - both bound, because the owner wants the arrows live and
   `KeyboardShortcut` carries one main key per binding. Middle-drag **rotates**. Drag-pan is deleted rather than
   re-bound: keys and the screen border already pan. Alt+middle free look does not conflict, so it stays.
-- **Wire protocol**: **11** = the new order kinds (`FastAttack 5`, `Reverse 6`, no new wire field), **12** = the
-  order target unit id (O6/O10), **13** = the flare events (O13). Order kinds go first because FAST ATTACK and
-  REVERSE need no new field.
+- **Wire protocol**: **11** = the `DestroyUnit` / `CancelDestroy` intents and the synced destroy grace countdown
+  (M11-G, D41) together with the new order kinds (`FastAttack 5`, `Reverse 6`, no new wire field), **12** = the order
+  target unit id (O6/O10), **13** = the flare events (O13).
 - **`G` stays double-bound across contexts**: `G` is REVERSE on a unit selection and the depot rally key on a depot
   selection. D40 unbinds colliding hotkeys *within one context*; the two selections never show both cells.
 - **The open issues are scheduled as the M11 remaining slices** in
   [08-implementation-plan.md](08-implementation-plan.md): M11-F order behaviour (O5, O1), M11-G console layout (O2,
   O9), M11-H advanced orders (O4, O8), M11-C mouse targeting and camera (O6, O10, O11), M11-D unit panel (O12),
-  M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7) and M11-K FIRE POS (O3), with the M9
-  remainder closing M9 before them.
+  M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
+  builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built.
 
 ## Deletion policy
 

@@ -505,6 +505,15 @@ internal static class CommanderNet
             writer.WriteSingle(entry.Z);
             writer.WriteSingle(entry.Radius);
         }
+
+        int destroyCount = Mathf.Min(state.PendingDestroys.Count, CommanderState.MaxPendingDestroys);
+        writer.WriteByte((byte)destroyCount);
+        for (int i = 0; i < destroyCount; i++)
+        {
+            CommanderPendingDestroyEntry entry = state.PendingDestroys[i];
+            writer.WriteUInt32(entry.UnitId);
+            writer.WriteSingle(entry.SecondsRemaining);
+        }
     }
 
     private static CommanderSnapshotMessage ReadSnapshot(NetworkReader reader)
@@ -648,6 +657,16 @@ internal static class CommanderNet
                 Y = reader.ReadSingle(),
                 Z = reader.ReadSingle(),
                 Radius = reader.ReadSingle(),
+            });
+        }
+
+        int destroyCount = Mathf.Min((int)reader.ReadByte(), CommanderState.MaxPendingDestroys);
+        for (int i = 0; i < destroyCount; i++)
+        {
+            state.PendingDestroys.Add(new CommanderPendingDestroyEntry
+            {
+                UnitId = reader.ReadUInt32(),
+                SecondsRemaining = reader.ReadSingle(),
             });
         }
 

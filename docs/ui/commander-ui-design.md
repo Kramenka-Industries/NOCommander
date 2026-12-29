@@ -26,17 +26,17 @@ window, radar window, pinned window) is retired; only SETTINGS stays a floating 
 |  | SELECTION / STAT CARD    |                    |GROUP |1 2 3 4 5 ...|  |
 |  | [MBT] Linebreaker        |                    +------+-------------+  |
 |  | HP ####.... 62%  AMMO ## |                    | COMMAND CARD         |  |
-|  | 3x MBT  2x AFV6-AA 1xCEV |                    | STOP  AI    ROAD     |  |
-|  +--------------------------+                    | DEL   DISB  ...      |  |
+|  | 3x MBT  2x AFV6-AA 1xCEV |                    | STOP  AI    HOLD     |  |
+|  +--------------------------+                    | BUILD RADAR DISB/DEL |  |
 +---------------------------------------------------------------------------+
 ```
 
 | Region | Anchor | Contents |
 | --- | --- | --- |
 | Top bar | top, full width, 34 px | cash + income preview, Commander score, the three caps, alert badges, cash-flow ticker |
-| Selection card | bottom-left | identity, hold/road state, health, ammo, order, per-type counts for a multi-selection |
+| Selection card | bottom-left | identity, hold state, health, ammo, order (with the transport mode it implies), per-type counts for a multi-selection |
 | Group strip | above the command card | nine control-group slots with live unit counts, click to recall |
-| Command card | bottom-right, 3×3 | contextual orders for the current selection, hotkeys where a command deserves one |
+| Command card | bottom-right, 3 wide by 4 tall (M11-G) | the 3×3 grid of unit/order cells plus one contextual row of three slots (BUILD, RADAR ON/OFF, merged DISBAND/DEL), hotkeys in corner badges |
 
 The **tactical map is not part of this layout**: the existing movable, zoomable, camera-following tactical map
 window stays at the top right (see U5).
@@ -58,14 +58,17 @@ clarity). Every button carries a tooltip that says what it costs and what happen
 `F` MOVE FAST, `G` REVERSE; earlier conflicting unit hotkeys are unbound when M11 lands. `R` is no longer reserved
 for a separate retreat command (REVERSE is `G`). RADAR, REPAIR mode and RELOCATE remain mouse actions unless they
 conflict with the wargame schema. **ROAD on/off is gone (M11-F, D41):** the transport mode is part of the order -
-a plain move crosses country, MOVE FAST takes the road network - so there is nothing to toggle.
+a plain move crosses country, MOVE FAST takes the road network - so there is nothing to toggle. **The card grew a
+fourth row (M11-G, D41):** the 3×3 grid holds the unit/order commands and the row below it holds three contextual
+cells (BUILD for a builder, RADAR ON/OFF, the merged DISBAND/DEL), hotkeys drawn in corner badges.
 
 **PIN is gone.** The pinned-unit list was dead code: control groups (Ctrl+1-9 assign, 1-9 recall) are the
-selection persistence, and the new group strip (U11) shows them. The card's delete button is a plain `DEL`.
+selection persistence, and the new group strip (U11) shows them. Since M11-G the delete and disband cells are one
+button: a click disbands, a fast double click destroys after a 5 s grace period (D41).
 
 | Selection | Buttons |
 | --- | --- |
-| Ground/naval units | `MOVE` (order the cursor), `STOP`, `HOLD`, `AI`, `PIN`/`DEL`, `DISBAND` (`ROAD` is deleted in M11-F) |
+| Ground/naval units | grid: `STOP`, `ATTACK`, `FIRE POS`, `MOVE FAST`, `HOLD`, `AI`; contextual row: `BUILD` (a builder), `RADAR ON/OFF` (a radar unit), `DISBAND / DEL` (one merged cell, M11-G); `ROAD` is deleted in M11-F, `PIN` is gone |
 | A factory the Commander owns | product + progress + `PAUSE`/`RESUME` (M5 continuous model) |
 | A mission factory that can be tasked | `TASK` / `RELEASE` (D10, D27) |
 | A vehicle depot | `DISPENSE` rows from the reserve (M4), one button per definition present |
