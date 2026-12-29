@@ -51,14 +51,17 @@ Builders (D8, D15, D28): every builder can build every structure, at a speed tak
 `Repairer` rate - `HLT-E` (HLT CEV), the modded `Aryx_HeavyCEV` and the Jackknife (`UGVDozer1`). The D15
 earthworks role (emplacements, hull-downs) stays a capability, but the exclusive split is deferred.
 
-**As built (M9 partial):** the builder drives to the footprint outline, parks and constructs the building over
-`max(MinimumConstructionSeconds, cost * ConstructionSecondsPerCash)` seconds; the synced pending-build entry carries
-0..1 `Progress` (protocol 7), and leaving the site pauses the work (the progress is kept). Buildable earthworks are
+**As built (M9):** the builder drives to the footprint outline, parks and constructs the building over
+`max(MinimumConstructionSeconds, cost * ConstructionSecondsPerCash)` seconds, scaled by the builder's own
+`Repairer` rate against `BuilderReferenceRepairRate` (so a CEV and a jackknife differ); the synced pending-build
+entry carries 0..1 `Progress` (protocol 7), and leaving the site pauses the work (the progress is kept). An
+automatically assigned builder only takes a site within `BuilderAssignRangeMeters` (5 km) and the closest site goes
+first; a manual assignment stays unlimited. Buildable earthworks are
 the game's four static emplacements (`Emplacement1_MG`, `Emplacement1_23mm`, `Emplacement1_ATGM`,
 `Emplacement1_MANPADS`); they spawn through `Spawner.SpawnBuilding` like a factory but with no product and no
 `FactoryOptions`. The Aircraft Revetment (`revetment1`) is a parking shelter, not a ground fortification, so it is
-not buildable. Hull-downs, gabion walls and the pillbox are scenery, not `Building` prefabs, and are not in the
-list yet; the per-builder `Repairer` rate is still open.
+not buildable. Hull-downs, gabion walls and the pillbox are scenery, not `Building` prefabs, and are not in the list
+yet.
 
 The Commander must never create a factory that produces aircraft, missiles or nuclear warheads - only ground
 vehicles (`FactoryType.Vehicles`) and, in the mod-owned naval path below, ships.

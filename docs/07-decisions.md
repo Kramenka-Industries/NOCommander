@@ -32,6 +32,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D21 | Cash-flow HUD | Yes, styled like the base game's credit/kill feed |
 | D22 | Infrastructure-scaled limits | Considered, deferred |
 | D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
+| D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (double click destroys after 5 s); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13 |
 
 ## Decisions in detail
 
@@ -476,6 +477,48 @@ Consequences:
   enemy right-click attack, right-drag facing, hover line-of-fire, `I` unit information panel, four flare types with
   map/audio alerts.
 - Existing UI-4 bindings that conflict are unbound during M11 implementation, not silently double-bound.
+
+### D41 - The M11 open-issue rulings
+
+> "Add fast attack to the commands, it was later introduced with the game warno but the wargame-commands did not
+> list it, its an important additional command to have." / "For M11-D Fields the game does not have we dont expose,
+> the unit card only shows real information for the unit not invented stuff." / "Yes make it 3 width 4 height of
+> slots and fill in the three contextual commands of the selected units. Build for builders. Radar on/off for radar
+> equiped units." / "Make disband/delete a single button, clicking it once will initiate disbanding, clicking it
+> twice fast will destroy the unit after 5 sec grace period, giving another command or clicking the button again
+> cancels the order." / "Yes double bind WASD and arrows pan the camera. Middle-drag will be rotate, drag pan is
+> dropped, we have keys and the screen border for that."
+
+Consequences:
+
+- **FAST ATTACK is a console order** (`R`, advanced tier): road travel like MOVE FAST plus ATTACK's stop-and-engage
+  while a contact is held. It is the owner's WARNO addition, so it is listed in
+  [ui/wargame-commands.md](ui/wargame-commands.md) even though the original table did not have it.
+- **The unit information panel (M11-D) shows only what the game has**: a field the unit's own data does not expose
+  is simply not drawn. No curated table, no estimates, no invented values - the schema's field list is a wish list,
+  not a requirement.
+- **The command card is 3 wide by 4 tall** (12 slots). The 3x3 grid stays the unit/order console; the fourth row
+  carries up to **three contextual commands** of the current selection: `BUILD` for a builder, `RADAR ON/OFF` for a
+  radar-equipped unit and the merged `DISBAND` button below. The remaining contextual commands (`REPAIR: NEAREST`,
+  `RELOCATE`) take a free row slot when the selection offers them, in the priority BUILD, RADAR, DISBAND, REPAIR,
+  RELOCATE.
+- **DISBAND and DEL are one button**: one click starts the disband drive to the nearest depot (D16, half refund); a
+  fast second click destroys the unit outright after a **5 s grace period**; any other order given to that unit, or
+  the button clicked again, cancels the pending destruction. The grace period is the cancel window, so the delete
+  half of the button cannot be a misclick.
+- **Camera per the schema**: WASD **and** the arrows pan - both bound, because the owner wants the arrows live and
+  `KeyboardShortcut` carries one main key per binding. Middle-drag **rotates**. Drag-pan is deleted rather than
+  re-bound: keys and the screen border already pan. Alt+middle free look does not conflict, so it stays.
+- **Wire protocol**: **11** = the new order kinds (`FastAttack 5`, `Reverse 6`, no new wire field), **12** = the
+  order target unit id (O6/O10), **13** = the flare events (O13). Order kinds go first because FAST ATTACK and
+  REVERSE need no new field.
+- **`G` stays double-bound across contexts**: `G` is REVERSE on a unit selection and the depot rally key on a depot
+  selection. D40 unbinds colliding hotkeys *within one context*; the two selections never show both cells.
+- **The open issues are scheduled as the M11 remaining slices** in
+  [08-implementation-plan.md](08-implementation-plan.md): M11-F order behaviour (O5, O1), M11-G console layout (O2,
+  O9), M11-H advanced orders (O4, O8), M11-C mouse targeting and camera (O6, O10, O11), M11-D unit panel (O12),
+  M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7) and M11-K FIRE POS (O3), with the M9
+  remainder closing M9 before them.
 
 ## Deletion policy
 

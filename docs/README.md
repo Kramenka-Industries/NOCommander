@@ -13,19 +13,18 @@ screenshots). The UI pass is built: **UI-1** (fixed docked HUD - top bar with al
 command card, group strip), **UI-2** (build flow with ghost placement and the production readout), **UI-3**
 (feedback, quick reinforce, planned-build selection and command ergonomics) and **UI-4** (fixed-perspective RTS
 camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is partial**: shipyard ship
-production and naval reserve launch are in (ship disband/recycle remains). **M9 is partial**: builders construct
-factories and the base game's emplacements over a build time proportional to the cost (the per-builder `Repairer`
-rate as build speed, and the 5 km builder-assignment range, are still open). **M11-A is delivered**: the order queue
+production and naval reserve launch are in (ship disband/recycle remains). **M9 is delivered**: builders construct
+factories and the base game's emplacements over a build time proportional to the cost, at their own `Repairer` rate,
+and a free builder is only sent to a site within 5 km (closest site first). **M11-A is delivered**: the order queue
 foundation and the input cleanup for the wargame command schema (queued waypoints with Shift-append, STOP clears the
 queue, ten control groups 0-9, Shift toggle / Ctrl same-type selection, Tab by type, and the UI-4 unit hotkeys
 unbound so `Q`, `T` and `F` are free). **M11-B is delivered** too: the basic console orders ATTACK `Q`, FIRE POS
 `T` and MOVE FAST `F` on the queue (FIRE POS is the hold-and-engage area order the plan named as the fallback).
-**Next**: the M9 remainder (the 5 km builder-assignment range and the per-builder `Repairer` build speed), then
-M11-C (mouse targeting). Owner reports collected after M11-B (the road button, the second command-card row, FIRE
-POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema cross-check
-(REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the flares) are
-tracked in [09-open-issues.md](09-open-issues.md). The UI target and its decisions are in
-[ui/commander-ui-design.md](ui/commander-ui-design.md).
+**Next**: the M11 remaining slices M11-F to M11-K. Owner reports collected after M11-B (the road button, the second
+command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
+cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
+flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions
+are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 
 | Document | Purpose |
 | --- | --- |

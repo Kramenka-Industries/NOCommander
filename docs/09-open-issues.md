@@ -6,22 +6,24 @@ below and O8-O13). Each entry is the report, what the behaviour should be, where
 already verified in the 0.35.4 assembly, so the work does not have to re-derive it.
 
 Status markers: **OPEN** - reported, not started. **SPIKE** - one probe answers the design question first.
+The design questions these reports raised are answered in D41 ([07-decisions.md](07-decisions.md)); each issue is
+scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-implementation-plan.md).
 
 | # | Report | Area | Status |
 | --- | --- | --- | --- |
-| O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **OPEN** |
-| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **OPEN** |
-| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) |
-| O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **OPEN** |
-| O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **OPEN** |
-| O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** |
-| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) |
-| O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) |
-| O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **OPEN** (verify) |
-| O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** |
-| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** (decide: schema supersedes UI-4) |
-| O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** |
-| O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** |
+| O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **OPEN** - M11-F |
+| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **OPEN** - M11-G (decided: 3 wide by 4 tall, three contextual cells) |
+| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - wheel/label in M11-F, firing in M11-K |
+| O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **OPEN** - M11-H (decided: `R`, added to the schema) |
+| O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **OPEN** - M11-F |
+| O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** - M11-C |
+| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
+| O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) - M11-H |
+| O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **OPEN** (verify) - M11-G |
+| O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** - M11-C |
+| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** - M11-C, the `Space` jump in M11-E |
+| O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** - M11-D |
+| O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
 
 ---
 
@@ -50,6 +52,12 @@ selected."
 
 **Expected:** the 3x3 grid stays the unit/orders grid; a second row below it carries contextual commands, with `BUILD`
 there while a CEV or jackknife is selected (instead of sitting inside the 3x3 grid).
+
+**Decided (D41):** the card becomes **3 wide by 4 tall** (twelve slots) and the fourth row holds **three contextual
+commands** of the selection: `BUILD` (a builder), `RADAR ON/OFF` (a radar-equipped unit) and one merged
+`DISBAND`/`DEL` button (one click = disband drive, a fast second click = destroy after a 5 s grace period; another
+order or another click cancels it). `REPAIR: NEAREST` and `RELOCATE` take a free row slot when the selection offers
+them.
 
 **Today:** `UI/CommanderHudLayout.cs` computes one `CommandCard` rect (`CommandCardHeight = 150`), the group strip is
 placed above it (`GroupCard`) and `ContainsScreenPoint` blocks the HUD. `UI/CommanderCommandCard.cs` draws exactly
@@ -291,10 +299,12 @@ zooms into a follow cam. **Space** jumps the camera to the last flare or friendl
 - `Space` is `CameraCenterFollow` (tap = centre the selection, hold = follow), not the flare/unit-loss jump - the
   jump target only exists once flares (O13) and a unit-loss feed are addressable.
 
-**Work / decision:** per D40 the schema wins: bind the arrows in addition to WASD (`KeyboardShortcut` has one main
-key, so this is either a second binding or accepting WASD-only and amending the schema), switch middle-drag to
-rotate and move drag-pan to a modifier (or keep it as a Settings-only binding), add the hover-follow zoom, and make
-`Space` a "jump to the last alert" key once flares exist - which ties O11 to O13.
+**Work / decision:** per D40 the schema wins, and D41 has settled the three open choices: the arrows are **bound in
+addition to** WASD (a second shortcut per direction, because `KeyboardShortcut` carries one main key), middle-drag
+**rotates** and drag-pan is **deleted** rather than re-bound (keys and the screen border pan already; Alt+middle free
+look does not conflict and stays), the hover-a-unit + wheel enters the existing follow camera, and `Space` becomes
+the "jump to the last alert" key once flares exist - which ties O11 to O13 (the alert feed is already
+`Core/CommanderAlertService.cs`). The camera half is M11-C, the `Space` half M11-E.
 
 ## O12 - Unit information panel (`I`) is not implemented (M11-D)
 
@@ -302,6 +312,10 @@ The schema's "Unit Information Panel": press `I` on a selected (or enemy) unit f
 ground/helicopter/plane ranges, accuracy, AP/HE, suppression, rate of fire, armour, strength, size, optics, road and
 off-road speed, stealth, fuel, autonomy, stabiliser, year, type) with red/orange/green/blue colour bands. Nothing of
 it exists; `UI/CommanderSelectionCard.cs` shows only health, ammo, category, road state and the order line.
+
+**Decided (D41):** the panel shows **only what the unit's own game data exposes**. A field the game does not have is
+not drawn - no curated table, no estimates, no invented values. The schema's list is a wish list, and the slice
+spends its effort on finding out which of those fields exist at all.
 
 ## O13 - Flares are not implemented (M11-E)
 
@@ -313,7 +327,17 @@ button, no smoke prefab or network event. Also the prerequisite for the `Space` 
 
 ## Suggested order
 
-O5 (the stop-and-engage mechanism) first, because O4, O6 and O8 reuse it; then O1 (small, removes a confusing
-button), O2 (layout), O9 (verify a label), O3 (needs its spike), O6 and O10 (the same target id on the wire, which
-O5/O4 benefit from), O7 (needs its spike), O8 (REVERSE, needs its spike), O11 (camera contract, partly tied to O13),
-O12 (unit panel), O13 (flares). Protocol changes (order target id) are protocol **11**.
+Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
+
+1. **M11-F** - O5 (the stop-and-engage pause/resume every later order reuses) and O1 (the road toggle and its cell
+   deleted, transport mode per order), plus the O3 wheel/label removal.
+2. **M11-G** - O2 (the 3x4 card with its contextual row) and O9 (verify the ATTACK letter).
+3. **M11-H** - O4 (FAST ATTACK `R`) and O8 (REVERSE `G`, spike first); protocol **11** for the new order kinds.
+4. **M11-C** - O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target unit id
+   (protocol **12**); the O11 camera contract lands here too.
+5. **M11-D** - O12 (the `I` unit panel, game data only).
+6. **M11-E** - O13 (flares, protocol **13**) and the `Space` jump of O11.
+7. **M11-J** - O7 (artillery AI suppression, spike first).
+8. **M11-K** - O3's firing half, using M11-J's station-target findings.
+
+The M9 remainder is delivered (builder assignment range and per-builder build speed), so M11-F is the next slice.

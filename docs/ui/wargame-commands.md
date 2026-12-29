@@ -8,6 +8,8 @@
   - Off-road and road speed, stealth
   - Fuel capacity, autonomy, stabilizer quality, year, type
   - Stats are color-coded: red = poor, orange = average, green = good, blue = excellent
+  - Only fields the game's own unit data exposes are shown; a stat the game does not have is simply not drawn
+    (D41)
 
 ---
 
@@ -53,6 +55,7 @@ Orders fall into two tiers.
 |---|---|---|
 | **MOVE FAST** | F | Road-based fast movement to the clicked point. A normal move will move across terrain. |
 | **REVERSE** | G | Back toward the point while keeping the hull/front facing forward (crucial for retreating tanks, avoids slow turning) |
+| **FAST ATTACK** | R | Fast move that prefers roads; stops and engages when an enemy is detected, then resumes (owner addition, D41) |
 
 ### Queueing and other input
 
