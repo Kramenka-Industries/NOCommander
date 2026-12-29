@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using UnityEngine;
 
 namespace NuclearOptionCommander;
 
@@ -63,5 +64,29 @@ internal static class CommanderArtilleryControllerTargetPatch
     private static bool SetTargetFromControllerPrefix(Turret __instance)
     {
         return CommanderArtilleryService.AllowsTargetAcquisition(__instance.GetAttachedUnit());
+    }
+}
+
+/// <summary>
+/// The lobbed shot of a Commander artillery piece (M11-M, owner report): the base game's aim solver shoots flat
+/// unless the prefab's artillery flag and its alternating high-trajectory switch happen to line up, and the turret
+/// refuses to fire while terrain blocks the line of fire - so FIRE POS behind a hill never shot. The prefix hands
+/// the turret the steep ballistic arc (45 degrees or more) instead; everything else about the aim and the shot
+/// stays the base game's own. Unowned artillery and every non-artillery turret keep the base game's aim.
+/// </summary>
+[HarmonyPatch(typeof(AimSolver), nameof(AimSolver.GetAimVector))]
+internal static class CommanderArtilleryHighAnglePatch
+{
+    [HarmonyPrefix]
+    private static bool GetAimVectorPrefix(AimSolver? __instance, ref float targetRange, ref Vector3 __result)
+    {
+        if (!CommanderArtilleryService.TryGetHighAngleAim(__instance, out Vector3 direction, out float range))
+        {
+            return true;
+        }
+
+        __result = direction;
+        targetRange = range;
+        return false;
     }
 }

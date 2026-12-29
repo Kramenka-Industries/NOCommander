@@ -520,7 +520,8 @@ Consequences:
   O9), M11-H advanced orders (O4, O8), M11-C mouse targeting and camera (O6, O10, O11), M11-D unit panel (O12),
   M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
-  M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed.
+  M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
+  the play-test of those two.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -543,6 +544,30 @@ Consequences:
   assigned to the weapon stations (`WeaponStation.SetStationTargets` plus the game's own
   `Unit.RpcSetStationTargets`), and cleared when the area is empty or the order ends.
 - **No wire change**: the station targets travel through the base game's own RPC, so the protocol stays at **14**.
+
+### D43 - A builder builds, repairs only when asked, and artillery lobs
+
+> "Also the builder CEV does not follow orders and does not build, make right clicking on a planned building a build
+> command that the builder follows. Make repair priority disable as an option for the builder to only focus on
+> building and not repairing. Artillery fire position tries to resolve a direct line of fire, make artillery try to
+> shoot high over terrain if possible (45 degree of gun elevation or more)."
+
+Consequences:
+
+- **A build order owns its builder.** The base game's `Repairer` may not send a builder that is tasked to a planned
+  building off to repair a structure, and a running repair is dropped when the build order takes over. A builder is
+  only considered "repairing" while a repair is actually in progress, so an idle builder is always available for the
+  automatic build assignment; a builder at work keeps its repair job.
+- **Repair is a three-state control**: `REPAIR: PRIORITY` (the base game's weighting), `REPAIR: NEAREST` (the closest
+  damaged structure) and `REPAIR: OFF` (no repairing at all - the builder only builds and follows orders), cycled from
+  the command-card cell (O18).
+- **Right-clicking a planned building is the build command**: the selected builder takes the order, or the closest
+  free builder when nothing is selected (O17).
+- **Artillery lobs when it can.** A Commander artillery piece firing at its FIRE POS area target (or under an engage
+  order) aims along the steep ballistic arc of the base game's own artillery ballistics, at 45 degrees of elevation or
+  more (O19). Its turret's `maxElevation` is raised to 85 degrees when the prefab stops flatter; a high arc that
+  still does not fit is not clamped to a wrong angle - the base game's own aim is left to it.
+- **No wire change**: all of it is local aiming and server-side bookkeeping, so the protocol stays at **14**.
 
 ## Deletion policy
 

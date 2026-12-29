@@ -16,11 +16,33 @@ internal static class CommanderRepairPatches
     private static bool SearchForRepairPrefix(Repairer __instance)
     {
         Unit? repairerUnit = AttachedUnitField?.GetValue(__instance) as Unit;
-        if (repairerUnit == null
-            || CommanderRepairService.Instance?.ShouldUseNearestTarget(repairerUnit) != true
-            || LastRepairCheckField == null
-            || UnitToRepairField == null
-            || RepairInProgressField == null)
+        if (repairerUnit == null || UnitToRepairField == null || RepairInProgressField == null)
+        {
+            return true;
+        }
+
+        // REPAIR: OFF - the unit never repairs (owner report: a builder should only build). Dropping the target is
+        // what stops the base game's Repair() tick, which returns immediately when unitToRepair is null.
+        CommanderRepairService? service = CommanderRepairService.Instance;
+        if (service != null && !service.IsRepairEnabled(repairerUnit))
+        {
+            ClearRepairTarget(__instance);
+            return false;
+        }
+
+        // A builder with a Commander order keeps it: a planned building it is assigned to, or any queued player
+        // order. The base game's repair search would otherwise send it off to a damaged structure every 30 s - the
+        // site would never be finished and a move order would be overwritten (owner report: the CEV did not follow
+        // orders and did not build). Dropping the target also stops a repair that was already running when the
+        // order was given.
+        if (CommanderBuildOrderService.IsBuilderAssigned(repairerUnit)
+            || CommanderOrderQueueService.HasOrders(repairerUnit.persistentID.Id))
+        {
+            ClearRepairTarget(__instance);
+            return false;
+        }
+
+        if (service?.ShouldUseNearestTarget(repairerUnit) != true || LastRepairCheckField == null)
         {
             return true;
         }
@@ -68,13 +90,42 @@ internal static class CommanderRepairPatches
     }
 
     /// <summary>
-    /// True when the unit's repairer currently has work at hand: an active repair or a target that still needs
-    /// repair. A builder in this state is not available for automatic build reassignment (owner: only idle builders
-    /// should be picked up; a builder with a repair order keeps it).
+    /// Drops whatever the repairer is working on, so the base game's <c>Repair()</c> tick returns at once and the
+    /// unit is free for its own orders (repair off, or a build order taking the builder over).
+    /// </summary>
+    internal static void ClearRepairTarget(Repairer repairer)
+    {
+        if (RepairInProgressField?.GetValue(repairer) != null)
+        {
+            RepairInProgressField.SetValue(repairer, null);
+        }
+
+        if (UnitToRepairField?.GetValue(repairer) != null)
+        {
+            UnitToRepairField.SetValue(repairer, null);
+        }
+    }
+
+    /// <summary>
+    /// True while the unit's repairer is actually repairing something (a repair in progress on a structure that
+    /// still needs it). A builder in this state is not picked for a new build order, so a builder at work keeps its
+    /// job (owner: only idle builders should be picked up).
+    /// Only the repair in progress counts, not a repair target the base game happens to have picked: the vanilla
+    /// search sets a target for any damaged structure within a kilometre every 30 s, which left a builder that was
+    /// merely standing near one permanently "busy" and it never took a build order (owner report, M11-M). A unit
+    /// set to REPAIR: OFF never counts as repairing at all - that is what lets it be picked for a build order.
     /// </summary>
     internal static bool IsRepairingOrder(Unit? unit)
     {
         if (unit == null || unit.disabled)
+        {
+            return false;
+        }
+
+        // A unit set to REPAIR: OFF (or one that is already tasked to a planned building) has no repair work.
+        if (CommanderRepairService.Instance?.IsRepairEnabled(unit) == false
+            || CommanderBuildOrderService.IsBuilderAssigned(unit)
+            || CommanderOrderQueueService.HasOrders(unit.persistentID.Id))
         {
             return false;
         }
@@ -85,20 +136,7 @@ internal static class CommanderRepairPatches
             return false;
         }
 
-        if (RepairInProgressField?.GetValue(repairer) is IRepairable active && active.NeedsRepair())
-        {
-            return true;
-        }
-
-        if (UnitToRepairField?.GetValue(repairer) is Unit target
-            && target != null
-            && !target.disabled
-            && (target is not IRepairable repairable || repairable.NeedsRepair()))
-        {
-            return true;
-        }
-
-        return false;
+        return RepairInProgressField?.GetValue(repairer) is IRepairable active && active.NeedsRepair();
     }
 
     private static Unit? FindNearestRepairTarget(Unit repairerUnit)

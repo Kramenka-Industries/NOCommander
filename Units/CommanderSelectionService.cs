@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using NuclearOption.Networking;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
 
 internal sealed class CommanderSelectionService
 {
+    private const float MapIconFailureLogIntervalSeconds = 10f;
+
     private readonly List<Unit> selectedUnits = new();
+    private static float nextMapIconFailureLogAt;
     private DynamicMap? boundMap;
     private Unit? commanderDetailUnit;
     private uint selectedPendingOrderId;
@@ -77,7 +81,7 @@ internal sealed class CommanderSelectionService
         }
 
         selectedUnits.Clear();
-        SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
+        DeselectAllMapIcons();
         selectedPendingOrderId = orderId;
         SyncDetailUi();
     }
@@ -108,7 +112,7 @@ internal sealed class CommanderSelectionService
         selectedPendingOrderId = 0u;
         if (additive && selectedUnits.Contains(unit))
         {
-            dynamicMap.DeselectIcon(unit);
+            DeselectMapIcon(dynamicMap, unit);
             selectedUnits.Remove(unit);
             SyncDetailUi();
             return;
@@ -117,10 +121,10 @@ internal sealed class CommanderSelectionService
         if (!additive)
         {
             selectedUnits.Clear();
-            dynamicMap.DeselectAllIcons();
+            DeselectAllMapIcons();
         }
 
-        dynamicMap.SelectIcon(unit);
+        SelectMapIcon(dynamicMap, unit);
     }
 
     internal void SelectUnitsInScreenRect(Rect screenRect)
@@ -134,7 +138,7 @@ internal sealed class CommanderSelectionService
 
         selectedPendingOrderId = 0u;
         selectedUnits.Clear();
-        SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
+        DeselectAllMapIcons();
 
         foreach (PersistentID unitId in localHq.factionUnits)
         {
@@ -409,11 +413,90 @@ internal sealed class CommanderSelectionService
 
     internal void DeselectAll()
     {
-        SceneSingleton<DynamicMap>.i?.DeselectAllIcons();
+        DeselectAllMapIcons();
         selectedUnits.Clear();
         selectedPendingOrderId = 0u;
         NotifyCoverageSelectionChanged();
         SyncDetailUi();
+    }
+
+    /// <summary>
+    /// Clears the base game's map icon highlight. The game's own <c>DynamicMap.DeselectAllIcons</c> walks every
+    /// icon and touches its UI graphic, which throws a NullReferenceException when the icons are already torn
+    /// down - during a mission unload or a map rebuild (owner log: <c>MapIcon.HighlightIcon</c> ->
+    /// <c>Graphic.set_color</c> on the scene-change and session-reset paths). The selection is the mod's own state
+    /// and the icons are only its highlight, so a failing icon must never stop the deselect.
+    /// </summary>
+    private static void DeselectAllMapIcons()
+    {
+        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
+        if (dynamicMap == null || !IsMapAlive())
+        {
+            return;
+        }
+
+        try
+        {
+            dynamicMap.DeselectAllIcons();
+        }
+        catch (Exception exception)
+        {
+            LogMapIconFailure("deselect all", exception);
+        }
+    }
+
+    private static void DeselectMapIcon(DynamicMap dynamicMap, Unit unit)
+    {
+        if (unit == null || !IsMapAlive())
+        {
+            return;
+        }
+
+        try
+        {
+            dynamicMap.DeselectIcon(unit);
+        }
+        catch (Exception exception)
+        {
+            LogMapIconFailure("deselect", exception);
+        }
+    }
+
+    private static void SelectMapIcon(DynamicMap dynamicMap, Unit unit)
+    {
+        if (unit == null || !IsMapAlive())
+        {
+            return;
+        }
+
+        try
+        {
+            dynamicMap.SelectIcon(unit);
+        }
+        catch (Exception exception)
+        {
+            LogMapIconFailure("select", exception);
+        }
+    }
+
+    /// <summary>
+    /// False while the game is loading a scene, when the map and its icons are being replaced and touching them is
+    /// what throws.
+    /// </summary>
+    private static bool IsMapAlive()
+    {
+        return !NetworkManagerNuclearOption.IsLoadingScene;
+    }
+
+    private static void LogMapIconFailure(string action, Exception exception)
+    {
+        if (Time.unscaledTime < nextMapIconFailureLogAt)
+        {
+            return;
+        }
+
+        nextMapIconFailureLogAt = Time.unscaledTime + MapIconFailureLogIntervalSeconds;
+        CommanderPlugin.Log.LogWarning($"Commander selection: map icon {action} failed: {exception.Message}");
     }
 
     private void BindMap()

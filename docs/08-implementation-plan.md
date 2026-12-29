@@ -36,6 +36,7 @@ synced state model and its transport come first, because every later service is 
 | M11-E | Flares: four types, synced events, map buttons, smoke + marker, message and audio alert, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
 | M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **done** | The spike answered who drives and who fires the piece, which is what M11-K then reused | D40, D42 |
 | M11-K | FIRE POS as a real barrage (O3) | **done** | Built with M11-J: the area assigns the nearest observed enemy inside the circle as the station target | D40, D41, D42 |
+| M11-M | Fix pass after M11-K: the builder-tick and map-icon exceptions, the builder take-over (right-click a planned footprint, repairer no longer steals a builder), REPAIR: OFF, and the 45-degree lobbed FIRE POS shot (O15-O19) | **done** | The play-test after M11-J/M11-K reported errors and a builder that would not build | D42, D43 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -405,6 +406,36 @@ targets.
 
 **Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
 logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M11-M delivered - fix pass after M11-K (O15-O19)
+
+The play-test after M11-J/M11-K reported errors in the mod's log, a builder that would not build or follow orders,
+and a FIRE POS barrage that kept trying a flat line of fire. Every point is fixed; **no protocol change** (14).
+
+| Report | Root cause | Fix |
+| --- | --- | --- |
+| The mod throws a `NullReferenceException` every 0.5 s (1105 times in the session log, `CommanderBuildOrderService.AssignWaitingOrdersFor` -> `Component.get_transform`) | `CommanderConstructionService.CollectFreeBuilders` **appended** to the caller's scratch list and never cleared it, so the list kept every builder it had ever seen; a builder destroyed since then threw on its `transform` access, and the exception aborted the rest of the server tick (order queue, artillery, snapshots) | the collector clears its buffer (the convention the other `Collect*`/`Copy*` helpers follow) and skips null entries; the pairing loop also skips a builder that is gone (`O15`) |
+| The mod throws a `NullReferenceException` with `MapIcon.HighlightIcon` / `Graphic.set_color` on a mission end or scene change (`CommanderSelectionService.DeselectAll`) | the game's own `DynamicMap.DeselectAllIcons` / `DeselectIcon` / `SelectIcon` touch the icon UI graphics, which are already destroyed while the scene is unloading | the icon calls go through guarded helpers that skip while a scene is loading and catch-and-log a failure (throttled), so a cosmetic icon can never abort a selection reset (`O16`) |
+| The builder CEV does not follow orders and does not build; right-clicking a planned building should be the build command | three causes on top of the tick exception: the base game's `Repairer.SearchForRepair` re-tasks any builder to a damaged structure every 30 s, a builder with a mere repair *target* counted as "repairing" and was never picked for a build order, and a right-click on the footprint only did something with a builder selected | the repair search is skipped while the builder has a Commander order (a planned building or a queued order) and `ClearRepairTarget` drops a running repair, `IsRepairingOrder` now means a repair actually in progress, `IssueMove` drops the repair job, and a right-click on a planned footprint always assigns - the selected builder, or the closest free one (`O17`) |
+| Repair should be switchable off for a builder so it only builds | the repair cell only toggled priority <-> nearest | `CommanderRepairService` has three modes - **REPAIR: PRIORITY / NEAREST / OFF** - cycled from the command-card cell; OFF skips the repair search and drops the running repair (`O18`) |
+| FIRE POS artillery keeps resolving a flat line of fire and never shoots over terrain | the base game's `AimSolver.GetAimVector` uses its lobbed branch only when the prefab's artillery flag and the alternating high-trajectory switch line up; the turret's firing check refuses to shoot while terrain blocks the line of fire, so a piece behind a hill never fired | `AimSolver.GetAimVector` prefix for Commander artillery (its FIRE POS area target or an engage order): the high root of the base game's own artillery ballistics (`90 - low`), used while it is at or above **45 degrees**; the turret's `maxElevation` is raised to 85 degrees when the prefab stops flatter, and the base game's aiming, slew, lock, firing check and replicated shot stay as they are (`O19`) |
+
+### M11-M, the details
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Builder list collector | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | `CollectFreeBuilders` clears `into` and skips a destroyed unit; the pair loop skips a null builder before touching its transform. `CopyOwnedUnitIds` clears its buffer too (same convention) |
+| Map icon guards | `Units/CommanderSelectionService.cs` | `DeselectAllMapIcons` / `DeselectMapIcon` / `SelectMapIcon`: skip when `NetworkManagerNuclearOption.IsLoadingScene`, catch and log (one warning per 10 s) |
+| Repair modes | `Units/CommanderRepairService.cs`, `Units/CommanderRepairPatches.cs`, `UI/CommanderCommandCard.cs` | `CommanderRepairMode` Priority/Nearest/Off per unit id; `SearchForRepairPrefix` returns early for OFF and for a builder on a build order (clearing the target); `ClearRepairTarget` drops `unitToRepair`/`repairInProgress`; `IsRepairingOrder` counts an actual repair in progress only; the card cell cycles the three modes |
+| Builder take-over | `Core/CommanderBuildOrderService.cs`, `Core/CommanderInputController.cs` | `IssueMove` clears the repair job before sending the builder to the site; `HandleSecondaryClick` treats a right-click on a planned footprint as the build command with or without a builder selected (id 0 = closest free builder, the same call the selection card's BUILD HERE makes) |
+| High-angle artillery | `Core/CommanderArtilleryService.cs`, `Units/CommanderArtilleryPatches.cs` | `TryGetHighAngleAim` computes the lobbed direction from the base game's artillery formula (`muzzleVelocity`/`GetMaxSpeed`, `gravMult`, `artilleryDragCoef`, range fraction), takes the high root, requires >= 45 degrees and a turret ceiling that reaches it, and logs one line per piece/target; `EnsureElevationCeiling` raises `Turret.maxElevation` to 85 degrees on an owned piece; the `AimSolver.GetAimVector` prefix applies it only to owned artillery while its FIRE POS area target or an engage order allows fire |
+
+**Acceptance (in game).** The log has no per-tick `NullReferenceException` from the build pass and no icon exception on
+a mission end. Place a building and right-click its amber footprint with or without a CEV selected: the CEV drives to
+the site and builds it, and it does not drive off to repair a structure on the way. The REPAIR cell on a CEV cycles
+PRIORITY -> NEAREST -> OFF; with OFF the CEV stays on its orders and never drives to a damaged structure. FIRE POS on an
+artillery piece behind terrain: the log shows `Commander artillery: ... lobs at <angle> degrees`, the barrel elevates
+45 degrees or more and the shell lands on the target inside the circle.
 
 ### M11-D, M11-E, M11-J, M11-K
 
@@ -928,9 +959,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L) - see the sections at the top of
-  this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband remains), then
-  M8 logistics and M10 persistence.
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M fix pass) - see the
+  sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship
+  disband remains), then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys

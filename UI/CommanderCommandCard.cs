@@ -639,13 +639,21 @@ internal sealed class CommanderCommandCard
 
         if (focused != null && repairService.IsRepairUnit(focused))
         {
-            bool nearest = repairService.UsesNearestTarget(focused);
+            // Three states now (owner report): the cell cycles priority -> nearest -> off, so a builder can be told
+            // to only build and follow orders instead of driving off to repair a damaged structure.
+            CommanderRepairMode repairMode = repairService.GetMode(focused);
             AddContext(
-                nearest ? "REPAIR: NEAREST" : "REPAIR: PRIORITY",
+                repairMode switch
+                {
+                    CommanderRepairMode.Nearest => "REPAIR: NEAREST",
+                    CommanderRepairMode.Off => "REPAIR: OFF",
+                    _ => "REPAIR: PRIORITY",
+                },
                 string.Empty,
-                "Nearest repair targets the closest damaged friendly structure; priority uses the base game's weighting.",
-                () => repairService.ToggleNearestTarget(focused),
-                selected: nearest);
+                "Cycles the repairer: priority uses the base game's weighting, nearest targets the closest damaged "
+                + "friendly structure, off keeps this unit on its own orders - so a builder only builds.",
+                () => repairService.CycleMode(focused),
+                selected: repairMode != CommanderRepairMode.Priority);
         }
 
         if (focused != null && mobileEmplacementService.IsMoveableTrailer(focused))

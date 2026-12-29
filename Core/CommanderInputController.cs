@@ -400,11 +400,14 @@ internal sealed class CommanderInputController
             return;
         }
 
-        // Right-click on a planned footprint with a builder selected reassigns that builder to the order (UI-3).
-        if (selectionService.TryGetSelectedBuilder(out Unit builder)
-            && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
+        // Right-click on a planned footprint is a build command (owner report after M11-K): the selected builder
+        // takes the order, and with no builder selected the closest free one does (builderId 0). Either way that
+        // builder drives to the site and constructs it - right-clicking the footprint is the same command as the
+        // selection card's BUILD HERE.
+        if (CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
         {
-            CommanderStateService.RequestAssignBuilderToOrder(pendingOrder.OrderId, builder.persistentID.Id);
+            uint builderId = selectionService.TryGetSelectedBuilder(out Unit builder) ? builder.persistentID.Id : 0u;
+            CommanderStateService.RequestAssignBuilderToOrder(pendingOrder.OrderId, builderId);
             return;
         }
 

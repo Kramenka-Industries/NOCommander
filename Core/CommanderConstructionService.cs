@@ -372,10 +372,14 @@ internal static class CommanderConstructionService
 
     /// <summary>
     /// Every free friendly builder of the faction, so a caller matching several sites can measure each builder
-    /// once instead of walking the faction per site (M9 assignment pass).
+    /// once instead of walking the faction per site (M9 assignment pass). The buffer is filled from scratch: a
+    /// caller reusing a scratch list must never measure or assign a builder that is gone or already tasked
+    /// (owner log: a stale entry in the list threw a NullReferenceException on its destroyed transform every
+    /// tick and stopped the whole build pass).
     /// </summary>
     internal static void CollectFreeBuilders(FactionHQ? hq, List<Unit> into)
     {
+        into.Clear();
         if (hq?.factionUnits == null)
         {
             return;
@@ -385,6 +389,7 @@ internal static class CommanderConstructionService
         for (int i = 0; i < unitIds.Count; i++)
         {
             if (unitIds[i].TryGetUnit(out Unit unit)
+                && unit != null
                 && IsBuilder(unit)
                 && CommanderBuildOrderService.IsBuilderAvailable(unit))
             {

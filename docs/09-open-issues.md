@@ -25,6 +25,11 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **FIXED** (M11-D, game data only) |
 | O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **FIXED** (M11-E, protocol 14) |
 | O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **FIXED** (M11-L) |
+| O15 | The mod throws a `NullReferenceException` every tick (`CommanderBuildOrderService.AssignWaitingOrdersFor` -> `Component.get_transform`; 1105 in one session log) | build orders, server tick | **FIXED** (M11-M: the builder scratch list was never cleared) |
+| O16 | The mod throws a `NullReferenceException` on a mission end / scene change (`CommanderSelectionService.DeselectAll` -> `MapIcon.HighlightIcon` -> `Graphic.set_color`) | selection, map icons | **FIXED** (M11-M: guarded icon calls) |
+| O17 | The builder CEV does not follow orders and does not build; right-clicking a planned building should be a build command the builder follows | build orders, input, repair | **FIXED** (M11-M) |
+| O18 | Repair should be switchable **off** for a builder so it only builds and never drives off to repair | command card, repair | **FIXED** (M11-M: `REPAIR: PRIORITY / NEAREST / OFF`) |
+| O19 | FIRE POS artillery keeps resolving a flat line of fire; artillery should lob the shell over terrain (45 degrees of gun elevation or more) when it can | artillery aim | **FIXED** (M11-M: lobbed `AimSolver` aim at 45 degrees or more) |
 
 ---
 
@@ -463,6 +468,107 @@ list with its money still spent (U17).
 
 ---
 
+## O15 - Per-tick NullReferenceException in the build-order assignment pass
+
+**Owner report:** "Errors are thrown by the mod, check the logs."
+
+**Log (Player.log, 1105 copies in one session):** `NullReferenceException ... at UnityEngine.Component.get_transform
+... at NuclearOptionCommander.CommanderBuildOrderService.AssignWaitingOrdersFor (FactionHQ hq) [0x000fc] ...
+CommanderBuildOrderService.AssignWaitingOrders ... CommanderBuildOrderService.Tick ... CommanderStateService.Tick`.
+
+**Cause:** `CommanderConstructionService.CollectFreeBuilders(hq, into)` **appended** to the caller's list and never
+cleared it. `CommanderBuildOrderService.freeBuilderScratch` is a static list, so it kept every builder it had ever
+collected; once one of them was destroyed, `freeBuilderScratch[j].transform` (the pair-distance measurement) threw,
+and the exception escaped `CommanderBuildOrderService.Tick` - aborting the rest of `CommanderStateService.Tick` on
+that frame (naval, order queue, artillery, reverse, facing, the snapshot flush, alerts and the net tick).
+
+**Fixed in M11-M:** `CollectFreeBuilders` clears its buffer and skips a destroyed unit (the convention the other
+`Collect*`/`Copy*` helpers already follow); the pairing loop also skips a null builder before touching its transform;
+`CommanderOwnershipService.CopyOwnedUnitIds` clears its buffer as well.
+
+---
+
+## O16 - NullReferenceException in the selection reset on a scene change
+
+**Log (Player.log, 3 copies per session):** `NullReferenceException ... at UnityEngine.EventSystems.UIBehaviour.IsActive
+... at UnityEngine.UI.Graphic.SetVerticesDirty ... at MapIcon.HighlightIcon ... at UnitMapIcon.UpdateColor ... at
+MapIcon.DeselectIcon ... at DynamicMap.DeselectAllIcons ... at NuclearOptionCommander.CommanderSelectionService.DeselectAll`.
+
+**Cause:** the game's own `DynamicMap.DeselectAllIcons` / `DeselectIcon` touch each icon's UI graphic, which is
+already destroyed while a mission unloads (`CommanderSelectionService.ResetSession` and `Deactivate` are called from
+the scene-change path).
+
+**Fixed in M11-M:** the icon calls go through `DeselectAllMapIcons` / `DeselectMapIcon` / `SelectMapIcon`, which skip
+while `NetworkManagerNuclearOption.IsLoadingScene` and catch-and-log (one warning per 10 s) a failure from the game's
+icon code. The selection itself is the mod's own state, so a cosmetic icon cannot abort it.
+
+---
+
+## O17 - The builder CEV does not follow orders and does not build; right-clicking a planned building is the build command
+
+**Owner report:** "Also the builder CEV does not follow orders and does not build, make right clicking on a planned
+building a build command that the builder follows."
+
+**Causes (all real, and they compounded):**
+
+- the O15 exception aborted the server tick every 0.5 s, taking the order queue and the snapshot flush with it;
+- the base game's `Repairer.SearchForRepair` (every 30 s) sends the builder to a damaged structure: its
+  `SetDestination` overwrote the build move, so a builder that had been given a site drove off to repair instead;
+- `CommanderRepairPatches.IsRepairingOrder` counted a mere repair **target** as a repair order. The vanilla search
+  sets that target for any damaged structure within a kilometre, so a builder was almost never `IsBuilderAvailable`
+  and no build order was ever assigned to it;
+- a right-click on the planned footprint only did something when a builder was selected.
+
+**Fixed in M11-M:**
+
+- the repair search is skipped while the builder is assigned to a build order (`IsBuilderAssigned`) **and** while
+  it is executing a queued player order (`CommanderOrderQueueService.HasOrders`), and
+  `CommanderRepairPatches.ClearRepairTarget` drops a repair that was already running (the order takes the builder
+  over);
+- `IsRepairingOrder` now means a repair actually **in progress** (`repairInProgress`), not a picked target, so an
+  idle builder is always available for the auto-assignment - and a builder actively repairing still keeps its job;
+- `CommanderBuildOrderService.IssueMove` clears the repair job before sending the builder to the site;
+- `CommanderInputController.HandleSecondaryClick` treats a right-click on a planned footprint as the build command
+  whether or not a builder is selected: the selected builder takes the order, or the closest free builder
+  (builder id 0, the same call the selection card's `BUILD HERE` makes).
+
+---
+
+## O18 - Repair priority should be switchable off so a builder only builds
+
+**Owner report:** "Make repair priority disable as an option for the builder to only focus on building and not
+repairing."
+
+**Fixed in M11-M:** `CommanderRepairService` keeps one of three modes per unit - **PRIORITY** (the base game's
+weighting), **NEAREST** (the closest damaged structure) and **OFF** (no repairing at all) - cycled from the same
+command-card cell (`REPAIR: PRIORITY` -> `REPAIR: NEAREST` -> `REPAIR: OFF`). With OFF the base game's repair search
+is skipped and a running repair is dropped (`ClearRepairTarget`), so the builder stays on its orders and builds; it
+also counts as available for a build order because it no longer counts as repairing.
+
+---
+
+## O19 - FIRE POS artillery keeps resolving a flat line of fire
+
+**Owner report:** "Artillery fire position tries to resolve a direct line of fire, make artillery try to shoot high
+over terrain if possible (45 degree of gun elevation or more)."
+
+**Cause:** the base game's `AimSolver.GetAimVector` uses its lobbed branch only when the prefab's own `artillery`
+flag and the alternating `allowHighTrajectory` switch (a sine of mission time over the fire interval) line up;
+otherwise it aims flat. `Turret.FixedUpdate` then refuses to fire while a terrain linecast from the barrel is closer
+than the target, so a piece behind a hill or a ridge never shot at all.
+
+**Fixed in M11-M:** a Harmony prefix on `AimSolver.GetAimVector` (`CommanderArtilleryService.TryGetHighAngleAim`) for
+a Commander-owned artillery piece that is firing at its FIRE POS area target (or under an engage order): it computes
+the **high root** of the same artillery ballistics the base game's own artillery branch uses (`muzzleVelocity` or
+`GetMaxSpeed`, `gravMult`, `artilleryDragCoef`, the range fraction for drag compensation), i.e. elevation
+`90 - low`, and uses it while it stays at or above **45 degrees** and the turret can reach it. The turret's own
+`maxElevation` is raised to 85 degrees on a Commander artillery piece whose prefab stops flatter, so the steep arc is
+reachable; a high arc that still does not fit is not clamped (a clamped lob overshoots) and the base game's own aim is
+left to it. Slewing, lock time, the firing check and the replicated shot stay the base game's own. One log line per
+piece and target reports the angle.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -486,4 +592,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O14) is delivered: M11 is complete and the open-issue list is closed.
+Every schema item and every owner report (O1-O19) is delivered: M11 is complete, the M11-M fix pass (O15-O19)
+followed the play-test after M11-J/M11-K, and the open-issue list is closed.

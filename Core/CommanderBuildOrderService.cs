@@ -627,6 +627,14 @@ internal static class CommanderBuildOrderService
             Vector3 site = waitingScratch[i].Position.ToLocalPosition();
             for (int j = 0; j < freeBuilderScratch.Count; j++)
             {
+                // The list is collected on this frame, but a unit can still be destroyed in between (a kill
+                // resolved earlier in the same frame): a destroyed Unity object compares equal to null here, and
+                // its transform access is what threw the per-tick NullReferenceException (owner log).
+                if (freeBuilderScratch[j] == null)
+                {
+                    continue;
+                }
+
                 float distance = CommanderGameAccess.HorizontalDistance(freeBuilderScratch[j].transform.position, site);
                 if (limit > 0f && distance > limit)
                 {
@@ -742,6 +750,14 @@ internal static class CommanderBuildOrderService
     /// </summary>
     private static void IssueMove(Unit builder, Pending order)
     {
+        // The build order owns the builder: any repair job the base game's repairer had running is dropped, so the
+        // builder drives to the site instead of finishing a repair first (owner report, M11-M).
+        Repairer? repairer = builder.GetComponentInChildren<Repairer>(true);
+        if (repairer != null)
+        {
+            CommanderRepairPatches.ClearRepairTarget(repairer);
+        }
+
         Vector3 centre = order.Position.ToLocalPosition();
         Vector3 approach = CommanderConstructionService.GetFootprintApproachPoint(
             centre,

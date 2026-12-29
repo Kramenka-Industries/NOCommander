@@ -259,6 +259,7 @@ internal static class CommanderOwnershipService
     /// </summary>
     internal static void CopyOwnedUnitIds(List<uint> into)
     {
+        into.Clear();
         into.AddRange(ownerByUnitId.Keys);
     }
 

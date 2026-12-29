@@ -47,6 +47,33 @@ internal static class CommanderArtilleryService
 
     private static readonly PersistentID[] noTargets = Array.Empty<PersistentID>();
 
+    /// <summary>
+    /// Steepest elevation a Commander artillery piece is allowed to use for lobbed fire. The base game's turret
+    /// clamps its barrel to the prefab's own <c>maxElevation</c>; a piece whose limit is flatter than this is raised
+    /// to it so an indirect shot is possible at all (owner report, M11-M). The base game's own high-trajectory
+    /// branch goes up to a near-vertical 90 degrees, so the ceiling is close to it; a high arc that still does not
+    /// fit is not used (a clamped arc would overshoot the target).
+    /// </summary>
+    private const float HighAngleCeilingDegrees = 85f;
+
+    /// <summary>
+    /// The lowest elevation that counts as a lobbed shot: from 45 degrees the shell climbs clear of the terrain in
+    /// front of the gun, which is what the owner asked for. A flatter high arc cannot clear a hill and is left to
+    /// the base game's own aim.
+    /// </summary>
+    private const float MinimumHighAngleDegrees = 45f;
+
+    private static readonly FieldInfo? TurretAimSolverField = AccessTools.Field(typeof(Turret), "aimSolver");
+    private static readonly FieldInfo? TurretMaxElevationField = AccessTools.Field(typeof(Turret), "maxElevation");
+    private static readonly FieldInfo? AimAttachedUnitField = AccessTools.Field(typeof(AimSolver), "attachedUnit");
+    private static readonly FieldInfo? AimCurrentTargetField = AccessTools.Field(typeof(AimSolver), "currentTarget");
+    private static readonly FieldInfo? AimWeaponInfoField = AccessTools.Field(typeof(AimSolver), "weaponInfo");
+    private static readonly FieldInfo? AimFiringTransformField = AccessTools.Field(typeof(AimSolver), "firingTransform");
+    private static readonly FieldInfo? AimArtilleryDragField = AccessTools.Field(typeof(AimSolver), "artilleryDragCoef");
+
+    /// <summary>Unit id to the last high-angle shot logged for it, so the diagnostic line is not a per-tick flood.</summary>
+    private static readonly Dictionary<uint, uint> loggedHighAngleTargets = new();
+
     private static object? parkedState;
     private static float nextTickAt;
 
@@ -88,6 +115,7 @@ internal static class CommanderArtilleryService
     {
         ownedScratch.Clear();
         areaTargets.Clear();
+        loggedHighAngleTargets.Clear();
         parkedState = null;
         nextTickAt = 0f;
     }
@@ -147,7 +175,209 @@ internal static class CommanderArtilleryService
             {
                 CommanderGameAccess.SetUnitHoldPosition(unit, true);
             }
+
+            EnsureElevationCeiling(vehicle);
         }
+    }
+
+    /// <summary>
+    /// Raises the turret's own elevation limit to <see cref="HighAngleCeilingDegrees"/> when the prefab stops
+    /// flatter: the base game clamps the barrel to <c>Turret.maxElevation</c>, and an indirect FIRE POS shot needs
+    /// about 45 degrees or more (owner report, M11-M). Only ever raised, never lowered, and only on a
+    /// Commander-owned artillery piece.
+    /// </summary>
+    private static void EnsureElevationCeiling(GroundVehicle vehicle)
+    {
+        if (TurretMaxElevationField == null || vehicle.weaponStations == null)
+        {
+            return;
+        }
+
+        foreach (WeaponStation station in vehicle.weaponStations)
+        {
+            if (station?.Turrets == null)
+            {
+                continue;
+            }
+
+            foreach (Turret turret in station.Turrets)
+            {
+                if (turret == null || TurretMaxElevationField.GetValue(turret) is not float limit)
+                {
+                    continue;
+                }
+
+                if (limit < HighAngleCeilingDegrees)
+                {
+                    TurretMaxElevationField.SetValue(turret, HighAngleCeilingDegrees);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The high-angle (lobbed) aim of a Commander artillery turret (M11-M, owner report: "artillery fire position
+    /// tries to resolve a direct line of fire, make artillery try to shoot high over terrain if possible"). The
+    /// base game's <c>AimSolver.GetAimVector</c> shoots flat unless the prefab's artillery flag and the alternating
+    /// high-trajectory switch line up, and the firing check refuses to shoot while terrain blocks the line of fire,
+    /// so an artillery piece behind a hill never fired. This computes the steep ballistic arc instead: the same
+    /// muzzle speed, gravity and drag compensation the base game's own artillery branch uses, taking the high root
+    /// of the ballistic equation (elevation 90 - low), clamped to the turret's elevation limit and only used while
+    /// it stays at or above 45 degrees. Everything else - slewing, lock time, the firing check, the replicated
+    /// shot - stays the base game's own <c>Turret.FixedUpdate</c>.
+    /// </summary>
+    internal static bool TryGetHighAngleAim(AimSolver? solver, out Vector3 direction, out float targetRange)
+    {
+        direction = default;
+        targetRange = 0f;
+        if (solver == null || !CommanderOwnershipService.HasAny)
+        {
+            // Cheap gate: this prefix runs for every turret in the mission on every physics step, so with no
+            // Commander unit alive at all there is nothing to look for.
+            return false;
+        }
+
+        Unit? unit = AimAttachedUnitField?.GetValue(solver) as Unit;
+        Unit? target = AimCurrentTargetField?.GetValue(solver) as Unit;
+        WeaponInfo? info = AimWeaponInfoField?.GetValue(solver) as WeaponInfo;
+        Transform? firing = AimFiringTransformField?.GetValue(solver) as Transform;
+        if (unit == null || unit.disabled || target == null || target.disabled || info == null || firing == null)
+        {
+            return false;
+        }
+
+        // Commander artillery only, and only while that piece may fire at this target: the mod's own FIRE POS area
+        // target (M11-K) or an engage order (M11-J). Note this is NOT the base game's acquisition gate - that one is
+        // deliberately blocked for FIRE POS, which is exactly the order that needs the lobbed shot.
+        if (!IsCommanderOwned(unit) || FindAi(unit) == null)
+        {
+            return false;
+        }
+
+        bool areaTarget = areaTargets.TryGetValue(unit.persistentID.Id, out uint areaTargetId)
+            && areaTargetId == target.persistentID.Id;
+        if (!areaTarget && !CommanderOrderQueueService.HasEngageOrder(unit.persistentID.Id))
+        {
+            return false;
+        }
+
+        if (unit.NetworkHQ == null || !unit.NetworkHQ.TryGetKnownPosition(target, out GlobalPosition known))
+        {
+            return false;
+        }
+
+        Vector3 toTarget = known.ToLocalPosition() - firing.position;
+        Vector3 horizontal = new(toTarget.x, 0f, toTarget.z);
+        float range = horizontal.magnitude;
+        if (range < 1f)
+        {
+            return false;
+        }
+
+        TargetRequirements requirements = info.targetRequirements;
+        if (requirements.maxRange > 0f && range > requirements.maxRange)
+        {
+            return false;
+        }
+
+        if (requirements.minRange > 0f && range < requirements.minRange)
+        {
+            return false;
+        }
+
+        // The base game's own artillery ballistics (AimSolver.GetAimVector, artillery branch): the effective range
+        // grows with the drag coefficient and the fraction of maximum range the target sits at.
+        float speed = info.muzzleVelocity > 0f ? info.muzzleVelocity : info.GetMaxSpeed();
+        if (speed <= 0f)
+        {
+            return false;
+        }
+
+        float gravity = 9.81f * Mathf.Max(0.01f, info.gravMult);
+        float drag = AimArtilleryDragField?.GetValue(solver) is float coefficient && coefficient > 0f ? coefficient : 1f;
+        float ratio = requirements.maxRange > 0f ? Mathf.Clamp01(range / requirements.maxRange) : 0f;
+        float effective = ratio > 0.2f
+            ? Mathf.Lerp(range * (1f + 0.5f * drag), range * (1f + 1.5f * drag), ratio)
+            : range;
+        float sine = effective * gravity / (speed * speed);
+        if (sine >= 1f)
+        {
+            // Out of reach (or the single 45 degree solution): nothing to lob, leave the aim to the base game.
+            return false;
+        }
+
+        float highAngleDegrees = (Mathf.PI * 0.5f - 0.5f * Mathf.Asin(sine)) * Mathf.Rad2Deg;
+        if (highAngleDegrees < MinimumHighAngleDegrees)
+        {
+            return false;
+        }
+
+        Turret? turret = FindTurret(solver, unit);
+        float ceiling = turret != null && TurretMaxElevationField?.GetValue(turret) is float limit && limit > 0f
+            ? limit
+            : HighAngleCeilingDegrees;
+        if (highAngleDegrees > ceiling)
+        {
+            // The barrel cannot reach the steep arc this range needs: a flatter lob would overshoot, so the base
+            // game's own aim is left to it.
+            return false;
+        }
+
+        direction = horizontal.normalized + Vector3.up * Mathf.Tan(highAngleDegrees * Mathf.Deg2Rad);
+        targetRange = FastMath.Distance(known, firing.GlobalPosition());
+        LogHighAngle(unit, target, turret, highAngleDegrees, ceiling);
+        return true;
+    }
+
+    /// <summary>The turret that owns an <see cref="AimSolver"/> instance (the solver is a field of the turret).</summary>
+    private static Turret? FindTurret(AimSolver solver, Unit unit)
+    {
+        if (TurretAimSolverField == null)
+        {
+            return null;
+        }
+
+        List<WeaponStation>? stations = unit.weaponStations;
+        if (stations == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < stations.Count; i++)
+        {
+            List<Turret>? turrets = stations[i]?.Turrets;
+            if (turrets == null)
+            {
+                continue;
+            }
+
+            for (int j = 0; j < turrets.Count; j++)
+            {
+                Turret? turret = turrets[j];
+                if (turret != null && ReferenceEquals(TurretAimSolverField.GetValue(turret), solver))
+                {
+                    return turret;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>One line per piece/target pair: which arc the lobbing aim is using and the turret's ceiling.</summary>
+    private static void LogHighAngle(Unit unit, Unit target, Turret? turret, float angleDegrees, float ceiling)
+    {
+        uint unitId = unit.persistentID.Id;
+        if (loggedHighAngleTargets.TryGetValue(unitId, out uint logged) && logged == target.persistentID.Id)
+        {
+            return;
+        }
+
+        loggedHighAngleTargets[unitId] = target.persistentID.Id;
+        CommanderPlugin.Log.LogInfo(
+            $"Commander artillery: {CommanderGameAccess.GetUnitLabel(unit)} lobs at {CommanderGameAccess.GetUnitLabel(target)} "
+            + $"at {angleDegrees:0} degrees (turret ceiling {ceiling:0} degrees, "
+            + (turret != null ? "high-angle aim" : "no turret found") + ").");
     }
 
     /// <summary>

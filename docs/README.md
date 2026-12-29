@@ -35,7 +35,11 @@ game data only. **M11-E is delivered**: four flare types from buttons under the 
 smoke, audio alert) and `Space` jumping the camera to the last flare or unit loss. **M11-J and M11-K are delivered**:
 Commander-built artillery no longer has the base game's `MobileArtilleryAI` drive it or its turret auto-fire - it
 fires only under a player's attack order - and FIRE POS is a real barrage that assigns the nearest observed enemy
-inside its circle as the station target. That closes M11 and the whole owner-report list. Owner reports collected
+inside its circle as the station target. That closes M11 and the whole owner-report list. **M11-M is the fix pass
+after the play-test**: the per-tick build-pass and map-icon `NullReferenceException`s are gone, a builder takes a
+build order from a right-click on the planned footprint and is no longer sent off to repair by the base game's
+`Repairer`, the repair cell cycles `PRIORITY / NEAREST / OFF` so a builder can be told to only build, and an artillery
+piece lobs its FIRE POS shot at 45 degrees or more over terrain. Owner reports collected
 after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click
 attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click,
 the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered
