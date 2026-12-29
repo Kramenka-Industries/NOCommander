@@ -521,6 +521,8 @@ internal static class CommanderStateService
                         hq,
                         player,
                         intent.UnitIds,
+                        intent.OrderKind,
+                        intent.Amount,
                         intent.X,
                         intent.Y,
                         intent.Z,
@@ -691,6 +693,8 @@ internal static class CommanderStateService
         FactionHQ hq,
         Player player,
         uint[]? unitIds,
+        byte orderKind,
+        float areaRadius,
         float groundX,
         float groundY,
         float groundZ,
@@ -723,13 +727,15 @@ internal static class CommanderStateService
 
         var ground = new GlobalPosition { x = groundX, y = groundY, z = groundZ };
         var water = new GlobalPosition { x = waterX, y = waterY, z = waterZ };
-        return CommanderOrderQueueService.TryQueueMoveOrders(
+        return CommanderOrderQueueService.TryQueueOrders(
             hq,
             unitIds,
+            orderKind == 0 ? CommanderOrderKind.Move : (CommanderOrderKind)orderKind,
             ground,
             hasGround,
             water,
             hasWater,
+            areaRadius,
             append,
             out error);
     }
@@ -1289,11 +1295,13 @@ internal static class CommanderStateService
     /// </summary>
     internal static void RequestQueueOrder(
         IReadOnlyList<uint> unitIds,
+        CommanderOrderKind kind,
         GlobalPosition groundDestination,
         bool hasGround,
         GlobalPosition waterDestination,
         bool hasWater,
-        bool append)
+        bool append,
+        float areaRadius = 0f)
     {
         if (unitIds == null || unitIds.Count == 0 || (!hasGround && !hasWater))
         {
@@ -1330,6 +1338,8 @@ internal static class CommanderStateService
                     hq,
                     player,
                     ids,
+                    (byte)kind,
+                    areaRadius,
                     groundDestination.x,
                     groundDestination.y,
                     groundDestination.z,
@@ -1347,7 +1357,7 @@ internal static class CommanderStateService
 
         CommanderNet.SendIntent(
             CommanderIntentKind.QueueOrder,
-            0f,
+            areaRadius,
             null,
             0u,
             null,
@@ -1356,7 +1366,8 @@ internal static class CommanderStateService
             0u,
             ids,
             flags,
-            waterDestination);
+            waterDestination,
+            (byte)kind);
     }
 
     /// <summary>STOP: cancel the current and queued orders of the listed units (M11-A). Server shortcut or intent.</summary>

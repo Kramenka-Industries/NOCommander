@@ -32,6 +32,50 @@ internal sealed class CommanderDirectPathService
         return unit is GroundVehicle vehicle && directRouteVehicles.Contains(vehicle);
     }
 
+    /// <summary>
+    /// Forced road / cross-country setting for one unit (M11-B). A MOVE FAST order travels by road, so it forces
+    /// the direct path off for the duration of the order and restores the unit's own setting when it finishes.
+    /// Returns true when the setting actually changed, so the caller knows whether it has to restore anything.
+    /// </summary>
+    internal static bool TrySetDirectPath(Unit? unit, bool directPath)
+    {
+        if (Instance == null || !Instance.CanConfigure(unit) || unit is not GroundVehicle vehicle)
+        {
+            return false;
+        }
+
+        bool wasEnabled = Instance.directRouteVehicles.Contains(vehicle);
+        if (wasEnabled == directPath)
+        {
+            return false;
+        }
+
+        if (directPath)
+        {
+            Instance.directRouteVehicles.Add(vehicle);
+        }
+        else
+        {
+            Instance.directRouteVehicles.Remove(vehicle);
+        }
+
+        ReapplyCurrentDestination(vehicle);
+        return true;
+    }
+
+    /// <summary>The direct-path setting of one unit, for the queue to restore after a MOVE FAST order.</summary>
+    internal static bool TryGetDirectPath(Unit? unit, out bool directPath)
+    {
+        directPath = false;
+        if (Instance == null || !Instance.CanConfigure(unit) || unit is not GroundVehicle vehicle)
+        {
+            return false;
+        }
+
+        directPath = Instance.directRouteVehicles.Contains(vehicle);
+        return true;
+    }
+
     internal void ToggleFocusedUnit()
     {
         if (selectionService.SelectedUnits.Count == 0)
@@ -91,7 +135,7 @@ internal sealed class CommanderDirectPathService
         }
     }
 
-    private static void ReapplyCurrentDestination(GroundVehicle vehicle)
+    internal static void ReapplyCurrentDestination(GroundVehicle vehicle)
     {
         UnitCommand? command = vehicle.UnitCommand;
         if (command == null)

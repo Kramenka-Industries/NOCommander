@@ -172,12 +172,21 @@ internal struct CommanderAlertEntry
 }
 
 /// <summary>
-/// What a queued order does when the unit reaches it (M11-A). Only <see cref="Move"/> exists so far; ATTACK, FIRE
-/// POS, MOVE FAST and REVERSE arrive with M11-B and need no new state shape.
+/// What a queued order does when the unit reaches it (M11-A, M11-B, D40/U15).
 /// </summary>
 internal enum CommanderOrderKind : byte
 {
+    /// <summary>Drive to the point and stop there.</summary>
     Move = 1,
+
+    /// <summary>Attack-move: advance to the point and engage anything spotted; hold position on arrival.</summary>
+    Attack = 2,
+
+    /// <summary>Designate an area (point + radius): move into it, hold position and engage.</summary>
+    FirePos = 3,
+
+    /// <summary>Road-based move: travel by the road network, restoring the unit's own road setting afterwards.</summary>
+    MoveFast = 4,
 }
 
 /// <summary>
@@ -196,6 +205,9 @@ internal struct CommanderOrderQueueEntry
     internal float X;
     internal float Y;
     internal float Z;
+
+    /// <summary>Area radius in metres for <see cref="CommanderOrderKind.FirePos"/>; 0 for a point order.</summary>
+    internal float Radius;
 }
 
 /// <summary>
@@ -208,8 +220,8 @@ internal struct CommanderOrderQueueEntry
 internal sealed class CommanderState
 {
     /// <summary>Wire protocol version. A peer on a different version is ignored instead of misread.</summary>
-    // 9: queued unit orders are synced (M11-A), and an intent may carry a unit-id list.
-    internal const byte CurrentProtocol = 9;
+    // 10: queued orders carry their kind and an area radius (M11-B).
+    internal const byte CurrentProtocol = 10;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -228,6 +240,9 @@ internal sealed class CommanderState
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
     internal const int MaxOrdersPerUnit = 16;
+
+    /// <summary>Largest area radius a FIRE POS order may carry, in metres.</summary>
+    internal const float MaxOrderAreaRadius = 600f;
 
     /// <summary>Ceiling on the unit-id list one selection-wide intent may carry (the field cap is 150).</summary>
     internal const int MaxSelectionIds = 160;
@@ -305,6 +320,11 @@ internal sealed class CommanderState
         return playerIndex != 0u && OwnerPlayerId == playerIndex;
     }
 
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
     /// <summary>Clamps a text field to what the wire format can carry, so a write can never throw on length.</summary>
     internal static string Clamp(string? value, int maxLength)
     {
@@ -357,11 +377,12 @@ internal sealed class CommanderState
 
         for (int i = 0; i < OrderQueues.Count; i++)
         {
-            if (OrderQueues[i].UnitId == 0u
-                || float.IsNaN(OrderQueues[i].X) || float.IsNaN(OrderQueues[i].Y) || float.IsNaN(OrderQueues[i].Z)
-                || float.IsInfinity(OrderQueues[i].X) || float.IsInfinity(OrderQueues[i].Y) || float.IsInfinity(OrderQueues[i].Z))
+            CommanderOrderQueueEntry order = OrderQueues[i];
+            if (order.UnitId == 0u
+                || !IsFinite(order.X) || !IsFinite(order.Y) || !IsFinite(order.Z)
+                || !IsFinite(order.Radius) || order.Radius < 0f)
             {
-                reason = "an order-queue entry has no unit or a non-finite position";
+                reason = "an order-queue entry has no unit, a non-finite position or a bad radius";
                 return false;
             }
         }

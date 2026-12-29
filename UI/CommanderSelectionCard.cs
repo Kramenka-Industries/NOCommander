@@ -143,7 +143,15 @@ internal sealed class CommanderSelectionCard
 
         y += 20f;
         builder.Clear();
-        if (CommanderGameAccess.TryGetCurrentCommandPosition(unit, out _))
+        // Queued orders (M11-A, M11-B): the head is the order the unit is executing and names its kind, the rest
+        // wait their turn.
+        int queued = CommanderOrderQueueService.QueuedCount(unit.persistentID.Id);
+        byte headKind = CommanderOrderQueueService.HeadOrderKind(unit.persistentID.Id);
+        if (queued > 0)
+        {
+            builder.Append("ORDER  ").Append(CommanderOrderQueueService.OrderKindLabel(headKind));
+        }
+        else if (CommanderGameAccess.TryGetCurrentCommandPosition(unit, out _))
         {
             builder.Append("ORDER  moving");
         }
@@ -152,8 +160,6 @@ internal sealed class CommanderSelectionCard
             builder.Append("ORDER  idle");
         }
 
-        // Queued orders (M11-A): the head is the order the unit is executing, the rest wait their turn.
-        int queued = CommanderOrderQueueService.QueuedCount(unit.persistentID.Id);
         if (queued > 0)
         {
             builder.Append("  |  ORDERS ").Append(queued);

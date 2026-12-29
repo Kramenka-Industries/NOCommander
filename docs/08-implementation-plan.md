@@ -24,8 +24,10 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **partial** | Build time proportional to cost and emplacement construction are in; remaining: the 5 km builder-assignment range with closest-site preference, and the per-builder `Repairer` rate as build speed (see the M9 remainder) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A (queue + input cleanup) is delivered; M11-B (basic orders) is **next** | D8, D40 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A (queue + input cleanup) and M11-B (ATTACK / FIRE POS / MOVE FAST) are delivered; REVERSE `G` and M11-C (mouse targeting) remain | D8, D40 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
+| M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
+| M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **next** | Closes M9 before the mouse-targeting slice | D11, D28 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -87,25 +89,69 @@ Decisions taken while building it:
 7. Host and client: both can queue and stop, both see the same queue and markers, and a late joiner receives the
    current queue in the snapshot.
 
-## Next milestone - M11-B: basic orders (ATTACK, FIRE POS, MOVE FAST)
+## M11-B delivered - basic console orders (ATTACK, FIRE POS, MOVE FAST)
 
-M11-A made an order a queued thing with a kind. M11-B gives the console its three basic orders, which is what the
-schema's hotkeys (`Q`, `T`, `F`) were freed for.
+M11-A made an order a queued thing with a kind. M11-B gives the console the three basic orders the freed hotkeys
+were for, riding on that queue: `Q` ATTACK, `T` FIRE POS, `F` MOVE FAST (`E` STOP was already there).
 
 | Piece | Where | Note |
 | --- | --- | --- |
-| ATTACK (`Q`) | `Core/CommanderOrderQueueService.cs`, `UI/CommanderCommandCard.cs` | attack-move: a queued order of kind `Attack` that walks to the point and stops to engage anything spotted on the way. Reuse the queue: the head is applied as a move, and the difference is what the unit does when it arrives (hold and engage) |
-| FIRE POS (`T`) | same + a placement mode in `Core/CommanderInputController.cs` | designate an area: a circle at the cursor, the unit barrages that zone. **Spike first** (see below) |
-| MOVE FAST (`F`) | `Units/CommanderDirectPathService.cs` | road-based movement to the clicked point: the ROAD toggle already forces the direct path, so this is an order kind that sets that flag for the move and clears it after |
-| Console cells + tooltips | `UI/CommanderCommandCard.cs` | three new unit cells with the schema letters, the old UI-4 letters gone from the same grid |
+| Order kinds | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | `CommanderOrderKind` is now `Move 1, Attack 2, FirePos 3, MoveFast 4`; a queue entry also carries an area `Radius`; an intent carries the kind (`OrderKind`) and the radius (`Amount`). Protocol **10** |
+| Kind semantics | `Core/CommanderOrderQueueService.cs` | `TryQueueOrders` takes the kind and filters the selection: ATTACK / FIRE POS / MOVE FAST are **ground** orders (ships are skipped), MOVE still splits ground and ships by the point kind. Arrival: a FIRE POS area is reached when the unit is inside the circle (`max(tolerance, radius)`), the rest keep the 45 m / 160 m tolerance |
+| Arrival effects | same | an ATTACK or FIRE POS order ends with the unit **holding position** and fighting from where it stopped (`SetUnitHoldPosition(true)` + a stop at its own position, under the `issuingForUnitId` guard so the foreign-order check ignores it); the next queued order or STOP releases the hold. A MOVE just stops |
+| MOVE FAST | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | road-based travel: `CommanderDirectPathService.TrySetDirectPath` / `TryGetDirectPath` let the queue switch the unit's direct-path setting off for the duration of the order, and `pathOverrides` gives the unit its own setting back when the order finishes, is replaced, is cleared, or the unit leaves the queue |
+| Target-click mode | `Core/CommanderOrderTargetService.cs` | pressing the order's key (or its card cell) starts a target pick: a fresh left click sends, RMB/ESC cancels, the mouse wheel sizes a FIRE POS circle (20-400 m, default 80 m), Shift+click queues behind the current orders. Same click discipline as placement and quick reinforce (U16) |
+| Ghost | same | a point label for ATTACK / MOVE FAST and a projected ground circle with its radius for FIRE POS |
+| Console cells | `UI/CommanderCommandCard.cs` | `ATTACK Q`, `FIRE POS T`, `MOVE FAST F` on a unit selection, enabled when the selection has a commandable ground vehicle; the cell stays lit while its target mode is active. HOLD and AI stay mouse-only |
+| Queue markers | `Units/CommanderWorldMarkerRenderer.cs` | the head is labelled and coloured by its kind (`MOVE` cyan, `ATTACK` orange, `FIRE POS` amber, `MOVE FAST` green) - the host's own destination marker is only used for MOVE so it cannot double-draw - entries behind it stay a numbered chain, and a FIRE POS entry draws its area circle |
+| Selection card | `UI/CommanderSelectionCard.cs` | the order line names the head kind (`ORDER  ATTACK  |  ORDERS 3`) for a single unit |
 
-### Spikes before coding M11-B
+### The two spikes M11-B needed, and what they found
 
-1. **FIRE POS**: whether `Turret.manual` / `Turret.manualVector` plus a `WeaponStation` can be driven at a ground
-   circle from the mod, or whether the honest fallback is a hold-and-engage area order (the unit stops inside the
-   circle and shoots whatever it sees).
-2. **MOVE FAST**: whether pinning `CommanderDirectPathService` on for one order (and off again on arrival) really
-   gives road speed without touching the base game's own road pathing.
+1. **FIRE POS - direct ground fire is not reachable, the documented fallback is what shipped.**
+   `Turret.SetManual(bool)` and `Turret.SetVector(Vector3)` are public, and `Turret.FixedUpdate` does aim the turret
+   along `manualVector` when it is manual (in an aircraft that vector is the cockpit camera forward). But manual mode
+   is an *aiming* mode, not a firing one: `Turret.Turret_OnDetectTarget`, `DatalinkTargetSearch` and
+   `FireSupportTargetSearch` all return immediately while `manual` is set, so switching it on stops the unit from
+   detecting and engaging anything. Firing itself goes through `WeaponStation.Fire(Unit owner, Unit target)`, which
+   needs a target `Unit` - there is no base-game "barrage this point" primitive (fire support still picks from
+   detected units). Driving `Weapon.Fire` with a null target to fake a barrage is out of scope for this slice, so
+   FIRE POS is the **hold-and-engage area order** the plan named as the fallback: move into the circle and hold
+   ground there, engaging whatever is in range. The area circle is drawn and the radius is the player's.
+2. **MOVE FAST - the road toggle is the mechanism.** `CommanderDirectPathService` already owns the per-unit road
+   behaviour: a vehicle in its `directRouteVehicles` set cuts straight across country (`PathfindingAgent.Pathfind` is
+   skipped and `Shortcut(target)` runs), and everything else uses the base game's road network. MOVE FAST therefore
+   means "force the road network for this order and give the unit its own setting back afterwards", which is
+   exactly what the queue's `pathOverrides` does. A unit that already travels by road sees no change - which is
+   honest, because it is already doing it.
+
+### M11-B acceptance (in-game check)
+
+1. Select ground units, press `Q`, click a point: the units drive there, engage what they meet on the way and
+   **hold position** on arrival (the plan's hold state shows on the selection card).
+2. Press `T`, move the cursor: a circle follows the ground; the wheel changes its radius; left click sends it. The
+   units drive into the circle and hold there; the area is drawn on the ground afterwards.
+3. Press `F`, click a point with a unit whose ROAD cell reads `ROAD OFF`: the unit switches to the road network for
+   the trip and its `ROAD OFF` state comes back afterwards.
+4. Shift+`Q`/`T`/`F` appends the order behind the current ones; the queue markers chain and the card shows the
+   head's kind and the count.
+5. Select ships only: ATTACK / FIRE POS / MOVE FAST are greyed out and `Q`/`T`/`F` do nothing.
+6. On a factory selection `T` still tasks the factory; on a depot selection `G` still sets the rally point.
+7. Host and client: both see the same order kinds, colours, area circle and count.
+
+## Next milestone - M9 remainder (close M9), then M11-C
+
+M9 has been the smallest open slice since the builder-assignment report, and it is two self-contained changes. Closing
+it first keeps the list of partial milestones down to M7 (ship recycle) and M11.
+
+| Piece | Where | Rule |
+| --- | --- | --- |
+| Builder assignment range | `Core/CommanderSettings.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | a new `[Balance.Construction] BuilderAssignRangeMeters` (default **5000**); an **automatically** assigned builder only takes a site within that range and prefers the **closest** pending order instead of the oldest; a free builder out of range is not sent and the paid order keeps waiting (U17, nothing refunded); a **manual** assignment stays unlimited |
+| Per-builder build speed | `Core/CommanderConstructionService.cs`, `Core/CommanderBuildOrderService.cs` | build speed = the assigned builder's `Repairer.repairRate` (D28), so a jackknife and a CEV do not build at the same rate |
+
+Then **M11-C** (mouse targeting): right-click an enemy = attack, right-drag = set facing, hovering an enemy shows the
+line-of-fire with a reason, arrows also pan, middle-drag rotates, hovering a unit + wheel follows it, Space jumps to
+the last flare or unit loss.
 
 ## M1 delivered
 
@@ -619,8 +665,8 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A (order queue foundation + input cleanup) is delivered, M11-B (ATTACK / FIRE POS /
-  MOVE FAST) is next** - see the section
+- `UI-4` is delivered; **M11-A and M11-B are delivered; the M9 remainder (builder assignment range + per-builder
+  build speed) is next**, then M11-C (mouse targeting) - see the section
   at the top of this document; M7 naval production is partial (shipyard/launch done, ship disband remains), then M8
   logistics, M9 remaining (`Repairer` rate as build speed), M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -721,7 +767,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | Slice | Content |
 | --- | --- |
 | M11-A | Order queue foundation + input cleanup: `CommanderOrderQueueService`, Shift modifier, queue markers, STOP clears queue; unbind conflicting old unit hotkeys; group 0-9 and Shift+Ctrl add; Tab by type; Ctrl+click same type | **delivered**, see the M11-A section at the top |
-| M11-B | Basic orders: ATTACK `Q`, STOP `E`, MOVE FAST `F`, FIRE POS `T` (spike direct ground fire; fallback hold-and-engage circle) |
+| M11-B | Basic orders: ATTACK `Q`, STOP `E`, MOVE FAST `F`, FIRE POS `T` (spike direct ground fire; fallback hold-and-engage circle) | **delivered**, see the M11-B section at the top |
 | M11-C | Mouse targeting: RMB enemy attack, right-drag facing, hover line-of-fire with reason text; camera arrow pan, middle-drag rotate, hover follow zoom, Space alert jump |
 | M11-D | `I` unit information panel: weapons/ranges/accuracy/AP-HE/ROF, armour/strength/size/optics, road/offroad speed, stealth, fuel/autonomy, stabilizer, year/type; colour bands |
 | M11-E | Flares: four types, synced flare events, map marker, teammate message/audio alert; acceptance pass and docs cleanup |

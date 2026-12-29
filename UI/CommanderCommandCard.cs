@@ -40,6 +40,7 @@ internal sealed class CommanderCommandCard
     private readonly CommanderSpawnService spawnService;
     private readonly CommanderBuildMenu buildMenu;
     private readonly CommanderBuildService buildService;
+    private readonly CommanderOrderTargetService orderTargetService;
     private readonly List<Cell> cells = new();
 
     private string hoverTip = string.Empty;
@@ -53,7 +54,8 @@ internal sealed class CommanderCommandCard
         CommanderMobileEmplacementService mobileEmplacementService,
         CommanderSpawnService spawnService,
         CommanderBuildMenu buildMenu,
-        CommanderBuildService buildService)
+        CommanderBuildService buildService,
+        CommanderOrderTargetService orderTargetService)
     {
         this.selectionService = selectionService;
         this.moveService = moveService;
@@ -64,6 +66,7 @@ internal sealed class CommanderCommandCard
         this.spawnService = spawnService;
         this.buildMenu = buildMenu;
         this.buildService = buildService;
+        this.orderTargetService = orderTargetService;
     }
 
     /// <summary>Per-frame: rebuilds the cell list from the current selection and fires any card hotkey that was pressed.</summary>
@@ -411,6 +414,21 @@ internal sealed class CommanderCommandCard
             enabled: taskable);
     }
 
+    /// <summary>True when at least one selected unit is a commandable ground vehicle (the ground console orders).</summary>
+    private bool HasCommandableGroundUnit()
+    {
+        IReadOnlyList<Unit> selected = selectionService.SelectedUnits;
+        for (int i = 0; i < selected.Count; i++)
+        {
+            if (selected[i] is GroundVehicle && CommanderGameAccess.ShouldAllowCommanderMove(selected[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void BuildUnitCells(Unit? focused)
     {
         bool hasCommandable = moveService.HasCommandableSelection;
@@ -424,6 +442,32 @@ internal sealed class CommanderCommandCard
             "Cancel all current and queued orders and stop in place (E).",
             moveService.StopSelectedUnits,
             enabled: hasCommandable);
+
+        // Console orders (M11-B, D40/U15): ATTACK Q, FIRE POS T, MOVE FAST F. Each one asks for a target point at the
+        // cursor (FIRE POS also an area radius on the wheel) and Shift+send queues it behind the current orders.
+        bool hasGround = hasCommandable && HasCommandableGroundUnit();
+        Add(
+            "ATTACK",
+            "Q",
+            "Attack-move: advance to the point and engage anything spotted on the way; hold position on arrival (Q). Shift sends it as the next queued order.",
+            () => orderTargetService.Begin(CommanderOrderKind.Attack),
+            enabled: hasGround,
+            selected: orderTargetService.PendingKind == CommanderOrderKind.Attack);
+        Add(
+            "FIRE POS",
+            "T",
+            "Designate an area: the unit moves into the circle, holds and engages there. The mouse wheel sizes the circle (T).",
+            () => orderTargetService.Begin(CommanderOrderKind.FirePos),
+            enabled: hasGround,
+            selected: orderTargetService.PendingKind == CommanderOrderKind.FirePos);
+        Add(
+            "MOVE FAST",
+            "F",
+            "Fast road move to the point: travel by the road network, restoring the unit's own road setting afterwards (F).",
+            () => orderTargetService.Begin(CommanderOrderKind.MoveFast),
+            enabled: hasGround,
+            selected: orderTargetService.PendingKind == CommanderOrderKind.MoveFast);
+
         Add(
             "HOLD",
             string.Empty,

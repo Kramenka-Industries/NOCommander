@@ -46,6 +46,7 @@ internal sealed class CommanderOverlayUi
     private readonly CommanderBuildMenu buildMenu;
     private readonly CommanderReinforceService reinforceService;
     private readonly CommanderReinforceMenu reinforceMenu;
+    private readonly CommanderOrderTargetService orderTargetService;
 
     internal CommanderOverlayUi(
         CommanderSelectionService selectionService,
@@ -79,6 +80,7 @@ internal sealed class CommanderOverlayUi
         buildMenu = new CommanderBuildMenu(buildService);
         reinforceService = new CommanderReinforceService();
         reinforceMenu = new CommanderReinforceMenu(reinforceService);
+        orderTargetService = new CommanderOrderTargetService(selectionService);
         commandCard = new CommanderCommandCard(
             selectionService,
             moveService,
@@ -88,7 +90,8 @@ internal sealed class CommanderOverlayUi
             mobileEmplacementService,
             spawnService,
             buildMenu,
-            buildService);
+            buildService,
+            orderTargetService);
     }
 
     internal void Activate()
@@ -98,6 +101,7 @@ internal sealed class CommanderOverlayUi
         buildService.Cancel();
         reinforceMenu.Close();
         reinforceService.Cancel();
+        orderTargetService.Cancel();
         ResetScreenshotUi();
         settingsVisible = false;
         bindingCapture = null;
@@ -109,6 +113,7 @@ internal sealed class CommanderOverlayUi
         buildService.Cancel();
         reinforceMenu.Close();
         reinforceService.Cancel();
+        orderTargetService.Cancel();
         ResetScreenshotUi();
         settingsVisible = false;
         bindingCapture = null;
@@ -256,6 +261,7 @@ internal sealed class CommanderOverlayUi
         buildMenu.DrawPendingOrders();
         reinforceMenu.Draw();
         reinforceMenu.DrawTargetGhost();
+        orderTargetService.DrawGhost();
         if (showNavalUi && navalPurchaseUi.Visible)
         {
             navalPurchaseUi.Draw();

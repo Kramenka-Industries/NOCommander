@@ -5,7 +5,7 @@ namespace NuclearOptionCommander;
 
 internal sealed class CommanderWorldMarkerRenderer
 {
-    private static readonly List<GlobalPosition> queuedWaypointScratch = new();
+    private static readonly List<CommanderOrderQueueService.QueuedWaypoint> queuedWaypointScratch = new();
     private readonly CommanderSelectionService selectionService;
     private readonly CommanderMoveService moveService;
     private readonly CommanderSpawnService spawnService;
@@ -36,14 +36,23 @@ internal sealed class CommanderWorldMarkerRenderer
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
             Unit unit = selectionService.SelectedUnits[i];
+            CommanderOrderQueueService.CopyQueuedWaypoints(unit.persistentID.Id, queuedWaypointScratch);
+            bool hasQueue = queuedWaypointScratch.Count > 0;
+            bool headIsMove = hasQueue && queuedWaypointScratch[0].Kind == (byte)CommanderOrderKind.Move;
+
+            // The host's own destination map is the fastest MOVE marker; for every other order kind the queue
+            // decides the label and colour, so the generic MOVE marker is not drawn on top of it.
             bool headDrawn = moveService.TryGetPlayerDestination(unit, out GlobalPosition destination);
-            if (headDrawn)
+            if (headDrawn && (!hasQueue || headIsMove))
             {
                 DrawLineToDestination(camera, unit.transform.position, destination, new Color(0.2f, 0.85f, 0.82f, 0.4f), CommanderSettings.LineThickness);
                 DrawMarker(camera, destination, "MOVE", new Color(0.2f, 0.85f, 0.82f, 0.9f));
             }
 
-            DrawQueuedWaypoints(camera, unit, headDrawn);
+            if (hasQueue)
+            {
+                DrawQueuedWaypoints(camera, unit, headDrawn && headIsMove);
+            }
         }
 
         if (spawnService.SelectedDepot != null && spawnService.TryGetSelectedRallyPoint(out GlobalPosition rallyPoint))
@@ -69,44 +78,76 @@ internal sealed class CommanderWorldMarkerRenderer
 
 
     /// <summary>
-    /// A unit's order queue (M11-A): the head is the order it is executing (drawn as MOVE when the host already has
-    /// a destination for it, otherwise labelled here), the entries behind it are a numbered chain so a queued plan
-    /// reads at a glance. Read from the synced state, so a client draws exactly what the host sees.
+    /// A unit's order queue (M11-A, M11-B): the head is labelled with its kind (MOVE / ATTACK / FIRE POS / MOVE FAST)
+    /// - the host draws MOVE from its own destination map, every other kind and every client draw it here - and the
+    /// entries behind it are a numbered chain so a queued plan reads at a glance. A FIRE POS entry also draws its
+    /// area circle. Read from the synced state, so a client draws exactly what the host sees.
     /// </summary>
     private static void DrawQueuedWaypoints(Camera camera, Unit unit, bool headDrawn)
     {
-        uint unitId = unit.persistentID.Id;
-        if (unitId == 0u)
-        {
-            return;
-        }
-
-        CommanderOrderQueueService.CopyQueuedWaypoints(unitId, queuedWaypointScratch);
         if (queuedWaypointScratch.Count == 0)
         {
             return;
         }
 
         Color line = new(0.2f, 0.85f, 0.82f, 0.22f);
-        if (!headDrawn)
+        CommanderOrderQueueService.QueuedWaypoint head = queuedWaypointScratch[0];
+        bool headMoved = head.Kind == (byte)CommanderOrderKind.Move;
+        if (!headDrawn || !headMoved)
         {
-            DrawLineToDestination(
-                camera,
-                unit.transform.position,
-                queuedWaypointScratch[0],
-                new Color(0.2f, 0.85f, 0.82f, 0.4f),
-                CommanderSettings.LineThickness);
-            DrawMarker(camera, queuedWaypointScratch[0], "MOVE", new Color(0.2f, 0.85f, 0.82f, 0.9f));
+            Color headColor = OrderColor(head.Kind, 0.9f);
+            DrawLineToDestination(camera, unit.transform.position, head.Position, new Color(headColor.r, headColor.g, headColor.b, 0.4f), CommanderSettings.LineThickness);
+            DrawMarker(camera, head.Position, CommanderOrderQueueService.OrderKindLabel(head.Kind), headColor);
         }
 
-        Vector3 previousWorld = queuedWaypointScratch[0].ToLocalPosition();
+        DrawAreaCircle(camera, head);
+
+        Vector3 previousWorld = head.Position.ToLocalPosition();
         for (int i = 1; i < queuedWaypointScratch.Count; i++)
         {
-            GlobalPosition waypoint = queuedWaypointScratch[i];
-            Vector3 world = waypoint.ToLocalPosition();
+            CommanderOrderQueueService.QueuedWaypoint waypoint = queuedWaypointScratch[i];
+            Vector3 world = waypoint.Position.ToLocalPosition();
             DrawWorldLine(camera, previousWorld, world, line, CommanderSettings.LineThickness);
-            DrawMarker(camera, waypoint, (i + 1).ToString(), new Color(0.2f, 0.85f, 0.82f, 0.55f));
+            DrawMarker(camera, waypoint.Position, (i + 1).ToString(), OrderColor(waypoint.Kind, 0.55f));
+            DrawAreaCircle(camera, waypoint);
             previousWorld = world;
+        }
+    }
+
+    /// <summary>The colour an order kind is drawn in, so ATTACK, FIRE POS and MOVE FAST read differently.</summary>
+    private static Color OrderColor(byte kind, float alpha)
+    {
+        return kind switch
+        {
+            (byte)CommanderOrderKind.Attack => new Color(0.95f, 0.45f, 0.25f, alpha),
+            (byte)CommanderOrderKind.FirePos => new Color(0.95f, 0.8f, 0.25f, alpha),
+            (byte)CommanderOrderKind.MoveFast => new Color(0.45f, 0.9f, 0.5f, alpha),
+            _ => new Color(0.2f, 0.85f, 0.82f, alpha),
+        };
+    }
+
+    /// <summary>Draws the designated area of a FIRE POS order as a circle on the ground plane.</summary>
+    private static void DrawAreaCircle(Camera camera, CommanderOrderQueueService.QueuedWaypoint waypoint)
+    {
+        if (waypoint.Kind != (byte)CommanderOrderKind.FirePos || waypoint.Radius <= 0f)
+        {
+            return;
+        }
+
+        const int segments = 32;
+        Vector3 centre = waypoint.Position.ToLocalPosition();
+        Color color = OrderColor(waypoint.Kind, 0.35f);
+        Vector3 previous = default;
+        for (int i = 0; i <= segments; i++)
+        {
+            float angle = 2f * Mathf.PI * i / segments;
+            Vector3 point = new(centre.x + Mathf.Cos(angle) * waypoint.Radius, centre.y, centre.z + Mathf.Sin(angle) * waypoint.Radius);
+            if (i > 0)
+            {
+                DrawWorldLine(camera, previous, point, color, CommanderSettings.LineThickness);
+            }
+
+            previous = point;
         }
     }
 

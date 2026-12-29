@@ -65,8 +65,9 @@ internal enum CommanderIntentKind : byte
     LaunchShip = 16,
 
     /// <summary>
-    /// Queue a move order for a whole selection (M11-A, D40): UnitIds names the units, X/Y/Z the clicked point, and
-    /// <c>Flags</c> says whether it is appended behind the current orders (Shift) or replaces them.
+    /// Queue an order for a whole selection (M11-A, M11-B, D40): UnitIds names the units, X/Y/Z the clicked point,
+    /// OrderKind the kind of order, Amount the area radius for FIRE POS, and <c>Flags</c> says whether it is
+    /// appended behind the current orders (Shift) or replaces them.
     /// </summary>
     QueueOrder = 17,
 
@@ -117,6 +118,9 @@ internal struct CommanderIntentMessage
     internal float X2;
     internal float Y2;
     internal float Z2;
+
+    /// <summary>QueueOrder: the <see cref="CommanderOrderKind"/> of the order (M11-B). 0 for every other intent.</summary>
+    internal byte OrderKind;
 
     /// <summary>Selection-wide intents (M11-A): the unit ids the order applies to. Empty for every other intent.</summary>
     internal uint[] UnitIds;

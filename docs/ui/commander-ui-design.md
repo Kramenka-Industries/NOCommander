@@ -273,8 +273,9 @@ any earlier UI-1/UI-4 control, camera or order decision that conflicts; where a 
 existing hotkey, the existing binding is unbound.
 
 - **Console (unit commands panel)**: ATTACK `Q`, STOP `E`, FIRE POS `T`, MOVE FAST `F`, REVERSE `G`.
-  **Built in M11-A:** STOP is `E` (and clears the queue); HOLD and AI are mouse-only cells until M11-B binds `Q`,
-  `T`, `F` and `G` to the four console orders.
+  **Built in M11-A:** STOP is `E` (and clears the queue). **Built in M11-B:** ATTACK `Q`, FIRE POS `T` and MOVE
+  FAST `F` (a target-click mode per order, wheel-sized area for FIRE POS); REVERSE `G` is still open and HOLD / AI
+  remain mouse-only cells.
 - **Selection**: LMB, box select, Shift add/remove, Ctrl+click same type, Tab cycle by type, Ctrl+1-0 create group,
   1-0 recall, Shift+Ctrl+number add to group. **All of this is built in M11-A**: Shift+LMB toggles, Ctrl+LMB selects
   the same type on screen, Tab cycles by type, and there are ten control groups (Ctrl+0 binds the tenth).

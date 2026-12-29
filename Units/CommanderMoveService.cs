@@ -91,6 +91,7 @@ internal sealed class CommanderMoveService
         bool append = CommanderSettings.AddToSelection.IsPressed();
         CommanderStateService.RequestQueueOrder(
             unitIds,
+            CommanderOrderKind.Move,
             groundDestination,
             hasGroundDestination,
             waterDestination,

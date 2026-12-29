@@ -97,6 +97,26 @@ internal sealed class CommanderInputController
             return;
         }
 
+        // Console-order target mode (M11-B): ATTACK / FIRE POS / MOVE FAST take the next left click as their target,
+        // RMB or ESC cancels, and the press that armed the mode cannot be the confirming click (U16 discipline).
+        CommanderOrderTargetService? orderTarget = CommanderOrderTargetService.Instance;
+        if (orderTarget?.IsAwaitingTarget == true)
+        {
+            orderTarget.Tick();
+            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            {
+                orderTarget.Cancel();
+            }
+            else if (CommanderSettings.PrimaryAction.IsUp()
+                && orderTarget.ClickArmed
+                && !overlayUi.ContainsScreenPoint(mousePosition))
+            {
+                orderTarget.TryConfirmFromScreen(mousePosition);
+            }
+
+            return;
+        }
+
         // Quick reinforce target mode (UI-3) owns the mouse the same way placement does: one fresh press selects
         // the target, ESC/RMB cancels, and the selecting click cannot also confirm (debounced).
         CommanderReinforceService? reinforce = CommanderReinforceService.Instance;

@@ -220,7 +220,8 @@ internal static class CommanderNet
         uint targetId = 0u,
         uint[]? unitIds = null,
         byte flags = 0,
-        GlobalPosition secondPoint = default)
+        GlobalPosition secondPoint = default,
+        byte orderKind = 0)
     {
         if (!serializersReady || failed || !ResolveManager())
         {
@@ -250,6 +251,7 @@ internal static class CommanderNet
                 X2 = secondPoint.x,
                 Y2 = secondPoint.y,
                 Z2 = secondPoint.z,
+                OrderKind = orderKind,
                 UnitIds = unitIds ?? Array.Empty<uint>(),
                 Flags = flags,
             };
@@ -328,6 +330,7 @@ internal static class CommanderNet
         writer.WriteSingle(message.X2);
         writer.WriteSingle(message.Y2);
         writer.WriteSingle(message.Z2);
+        writer.WriteByte(message.OrderKind);
 
         // Selection-wide intents (M11-A): a bounded unit-id list, written as a length-prefixed array of ids.
         uint[] unitIds = message.UnitIds ?? Array.Empty<uint>();
@@ -359,6 +362,7 @@ internal static class CommanderNet
             X2 = reader.ReadSingle(),
             Y2 = reader.ReadSingle(),
             Z2 = reader.ReadSingle(),
+            OrderKind = reader.ReadByte(),
         };
 
         // Selection-wide intents (M11-A): the unit-id list and the flag byte always travel, so the reader stays in
@@ -499,6 +503,7 @@ internal static class CommanderNet
             writer.WriteSingle(entry.X);
             writer.WriteSingle(entry.Y);
             writer.WriteSingle(entry.Z);
+            writer.WriteSingle(entry.Radius);
         }
     }
 
@@ -642,6 +647,7 @@ internal static class CommanderNet
                 X = reader.ReadSingle(),
                 Y = reader.ReadSingle(),
                 Z = reader.ReadSingle(),
+                Radius = reader.ReadSingle(),
             });
         }
 
