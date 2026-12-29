@@ -216,12 +216,13 @@ Recorded so nothing is forgotten. Each maps to a later milestone in `08-implemen
 | --- | --- | --- |
 | Under-attack **minimap ping** | **done in UI-3** | Needs a damage hook plus a ping list; the minimap exists from UI-1 |
 | "Unit lost" alert (enhance the base kill message) | **done in UI-3** | The base game already prints unit-killed messages; enhancing them is a separate, small job |
-| Attack-move, FIRE POS, MOVE FAST, REVERSE, queueing, enemy attack, facing drag, line-of-fire, unit info panel, flares | M11 (wargame command schema, see U15) | Supersedes earlier order set; needs a mod-side order loop |
-| Shift-queue of orders | M11 | The base game has no queue to hook; entirely mod-side |
-| Double-click "all of type on screen", Tab cycle through idle units | **done in UI-3** | Selection sugar, no new data needed |
+| Attack-move, FIRE POS, MOVE FAST, REVERSE, enemy attack, facing drag, line-of-fire, unit info panel, flares | **M11-B..E** (wargame command schema, see U15) | Supersedes earlier order set; the queue they ride on landed in M11-A |
+| Shift-queue of orders | **done in M11-A** | `CommanderOrderQueueService`: a per-unit queue the server advances on arrival; Shift appends, a plain order replaces, STOP clears it |
+| Double-click "all of type on screen" | **done in UI-3** | Selection sugar, no new data needed |
+| Tab cycle | **changed in M11-A** | UI-3 cycled idle units; the schema's Tab cycles the selection **by unit type**, so that is what it does now |
 | Pinned-unit list | never | Removed: control groups + the group strip cover it |
 | **Quick reinforce panel** (reserve unit -> nearest depot -> drive to clicked point) | **done in UI-3** | Anti-tedium; dispense + move order in one action (U14) |
-| Double-tap control group -> jump camera | **done in UI-3** | Groups already assign/recall (Ctrl+1-9, 1-9) |
+| Double-tap control group -> jump camera | **done in UI-3** | Groups assign/recall; M11-A made them ten slots (Ctrl+1-9 and Ctrl+0, Shift+Ctrl adds) |
 | Order hotkeys (`A`/`S`/`H`) | **Superseded by U15 wargame schema (M11)** | Q ATTACK, E STOP, T FIRE POS, F MOVE FAST, G REVERSE; older conflicting unit bindings unbound |
 | **Retreat command** on `R` | **Superseded by D40** | Wargame schema uses REVERSE on G; `R` is no longer reserved |
 | Wheel zoom, edge scroll, drag pan, camera rotation | **UI-4 done; M11 adds wargame camera controls** | UI-4: WASD pan, wheel zooms, edge scroll, middle drag pans, Ctrl+middle rotates, Alt+middle free look. M11 supersedes where conflicting: arrows also pan, middle-drag rotates, hover-unit wheel follow zoom, Space jumps to last flare or friendly unit loss |
@@ -272,8 +273,14 @@ any earlier UI-1/UI-4 control, camera or order decision that conflicts; where a 
 existing hotkey, the existing binding is unbound.
 
 - **Console (unit commands panel)**: ATTACK `Q`, STOP `E`, FIRE POS `T`, MOVE FAST `F`, REVERSE `G`.
+  **Built in M11-A:** STOP is `E` (and clears the queue); HOLD and AI are mouse-only cells until M11-B binds `Q`,
+  `T`, `F` and `G` to the four console orders.
 - **Selection**: LMB, box select, Shift add/remove, Ctrl+click same type, Tab cycle by type, Ctrl+1-0 create group,
-  1-0 recall, Shift+Ctrl+number add to group.
+  1-0 recall, Shift+Ctrl+number add to group. **All of this is built in M11-A**: Shift+LMB toggles, Ctrl+LMB selects
+  the same type on screen, Tab cycles by type, and there are ten control groups (Ctrl+0 binds the tenth).
+- **Queueing**: Shift while issuing queues behind current orders; STOP clears all current and queued orders.
+  **Built in M11-A:** the queue is `CommanderOrderQueueService`, synced (protocol 9), drawn as a numbered chain of
+  waypoints behind the MOVE marker with `ORDERS <n>` on the selection card.
 - **Mouse**: RMB ground/minimap = move; RMB enemy = attack; right-drag = set facing; hover enemy shows line-of-fire
   (solid effective, transparent out of range, dotted blocked, red icon + reason invalid).
 - **Queueing**: Shift while issuing queues behind current orders; STOP clears all current and queued orders.

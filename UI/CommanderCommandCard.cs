@@ -414,25 +414,27 @@ internal sealed class CommanderCommandCard
     private void BuildUnitCells(Unit? focused)
     {
         bool hasCommandable = moveService.HasCommandableSelection;
-        // Order hotkeys cluster around WASD camera movement: Q/E stop/hold, R reserved for retreat (M11),
-        // T task/release a factory, F hand back to AI, G set/clear a depot rally point.
+        // Wargame console hotkeys (D40, U15). STOP is E and clears the whole order queue; ATTACK, FIRE POS,
+        // MOVE FAST and REVERSE take Q, T, F and G in M11-B, so HOLD and AI are mouse-only until then and the
+        // earlier UI-4 bindings are unbound rather than doubled. Contextual cells (TASK on a factory, RALLY on a
+        // depot, RADAR, BUILD) keep their own keys because they are not unit-selection commands.
         Add(
             "STOP",
-            "Q",
-            "Cancel orders and stop in place.",
+            "E",
+            "Cancel all current and queued orders and stop in place (E).",
             moveService.StopSelectedUnits,
             enabled: hasCommandable);
         Add(
             "HOLD",
-            "E",
+            string.Empty,
             "Hold position: stay in place and engage only what comes into range.",
             moveService.HoldSelectedUnits,
             enabled: hasCommandable,
             selected: focused != null && focused is GroundVehicle vehicle && vehicle.NetworkholdPosition);
         Add(
             "AI",
-            "F",
-            "Hand the selection back to the base game's own AI.",
+            string.Empty,
+            "Hand the selection back to the base game's own AI (drops their queued orders).",
             moveService.ResumeAiForSelectedUnits,
             enabled: hasCommandable);
 
@@ -451,7 +453,7 @@ internal sealed class CommanderCommandCard
             enabled: canRoad,
             selected: roadBlocked);
 
-        // Pinning is gone: control groups (Ctrl+1-9) do the job and the group card shows them. Delete stays.
+        // Pinning is gone: control groups (Ctrl+0-9) do the job and the group card shows them. Delete stays.
         Add(
             "DEL",
             string.Empty,

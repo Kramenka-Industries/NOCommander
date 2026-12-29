@@ -5,6 +5,7 @@ namespace NuclearOptionCommander;
 
 internal sealed class CommanderWorldMarkerRenderer
 {
+    private static readonly List<GlobalPosition> queuedWaypointScratch = new();
     private readonly CommanderSelectionService selectionService;
     private readonly CommanderMoveService moveService;
     private readonly CommanderSpawnService spawnService;
@@ -35,11 +36,14 @@ internal sealed class CommanderWorldMarkerRenderer
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
             Unit unit = selectionService.SelectedUnits[i];
-            if (moveService.TryGetPlayerDestination(unit, out GlobalPosition destination))
+            bool headDrawn = moveService.TryGetPlayerDestination(unit, out GlobalPosition destination);
+            if (headDrawn)
             {
                 DrawLineToDestination(camera, unit.transform.position, destination, new Color(0.2f, 0.85f, 0.82f, 0.4f), CommanderSettings.LineThickness);
                 DrawMarker(camera, destination, "MOVE", new Color(0.2f, 0.85f, 0.82f, 0.9f));
             }
+
+            DrawQueuedWaypoints(camera, unit, headDrawn);
         }
 
         if (spawnService.SelectedDepot != null && spawnService.TryGetSelectedRallyPoint(out GlobalPosition rallyPoint))
@@ -63,6 +67,48 @@ internal sealed class CommanderWorldMarkerRenderer
         }
     }
 
+
+    /// <summary>
+    /// A unit's order queue (M11-A): the head is the order it is executing (drawn as MOVE when the host already has
+    /// a destination for it, otherwise labelled here), the entries behind it are a numbered chain so a queued plan
+    /// reads at a glance. Read from the synced state, so a client draws exactly what the host sees.
+    /// </summary>
+    private static void DrawQueuedWaypoints(Camera camera, Unit unit, bool headDrawn)
+    {
+        uint unitId = unit.persistentID.Id;
+        if (unitId == 0u)
+        {
+            return;
+        }
+
+        CommanderOrderQueueService.CopyQueuedWaypoints(unitId, queuedWaypointScratch);
+        if (queuedWaypointScratch.Count == 0)
+        {
+            return;
+        }
+
+        Color line = new(0.2f, 0.85f, 0.82f, 0.22f);
+        if (!headDrawn)
+        {
+            DrawLineToDestination(
+                camera,
+                unit.transform.position,
+                queuedWaypointScratch[0],
+                new Color(0.2f, 0.85f, 0.82f, 0.4f),
+                CommanderSettings.LineThickness);
+            DrawMarker(camera, queuedWaypointScratch[0], "MOVE", new Color(0.2f, 0.85f, 0.82f, 0.9f));
+        }
+
+        Vector3 previousWorld = queuedWaypointScratch[0].ToLocalPosition();
+        for (int i = 1; i < queuedWaypointScratch.Count; i++)
+        {
+            GlobalPosition waypoint = queuedWaypointScratch[i];
+            Vector3 world = waypoint.ToLocalPosition();
+            DrawWorldLine(camera, previousWorld, world, line, CommanderSettings.LineThickness);
+            DrawMarker(camera, waypoint, (i + 1).ToString(), new Color(0.2f, 0.85f, 0.82f, 0.55f));
+            previousWorld = world;
+        }
+    }
 
     private static void DrawMarker(Camera camera, GlobalPosition position, string label, Color color)
     {
@@ -99,7 +145,11 @@ internal sealed class CommanderWorldMarkerRenderer
 
     private static void DrawLineToDestination(Camera camera, Vector3 unitWorldPos, GlobalPosition destination, Color lineColor, float lineThickness)
     {
-        Vector3 destWorld = destination.ToLocalPosition();
+        DrawWorldLine(camera, unitWorldPos, destination.ToLocalPosition(), lineColor, lineThickness);
+    }
+
+    private static void DrawWorldLine(Camera camera, Vector3 unitWorldPos, Vector3 destWorld, Color lineColor, float lineThickness)
+    {
         Vector3 unitScreen = camera.WorldToScreenPoint(unitWorldPos);
         Vector3 destScreen = camera.WorldToScreenPoint(destWorld);
 

@@ -119,7 +119,7 @@ internal sealed class CommanderInputController
 
         if (Input.GetKeyDown(KeyCode.Tab))
         {
-            selectionService.SelectNextIdleUnit();
+            selectionService.CycleSelectionByType();
         }
 
         HandleBoxSelection(mousePosition);
@@ -175,28 +175,37 @@ internal sealed class CommanderInputController
         }
     }
 
+    /// <summary>
+    /// Control groups 0-9 (D40/U15): Ctrl+digit binds the selection, Shift+Ctrl+digit adds the selection to the
+    /// group instead of replacing it, digit alone recalls it and a double tap jumps the camera to it. The ten slots
+    /// map to the keyboard in reading order - slot 0 is the 1 key and slot 9 is the 0 key.
+    /// </summary>
     private void HandleControlGroups()
     {
         bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-        for (int i = 0; i < 9; i++)
+        bool shift = CommanderSettings.AddToSelection.IsPressed();
+        for (int i = 0; i < 10; i++)
         {
-            if (Input.GetKeyDown(KeyCode.Alpha1 + i))
+            KeyCode key = i < 9 ? KeyCode.Alpha1 + i : KeyCode.Alpha0;
+            if (!Input.GetKeyDown(key))
             {
-                if (ctrl)
+                continue;
+            }
+
+            if (ctrl)
+            {
+                selectionService.AssignControlGroup(i, shift);
+            }
+            else
+            {
+                float now = Time.unscaledTime;
+                bool doubleTap = lastGroupTapIndex == i && now - lastGroupTapTime <= DoubleClickSeconds;
+                lastGroupTapIndex = i;
+                lastGroupTapTime = now;
+                selectionService.RecallControlGroup(i);
+                if (doubleTap)
                 {
-                    selectionService.AssignControlGroup(i);
-                }
-                else
-                {
-                    float now = Time.unscaledTime;
-                    bool doubleTap = lastGroupTapIndex == i && now - lastGroupTapTime <= DoubleClickSeconds;
-                    lastGroupTapIndex = i;
-                    lastGroupTapTime = now;
-                    selectionService.RecallControlGroup(i);
-                    if (doubleTap)
-                    {
-                        CommanderCameraFollowService.Instance?.CenterOnSelection();
-                    }
+                    CommanderCameraFollowService.Instance?.CenterOnSelection();
                 }
             }
         }
@@ -222,9 +231,10 @@ internal sealed class CommanderInputController
         }
 
         bool additive = CommanderSettings.AddToSelection.IsPressed();
+        bool sameType = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
 
         // A pending build footprint is selectable as its own selection kind (UI-3).
-        if (!additive && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
+        if (!additive && !sameType && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
         {
             selectionService.SelectPendingOrder(pendingOrder.OrderId);
             return;
@@ -246,8 +256,10 @@ internal sealed class CommanderInputController
             bool doubleClick = ReferenceEquals(clickedUnit, lastClickedUnit) && now - lastClickTime <= DoubleClickSeconds;
             lastClickedUnit = clickedUnit;
             lastClickTime = now;
-            if (doubleClick)
+            if (sameType || doubleClick)
             {
+                // Ctrl+click and double-click both mean "every friendly unit of this type on screen" (D40/U15;
+                // the screen-scoped reading of the schema's "select all of same type").
                 selectionService.SelectUnitsOfTypeOnScreen(clickedUnit);
             }
             else

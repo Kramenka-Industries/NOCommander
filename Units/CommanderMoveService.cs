@@ -41,6 +41,18 @@ internal sealed class CommanderMoveService
         Instance = this;
     }
 
+    /// <summary>One unit and the point it should drive to, out of a selection and a clicked point.</summary>
+    internal struct MoveTarget
+    {
+        internal Unit Unit;
+        internal GlobalPosition Destination;
+    }
+
+    /// <summary>
+    /// Right-click (M11-A, D40/U15): a plain click replaces the selection's orders, Shift+click appends behind the
+    /// current ones. The order goes to the server as one <c>QueueOrder</c> intent carrying the unit ids - the
+    /// server owns the queue loop (D2), so a single move order travels the same way as a queued one.
+    /// </summary>
     internal void TryIssueMoveOrder(Vector2 screenPosition)
     {
         if (selectionService.SelectedUnits.Count == 0)
@@ -50,19 +62,61 @@ internal sealed class CommanderMoveService
 
         bool hasGroundDestination = CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out GlobalPosition groundDestination);
         bool hasWaterDestination = CommanderGameAccess.TryRaycastWaterPosition(screenPosition, out GlobalPosition waterDestination);
-        IssueMoveOrder(hasGroundDestination, groundDestination, hasWaterDestination, waterDestination);
-    }
+        if (!hasGroundDestination && !hasWaterDestination)
+        {
+            return;
+        }
 
-    private void IssueMoveOrder(
-        bool hasGroundDestination,
-        GlobalPosition groundDestination,
-        bool hasWaterDestination,
-        GlobalPosition waterDestination)
-    {
-        int commandableCount = 0;
+        var unitIds = new List<uint>();
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
-            if (CommanderGameAccess.ShouldAllowCommanderMove(selectionService.SelectedUnits[i]))
+            Unit unit = selectionService.SelectedUnits[i];
+            if (unit == null || unit.disabled || !CommanderGameAccess.ShouldAllowCommanderMove(unit))
+            {
+                continue;
+            }
+
+            uint unitId = unit.persistentID.Id;
+            if (unitId != 0u && !unitIds.Contains(unitId))
+            {
+                unitIds.Add(unitId);
+            }
+        }
+
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        bool append = CommanderSettings.AddToSelection.IsPressed();
+        CommanderStateService.RequestQueueOrder(
+            unitIds,
+            groundDestination,
+            hasGroundDestination,
+            waterDestination,
+            hasWaterDestination,
+            append);
+    }
+
+    /// <summary>
+    /// Resolves the selection and a clicked point into one destination per unit: ships get the water point, ground
+    /// vehicles the ground point, and both are spread into the configured formation. Shared by the queue service on
+    /// the server, so a host and a client order the same way to the same places.
+    /// </summary>
+    internal static void ResolveMoveDestinations(
+        FactionHQ? hq,
+        IReadOnlyList<Unit> units,
+        GlobalPosition groundDestination,
+        bool hasGroundDestination,
+        GlobalPosition waterDestination,
+        bool hasWaterDestination,
+        List<MoveTarget> into)
+    {
+        into.Clear();
+        int commandableCount = 0;
+        for (int i = 0; i < units.Count; i++)
+        {
+            if (CommanderGameAccess.ShouldAllowCommanderMove(units[i], hq))
             {
                 commandableCount++;
             }
@@ -70,13 +124,12 @@ internal sealed class CommanderMoveService
 
         float spacing = CommanderSettings.MoveSpacing;
         int assignedIndex = 0;
-
         int groundSlot = 0;
         int shipSlot = 0;
-        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
+        for (int i = 0; i < units.Count; i++)
         {
-            Unit unit = selectionService.SelectedUnits[i];
-            if (!CommanderGameAccess.ShouldAllowCommanderMove(unit))
+            Unit unit = units[i];
+            if (!CommanderGameAccess.ShouldAllowCommanderMove(unit, hq))
             {
                 continue;
             }
@@ -84,19 +137,21 @@ internal sealed class CommanderMoveService
             GlobalPosition destination;
             if (unit is Ship)
             {
-                if (!hasWaterDestination) continue;
-                destination = CommanderDestinationFormation.ApplyOffset(
-                    waterDestination,
-                    shipSlot++,
-                    ShipFormationSpacingMeters);
+                if (!hasWaterDestination)
+                {
+                    continue;
+                }
+
+                destination = CommanderDestinationFormation.ApplyOffset(waterDestination, shipSlot++, ShipFormationSpacingMeters);
             }
             else
             {
-                if (!hasGroundDestination) continue;
-                destination = CommanderDestinationFormation.ApplyOffset(
-                    groundDestination,
-                    groundSlot++,
-                    GroundFormationSpacingMeters);
+                if (!hasGroundDestination)
+                {
+                    continue;
+                }
+
+                destination = CommanderDestinationFormation.ApplyOffset(groundDestination, groundSlot++, GroundFormationSpacingMeters);
             }
 
             if (commandableCount > 1)
@@ -105,10 +160,7 @@ internal sealed class CommanderMoveService
                 assignedIndex++;
             }
 
-            UnitCommand? unitCommand = CommanderGameAccess.GetUnitCommand(unit);
-            stoppedUnits.Remove(unit);
-            CommanderGameAccess.SetUnitHoldPosition(unit, false);
-            unitCommand?.SetDestination(destination, true);
+            into.Add(new MoveTarget { Unit = unit, Destination = destination });
         }
     }
 
@@ -181,20 +233,27 @@ internal sealed class CommanderMoveService
         }
     }
 
-    /// <summary>Stop order (S): cancel the current order and stop in place without locking the unit down.</summary>
+    /// <summary>
+    /// STOP (E, D40/U15): cancel the current order **and the whole queue** and stop in place without locking the
+    /// unit down. The queue lives on the server, so the clear is an intent alongside the local stop.
+    /// </summary>
     internal void StopSelectedUnits()
     {
-        StopSelectedUnits(holdPosition: false);
+        StopSelectedUnits(holdPosition: false, clearQueue: true);
     }
 
-    /// <summary>Hold position order (H): stay in place and engage only what comes into range.</summary>
+    /// <summary>
+    /// HOLD: stay in place and engage only what comes into range. It sets a destination of its own, which drops the
+    /// unit's queued orders the same way a STOP does - a plan behind a holding unit would be nonsense.
+    /// </summary>
     internal void HoldSelectedUnits()
     {
-        StopSelectedUnits(holdPosition: true);
+        StopSelectedUnits(holdPosition: true, clearQueue: false);
     }
 
-    private void StopSelectedUnits(bool holdPosition)
+    private void StopSelectedUnits(bool holdPosition, bool clearQueue)
     {
+        List<uint>? cleared = clearQueue ? new List<uint>() : null;
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
             Unit unit = selectionService.SelectedUnits[i];
@@ -207,11 +266,21 @@ internal sealed class CommanderMoveService
             CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(unit.transform.GlobalPosition(), false);
             stoppedUnits.Add(unit);
             playerDestinations.Remove(unit);
+            if (cleared != null && unit.persistentID.Id != 0u)
+            {
+                cleared.Add(unit.persistentID.Id);
+            }
+        }
+
+        if (cleared != null && cleared.Count > 0)
+        {
+            CommanderStateService.RequestClearOrders(cleared);
         }
     }
 
     internal void ResumeAiForSelectedUnits()
     {
+        var cleared = new List<uint>();
         for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
         {
             Unit unit = selectionService.SelectedUnits[i];
@@ -223,6 +292,10 @@ internal sealed class CommanderMoveService
             CommanderGameAccess.SetUnitHoldPosition(unit, false);
             stoppedUnits.Remove(unit);
             playerDestinations.Remove(unit);
+            if (unit.persistentID.Id != 0u)
+            {
+                cleared.Add(unit.persistentID.Id);
+            }
             if (TryReturnToBasegameLogistics(unit))
             {
                 continue;
@@ -231,6 +304,12 @@ internal sealed class CommanderMoveService
             {
                 CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(destination, false);
             }
+        }
+
+        // Handing a unit back to the base game AI drops the Commander's queued orders for it (M11-A).
+        if (cleared.Count > 0)
+        {
+            CommanderStateService.RequestClearOrders(cleared);
         }
     }
 

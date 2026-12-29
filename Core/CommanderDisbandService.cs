@@ -40,6 +40,20 @@ internal static class CommanderDisbandService
 
     internal static int PendingCount => orders.Count;
 
+    /// <summary>True when this unit is already driving to a depot to be recycled; a queued move would fight it.</summary>
+    internal static bool IsDisbanding(uint unitId)
+    {
+        for (int i = 0; i < orders.Count; i++)
+        {
+            if (orders[i].UnitId == unitId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Server: order a Commander-owned unit to drive to a friendly depot and be recycled there.</summary>
     internal static bool TryOrder(FactionHQ hq, uint unitId, out string error)
     {

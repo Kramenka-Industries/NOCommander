@@ -156,6 +156,7 @@ internal static class CommanderStateService
             CommanderProductionService.Tick();
             CommanderBuildOrderService.Tick();
             CommanderNavalService.Tick();
+            CommanderOrderQueueService.Tick();
             ServerTick();
         }
 
@@ -514,6 +515,29 @@ internal static class CommanderStateService
                 }
 
                 break;
+
+            case CommanderIntentKind.QueueOrder:
+                if (!TryQueueOrder(
+                        hq,
+                        player,
+                        intent.UnitIds,
+                        intent.X,
+                        intent.Y,
+                        intent.Z,
+                        intent.X2,
+                        intent.Y2,
+                        intent.Z2,
+                        intent.Flags,
+                        out string queueError))
+                {
+                    CommanderPlugin.Log.LogInfo($"Commander order refused: {queueError}");
+                }
+
+                break;
+
+            case CommanderIntentKind.ClearOrders:
+                TryClearOrders(hq, player, intent.UnitIds, out _);
+                break;
         }
     }
 
@@ -658,6 +682,70 @@ internal static class CommanderStateService
     }
 
     /// <summary>Server: launch a reserve ship at a water rally point (M7, D9).</summary>
+    /// <summary>
+    /// Server: give a selection one move order (M11-A). No Commander claim is required - these are unit orders on
+    /// friendly units, the same as the base game's own destination command; the unit list is filtered to the
+    /// sender's faction so a client cannot order another faction's units.
+    /// </summary>
+    internal static bool TryQueueOrder(
+        FactionHQ hq,
+        Player player,
+        uint[]? unitIds,
+        float groundX,
+        float groundY,
+        float groundZ,
+        float waterX,
+        float waterY,
+        float waterZ,
+        byte flags,
+        out string error)
+    {
+        if (unitIds == null || unitIds.Length == 0)
+        {
+            error = "No units were named.";
+            return false;
+        }
+
+        if (unitIds.Length > CommanderState.MaxSelectionIds)
+        {
+            error = "Too many units in one order.";
+            return false;
+        }
+
+        bool append = (flags & CommanderIntentFlags.Append) != 0;
+        bool hasGround = (flags & CommanderIntentFlags.Ground) != 0;
+        bool hasWater = (flags & CommanderIntentFlags.Water) != 0;
+        if (!hasGround && !hasWater)
+        {
+            error = "The order had no target point.";
+            return false;
+        }
+
+        var ground = new GlobalPosition { x = groundX, y = groundY, z = groundZ };
+        var water = new GlobalPosition { x = waterX, y = waterY, z = waterZ };
+        return CommanderOrderQueueService.TryQueueMoveOrders(
+            hq,
+            unitIds,
+            ground,
+            hasGround,
+            water,
+            hasWater,
+            append,
+            out error);
+    }
+
+    /// <summary>Server: STOP - cancel the current and queued orders of the listed units (M11-A).</summary>
+    internal static bool TryClearOrders(FactionHQ hq, Player player, uint[]? unitIds, out string error)
+    {
+        if (unitIds == null || unitIds.Length == 0)
+        {
+            error = "No units were named.";
+            return false;
+        }
+
+        return CommanderOrderQueueService.TryClearOrders(hq, unitIds, out error);
+    }
+
     internal static bool TryLaunchShip(FactionHQ hq, Player player, string? key, float x, float y, float z, out string error)
     {
         CommanderState state = StateFor(hq);
@@ -1195,6 +1283,118 @@ internal static class CommanderStateService
         CommanderNet.SendIntent(CommanderIntentKind.ReleaseFactory, 0f, null, factoryUnitId);
     }
 
+    /// <summary>
+    /// Give the selection one move order (M11-A, D40/U15). A plain click replaces the units' orders, Shift+click
+    /// appends behind them. Server shortcut on the host, intent on a client - the queue is server-owned either way.
+    /// </summary>
+    internal static void RequestQueueOrder(
+        IReadOnlyList<uint> unitIds,
+        GlobalPosition groundDestination,
+        bool hasGround,
+        GlobalPosition waterDestination,
+        bool hasWater,
+        bool append)
+    {
+        if (unitIds == null || unitIds.Count == 0 || (!hasGround && !hasWater))
+        {
+            return;
+        }
+
+        byte flags = 0;
+        if (append)
+        {
+            flags |= CommanderIntentFlags.Append;
+        }
+
+        if (hasGround)
+        {
+            flags |= CommanderIntentFlags.Ground;
+        }
+
+        if (hasWater)
+        {
+            flags |= CommanderIntentFlags.Water;
+        }
+
+        uint[] ids = ToArray(unitIds);
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryQueueOrder(
+                    hq,
+                    player,
+                    ids,
+                    groundDestination.x,
+                    groundDestination.y,
+                    groundDestination.z,
+                    waterDestination.x,
+                    waterDestination.y,
+                    waterDestination.z,
+                    flags,
+                    out string error))
+            {
+                CommanderPlugin.Log.LogInfo($"Commander order refused: {error}");
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(
+            CommanderIntentKind.QueueOrder,
+            0f,
+            null,
+            0u,
+            null,
+            groundDestination,
+            0f,
+            0u,
+            ids,
+            flags,
+            waterDestination);
+    }
+
+    /// <summary>STOP: cancel the current and queued orders of the listed units (M11-A). Server shortcut or intent.</summary>
+    internal static void RequestClearOrders(IReadOnlyList<uint> unitIds)
+    {
+        if (unitIds == null || unitIds.Count == 0)
+        {
+            return;
+        }
+
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            TryClearOrders(hq, player, ToArray(unitIds), out _);
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.ClearOrders, 0f, null, 0u, null, default, 0f, 0u, ToArray(unitIds));
+    }
+
+    private static uint[] ToArray(IReadOnlyList<uint> unitIds)
+    {
+        int count = Mathf.Min(unitIds.Count, CommanderState.MaxSelectionIds);
+        var array = new uint[count];
+        for (int i = 0; i < count; i++)
+        {
+            array[i] = unitIds[i];
+        }
+
+        return array;
+    }
+
     // ---------------------------------------------------------------- session
 
     /// <summary>Forget everything tied to the running mission: the state, the peers and the handler flags.</summary>
@@ -1221,6 +1421,7 @@ internal static class CommanderStateService
         CommanderProductionService.ResetSession();
         CommanderBuildOrderService.ResetSession();
         CommanderNavalService.ResetSession();
+        CommanderOrderQueueService.ResetSession();
         CommanderAlertService.ResetSession();
         CommanderOrderMarkerService.ResetSession();
         CommanderNet.ResetSession();

@@ -462,8 +462,16 @@ internal static class CommanderGameAccess
 
     internal static bool ShouldAllowCommanderMove(Unit? unit)
     {
-        FactionHQ? localHq = GetLocalHq();
-        return IsFriendlyUnit(unit, localHq)
+        return ShouldAllowCommanderMove(unit, GetLocalHq());
+    }
+
+    /// <summary>
+    /// The same test against an explicit faction: the server-side services (order queue, build orders) act for the
+    /// faction that sent the order, not for the machine's own player, so they must not read the local HQ.
+    /// </summary>
+    internal static bool ShouldAllowCommanderMove(Unit? unit, FactionHQ? hq)
+    {
+        return IsFriendlyUnit(unit, hq)
             && (unit is GroundVehicle || unit is Ship)
             && !CommanderMobileEmplacementService.IsReservedHauler(unit);
     }

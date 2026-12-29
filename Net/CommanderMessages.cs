@@ -63,6 +63,28 @@ internal enum CommanderIntentKind : byte
 
     /// <summary>Launch one ship from the naval reserve at a water rally point (M7); Text names the ship, X/Y/Z the rally.</summary>
     LaunchShip = 16,
+
+    /// <summary>
+    /// Queue a move order for a whole selection (M11-A, D40): UnitIds names the units, X/Y/Z the clicked point, and
+    /// <c>Flags</c> says whether it is appended behind the current orders (Shift) or replaces them.
+    /// </summary>
+    QueueOrder = 17,
+
+    /// <summary>Cancel every current and queued order of the listed units (M11-A, STOP): UnitIds names them.</summary>
+    ClearOrders = 18,
+}
+
+/// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>
+internal static class CommanderIntentFlags
+{
+    /// <summary>QueueOrder: append behind the current orders instead of replacing them (Shift held).</summary>
+    internal const byte Append = 1;
+
+    /// <summary>QueueOrder: X/Y/Z is a ground point, so ground vehicles take it.</summary>
+    internal const byte Ground = 2;
+
+    /// <summary>QueueOrder: X2/Y2/Z2 is a water point, so ships take it.</summary>
+    internal const byte Water = 4;
 }
 
 internal struct CommanderIntentMessage
@@ -90,6 +112,17 @@ internal struct CommanderIntentMessage
     internal float Y;
     internal float Z;
     internal float Yaw;
+
+    /// <summary>Second point: the water destination of a move order (a click over sea hits both a seabed and the water plane).</summary>
+    internal float X2;
+    internal float Y2;
+    internal float Z2;
+
+    /// <summary>Selection-wide intents (M11-A): the unit ids the order applies to. Empty for every other intent.</summary>
+    internal uint[] UnitIds;
+
+    /// <summary>See <see cref="CommanderIntentFlags"/>; 0 when the intent carries no flags.</summary>
+    internal byte Flags;
 }
 
 /// <summary>

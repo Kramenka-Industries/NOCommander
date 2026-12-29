@@ -217,7 +217,10 @@ internal static class CommanderNet
         string? text2 = null,
         GlobalPosition position = default,
         float yaw = 0f,
-        uint targetId = 0u)
+        uint targetId = 0u,
+        uint[]? unitIds = null,
+        byte flags = 0,
+        GlobalPosition secondPoint = default)
     {
         if (!serializersReady || failed || !ResolveManager())
         {
@@ -244,6 +247,11 @@ internal static class CommanderNet
                 Y = position.y,
                 Z = position.z,
                 Yaw = yaw,
+                X2 = secondPoint.x,
+                Y2 = secondPoint.y,
+                Z2 = secondPoint.z,
+                UnitIds = unitIds ?? Array.Empty<uint>(),
+                Flags = flags,
             };
             manager.Client.Send(message, Channel.Reliable);
         }
@@ -317,11 +325,25 @@ internal static class CommanderNet
         writer.WriteSingle(message.Y);
         writer.WriteSingle(message.Z);
         writer.WriteSingle(message.Yaw);
+        writer.WriteSingle(message.X2);
+        writer.WriteSingle(message.Y2);
+        writer.WriteSingle(message.Z2);
+
+        // Selection-wide intents (M11-A): a bounded unit-id list, written as a length-prefixed array of ids.
+        uint[] unitIds = message.UnitIds ?? Array.Empty<uint>();
+        int idCount = Mathf.Min(unitIds.Length, CommanderState.MaxSelectionIds);
+        writer.WriteUInt16((ushort)idCount);
+        for (int i = 0; i < idCount; i++)
+        {
+            writer.WriteUInt32(unitIds[i]);
+        }
+
+        writer.WriteByte(message.Flags);
     }
 
     private static CommanderIntentMessage ReadIntent(NetworkReader reader)
     {
-        return new CommanderIntentMessage
+        var intent = new CommanderIntentMessage
         {
             Protocol = reader.ReadByte(),
             Kind = reader.ReadByte(),
@@ -334,7 +356,23 @@ internal static class CommanderNet
             Y = reader.ReadSingle(),
             Z = reader.ReadSingle(),
             Yaw = reader.ReadSingle(),
+            X2 = reader.ReadSingle(),
+            Y2 = reader.ReadSingle(),
+            Z2 = reader.ReadSingle(),
         };
+
+        // Selection-wide intents (M11-A): the unit-id list and the flag byte always travel, so the reader stays in
+        // step with the writer for every intent kind.
+        int idCount = Mathf.Min((int)reader.ReadUInt16(), CommanderState.MaxSelectionIds);
+        uint[] unitIds = idCount > 0 ? new uint[idCount] : System.Array.Empty<uint>();
+        for (int i = 0; i < idCount; i++)
+        {
+            unitIds[i] = reader.ReadUInt32();
+        }
+
+        intent.UnitIds = unitIds;
+        intent.Flags = reader.ReadByte();
+        return intent;
     }
 
     private static void WriteSnapshot(NetworkWriter writer, CommanderSnapshotMessage message)
@@ -449,6 +487,18 @@ internal static class CommanderNet
             writer.WriteSingle(entry.Y);
             writer.WriteSingle(entry.Z);
             writer.WriteString(CommanderState.Clamp(entry.Text, CommanderState.MaxAlertTextLength), CommanderState.MaxAlertTextLength);
+        }
+
+        int orderCount = Mathf.Min(state.OrderQueues.Count, CommanderState.MaxOrderQueueEntries);
+        writer.WriteUInt16((ushort)orderCount);
+        for (int i = 0; i < orderCount; i++)
+        {
+            CommanderOrderQueueEntry entry = state.OrderQueues[i];
+            writer.WriteUInt32(entry.UnitId);
+            writer.WriteByte(entry.Kind);
+            writer.WriteSingle(entry.X);
+            writer.WriteSingle(entry.Y);
+            writer.WriteSingle(entry.Z);
         }
     }
 
@@ -579,6 +629,19 @@ internal static class CommanderNet
                 Y = reader.ReadSingle(),
                 Z = reader.ReadSingle(),
                 Text = reader.ReadString(CommanderState.MaxAlertTextLength),
+            });
+        }
+
+        int orderCount = Mathf.Min((int)reader.ReadUInt16(), CommanderState.MaxOrderQueueEntries);
+        for (int i = 0; i < orderCount; i++)
+        {
+            state.OrderQueues.Add(new CommanderOrderQueueEntry
+            {
+                UnitId = reader.ReadUInt32(),
+                Kind = reader.ReadByte(),
+                X = reader.ReadSingle(),
+                Y = reader.ReadSingle(),
+                Z = reader.ReadSingle(),
             });
         }
 

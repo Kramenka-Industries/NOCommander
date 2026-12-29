@@ -15,9 +15,11 @@ command card, group strip), **UI-2** (build flow with ghost placement and the pr
 camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is partial**: shipyard ship
 production and naval reserve launch are in (ship disband/recycle remains). **M9 is partial**: builders construct
 factories and the base game's emplacements over a build time proportional to the cost (the per-builder `Repairer`
-rate as build speed is still open). **M11-A is next**: the order queue foundation and the input cleanup for the
-wargame command schema. The UI target and its decisions are in
-[ui/commander-ui-design.md](ui/commander-ui-design.md).
+rate as build speed, and the 5 km builder-assignment range, are still open). **M11-A is delivered**: the order queue
+foundation and the input cleanup for the wargame command schema (queued waypoints with Shift-append, STOP clears the
+queue, ten control groups 0-9, Shift toggle / Ctrl same-type selection, Tab by type, and the UI-4 unit hotkeys
+unbound so `Q`, `T`, `F` and `G` are free). **M11-B is next**: the basic console orders ATTACK, FIRE POS and MOVE
+FAST. The UI target and its decisions are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 
 | Document | Purpose |
 | --- | --- |

@@ -10,7 +10,6 @@ internal sealed class CommanderSelectionService
     private DynamicMap? boundMap;
     private Unit? commanderDetailUnit;
     private uint selectedPendingOrderId;
-    private Unit? lastIdleUnit;
 
     internal IReadOnlyList<Unit> SelectedUnits => selectedUnits;
     internal static CommanderSelectionService? Instance { get; private set; }
@@ -20,7 +19,8 @@ internal sealed class CommanderSelectionService
 
     internal bool HasPendingOrder => selectedPendingOrderId != 0u;
 
-    private readonly List<Unit>[] controlGroups = new List<Unit>[9];
+    /// <summary>Ten control groups (0-9, D40/U15): slot 0 is the 1 key, slot 9 is the 0 key.</summary>
+    private readonly List<Unit>[] controlGroups = new List<Unit>[10];
 
     internal CommanderSelectionService()
     {
@@ -36,7 +36,6 @@ internal sealed class CommanderSelectionService
     {
         commanderDetailUnit = null;
         selectedPendingOrderId = 0u;
-        lastIdleUnit = null;
         BindMap();
         DeselectAll();
     }
@@ -61,7 +60,6 @@ internal sealed class CommanderSelectionService
     {
         DeselectAll();
         selectedPendingOrderId = 0u;
-        lastIdleUnit = null;
         for (int i = 0; i < controlGroups.Length; i++)
         {
             controlGroups[i].Clear();
@@ -131,6 +129,10 @@ internal sealed class CommanderSelectionService
         return selectedUnits.Contains(unit);
     }
 
+    /// <summary>
+    /// Selects a unit. With <paramref name="additive"/> (Shift) a unit already selected is **removed** instead
+    /// (D40/U15: Shift+click adds or removes), which makes Shift+click a toggle rather than an add-only chord.
+    /// </summary>
     internal void SelectUnit(Unit unit, bool additive)
     {
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
@@ -146,6 +148,14 @@ internal sealed class CommanderSelectionService
         }
 
         selectedPendingOrderId = 0u;
+        if (additive && selectedUnits.Contains(unit))
+        {
+            dynamicMap.DeselectIcon(unit);
+            selectedUnits.Remove(unit);
+            SyncDetailUi();
+            return;
+        }
+
         if (!additive)
         {
             selectedUnits.Clear();
@@ -238,8 +248,12 @@ internal sealed class CommanderSelectionService
         CommanderCameraFollowService.Instance?.CenterOnSelectionIfFollowing();
     }
 
-    /// <summary>Tab cycle (UI-3): selects the next idle friendly unit, moving the camera to it.</summary>
-    internal bool SelectNextIdleUnit()
+    /// <summary>
+    /// Tab: cycles the selection by unit type (D40/U15 "cycle selection by type"). The types present among the
+    /// player's commandable units are ordered by definition key; Tab moves to the next type after the one
+    /// currently focused and selects every friendly unit of that type on screen, centring the camera on it.
+    /// </summary>
+    internal bool CycleSelectionByType()
     {
         FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
         if (localHq?.factionUnits == null)
@@ -247,38 +261,59 @@ internal sealed class CommanderSelectionService
             return false;
         }
 
-        var candidates = new List<Unit>();
-        foreach (PersistentID unitId in localHq.factionUnits)
+        var keys = new List<string>();
+        for (int i = 0; i < localHq.factionUnits.Count; i++)
         {
-            if (unitId.TryGetUnit(out Unit unit)
-                && unit != null
-                && !unit.disabled
-                && CommanderGameAccess.ShouldAllowCommanderMove(unit)
-                && IsIdleUnit(unit))
+            if (!localHq.factionUnits[i].TryGetUnit(out Unit unit)
+                || unit == null
+                || unit.disabled
+                || !CommanderGameAccess.ShouldAllowCommanderSelection(unit, localHq))
             {
-                candidates.Add(unit);
+                continue;
+            }
+
+            string key = CommanderGameAccess.GetDefinitionKey(unit.definition);
+            if (key.Length > 0 && !keys.Contains(key))
+            {
+                keys.Add(key);
             }
         }
 
-        if (candidates.Count == 0)
+        if (keys.Count == 0)
         {
             return false;
         }
 
-        int nextIndex = 0;
-        if (lastIdleUnit != null)
+        keys.Sort(StringComparer.Ordinal);
+        string currentKey = string.Empty;
+        Unit? focused = FocusedSelection;
+        if (focused != null)
         {
-            int current = candidates.IndexOf(lastIdleUnit);
-            if (current >= 0)
+            currentKey = CommanderGameAccess.GetDefinitionKey(focused.definition);
+        }
+
+        int currentIndex = keys.IndexOf(currentKey);
+        string nextKey = keys[(currentIndex + 1) % keys.Count];
+
+        Unit? reference = null;
+        for (int i = 0; i < localHq.factionUnits.Count; i++)
+        {
+            if (localHq.factionUnits[i].TryGetUnit(out Unit unit)
+                && unit != null
+                && !unit.disabled
+                && string.Equals(CommanderGameAccess.GetDefinitionKey(unit.definition), nextKey, StringComparison.Ordinal))
             {
-                nextIndex = (current + 1) % candidates.Count;
+                reference = unit;
+                break;
             }
         }
 
-        Unit next = candidates[nextIndex];
-        lastIdleUnit = next;
-        DeselectAll();
-        SelectUnit(next, true);
+        if (reference == null)
+        {
+            return false;
+        }
+
+        SelectUnitsOfTypeOnScreen(reference);
         CommanderCameraFollowService.Instance?.CenterOnSelection();
         return true;
     }
@@ -297,21 +332,6 @@ internal sealed class CommanderSelectionService
         }
 
         return false;
-    }
-
-    private static bool IsIdleUnit(Unit unit)
-    {
-        if (unit is GroundVehicle vehicle && vehicle.NetworkholdPosition)
-        {
-            return true;
-        }
-
-        if (!CommanderGameAccess.TryGetCurrentCommandPosition(unit, out GlobalPosition destination))
-        {
-            return true;
-        }
-
-        return CommanderGameAccess.HorizontalDistance(unit.transform.position, destination.ToLocalPosition()) <= 15f;
     }
 
     private void PrunePendingOrderSelection()
@@ -362,15 +382,41 @@ internal sealed class CommanderSelectionService
         return group.Count;
     }
 
-    internal void AssignControlGroup(int groupIndex)
+    /// <summary>
+    /// Binds the current selection to a control group (Ctrl+digit). With <paramref name="add"/> (Shift+Ctrl+digit)
+    /// the selection is **added** to the group instead of replacing it (D40/U15).
+    /// </summary>
+    internal void AssignControlGroup(int groupIndex, bool add = false)
     {
         if (groupIndex < 0 || groupIndex >= controlGroups.Length)
         {
             return;
         }
 
-        controlGroups[groupIndex].Clear();
-        controlGroups[groupIndex].AddRange(selectedUnits);
+        List<Unit> group = controlGroups[groupIndex];
+        if (!add)
+        {
+            group.Clear();
+        }
+        else
+        {
+            for (int i = group.Count - 1; i >= 0; i--)
+            {
+                if (group[i] == null || group[i].disabled)
+                {
+                    group.RemoveAt(i);
+                }
+            }
+        }
+
+        for (int i = 0; i < selectedUnits.Count; i++)
+        {
+            Unit unit = selectedUnits[i];
+            if (unit != null && !unit.disabled && !group.Contains(unit))
+            {
+                group.Add(unit);
+            }
+        }
     }
 
     internal void RecallControlGroup(int groupIndex)

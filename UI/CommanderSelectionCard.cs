@@ -152,6 +152,13 @@ internal sealed class CommanderSelectionCard
             builder.Append("ORDER  idle");
         }
 
+        // Queued orders (M11-A): the head is the order the unit is executing, the rest wait their turn.
+        int queued = CommanderOrderQueueService.QueuedCount(unit.persistentID.Id);
+        if (queued > 0)
+        {
+            builder.Append("  |  ORDERS ").Append(queued);
+        }
+
         if (CommanderOwnershipService.TryGetOwner(unit.persistentID.Id, out _))
         {
             builder.Append("  |  commander unit");
@@ -200,6 +207,29 @@ internal sealed class CommanderSelectionCard
 
         GUI.Label(new Rect(x, y, width, 20f), builder.ToString(), CommanderUiTheme.Label);
         y += 20f;
+
+        // Total queued orders across the selection (M11-A).
+        int queuedTotal = 0;
+        int withQueue = 0;
+        for (int i = 0; i < selected.Count; i++)
+        {
+            int count = CommanderOrderQueueService.QueuedCount(selected[i].persistentID.Id);
+            queuedTotal += count;
+            if (count > 0)
+            {
+                withQueue++;
+            }
+        }
+
+        if (queuedTotal > 0)
+        {
+            GUI.Label(
+                new Rect(x, y, width, 20f),
+                $"ORDERS {queuedTotal}  |  {withQueue} of {selected.Count} units have a plan",
+                CommanderUiTheme.Label);
+            y += 20f;
+        }
+
         GUI.Label(
             new Rect(x, y, width, 20f),
             "Orders in the command card apply to every selected unit that can take them.",

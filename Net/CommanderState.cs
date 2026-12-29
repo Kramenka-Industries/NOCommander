@@ -172,6 +172,33 @@ internal struct CommanderAlertEntry
 }
 
 /// <summary>
+/// What a queued order does when the unit reaches it (M11-A). Only <see cref="Move"/> exists so far; ATTACK, FIRE
+/// POS, MOVE FAST and REVERSE arrive with M11-B and need no new state shape.
+/// </summary>
+internal enum CommanderOrderKind : byte
+{
+    Move = 1,
+}
+
+/// <summary>
+/// One waypoint in a unit's order queue (M11-A, D40/U15). Consecutive entries with the same <see cref="UnitId"/>
+/// are that unit's queue in order; the first one for a unit is the order it is executing now.
+/// </summary>
+internal struct CommanderOrderQueueEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the unit the order belongs to.</summary>
+    internal uint UnitId;
+
+    /// <summary>See <see cref="CommanderOrderKind"/>.</summary>
+    internal byte Kind;
+
+    /// <summary>Target point in global coordinates.</summary>
+    internal float X;
+    internal float Y;
+    internal float Z;
+}
+
+/// <summary>
 /// The Commander's state for one faction: the single synced snapshot the rest of the redesign reads and writes
 /// (D2, D23). The server is the only writer; a modded client receives a copy, renders it and sends intents
 /// instead of mutating anything (see <see cref="CommanderNet"/> and <see cref="CommanderStateService"/>).
@@ -181,8 +208,8 @@ internal struct CommanderAlertEntry
 internal sealed class CommanderState
 {
     /// <summary>Wire protocol version. A peer on a different version is ignored instead of misread.</summary>
-    // 8: queued depot dispenses are synced for the command-card badge.
-    internal const byte CurrentProtocol = 8;
+    // 9: queued unit orders are synced (M11-A), and an intent may carry a unit-id list.
+    internal const byte CurrentProtocol = 9;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -199,6 +226,11 @@ internal sealed class CommanderState
     internal const int MaxDispenseQueues = 32;
     internal const int MaxAlerts = 8;
     internal const int MaxAlertTextLength = 64;
+    internal const int MaxOrderQueueEntries = 512;
+    internal const int MaxOrdersPerUnit = 16;
+
+    /// <summary>Ceiling on the unit-id list one selection-wide intent may carry (the field cap is 150).</summary>
+    internal const int MaxSelectionIds = 160;
 
     /// <summary><c>Player.PlayerIndex</c> of the claimant; 0 means the role is free to be claimed (D23).</summary>
     internal uint OwnerPlayerId;
@@ -245,6 +277,24 @@ internal sealed class CommanderState
 
     /// <summary>Newest transient alerts, newest first (under-attack pings and unit-lost messages).</summary>
     internal List<CommanderAlertEntry> Alerts = new();
+
+    /// <summary>Queued unit orders (M11-A): the plan the player gave, synced so a client draws the same markers.</summary>
+    internal List<CommanderOrderQueueEntry> OrderQueues = new();
+
+    /// <summary>How many orders are queued for one unit (0 when it has none).</summary>
+    internal int QueuedOrderCount(uint unitId)
+    {
+        int count = 0;
+        for (int i = 0; i < OrderQueues.Count; i++)
+        {
+            if (OrderQueues[i].UnitId == unitId)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     /// <summary>True when a player currently holds the role in this faction (D23).</summary>
     internal bool HasOwner => OwnerPlayerId != 0u;
@@ -296,10 +346,24 @@ internal sealed class CommanderState
             }
         }
 
-        if (PendingBuilds.Count > MaxPendingBuilds || DispenseQueues.Count > MaxDispenseQueues || Alerts.Count > MaxAlerts)
+        if (PendingBuilds.Count > MaxPendingBuilds
+            || DispenseQueues.Count > MaxDispenseQueues
+            || Alerts.Count > MaxAlerts
+            || OrderQueues.Count > MaxOrderQueueEntries)
         {
-            reason = "a pending-build, dispense-queue or alert list exceeds its ceiling";
+            reason = "a pending-build, dispense-queue, alert or order-queue list exceeds its ceiling";
             return false;
+        }
+
+        for (int i = 0; i < OrderQueues.Count; i++)
+        {
+            if (OrderQueues[i].UnitId == 0u
+                || float.IsNaN(OrderQueues[i].X) || float.IsNaN(OrderQueues[i].Y) || float.IsNaN(OrderQueues[i].Z)
+                || float.IsInfinity(OrderQueues[i].X) || float.IsInfinity(OrderQueues[i].Y) || float.IsInfinity(OrderQueues[i].Z))
+            {
+                reason = "an order-queue entry has no unit or a non-finite position";
+                return false;
+            }
         }
 
         for (int i = 0; i < DispenseQueues.Count; i++)
