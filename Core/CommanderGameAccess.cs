@@ -51,6 +51,12 @@ internal static class CommanderGameAccess
         return localHq ?? dynamicMapHq ?? playerHq;
     }
 
+    /// <summary>How close to an icon a map click has to land to pick its unit (pixels; the base game's own is 100).</summary>
+    private const float MapIconClickRadiusPixels = 60f;
+
+    private static readonly System.Reflection.FieldInfo? IconLookupField =
+        HarmonyLib.AccessTools.Field(typeof(DynamicMap), "iconLookup");
+
     internal static bool IsFriendlyUnit(Unit? unit, FactionHQ? localHq)
     {
         if (unit == null || localHq == null || unit.disabled)
@@ -563,6 +569,71 @@ internal static class CommanderGameAccess
 
         position = GlobalPositionExtensions.ToGlobalPosition(hit.point);
         return true;
+    }
+
+    /// <summary>
+    /// The order landing point under the screen position (M12-B, O36): the projected map point when the cursor is on
+    /// a map (the docked tactical map or the fullscreen one), otherwise the ground point under the 3D cursor. Every
+    /// order target confirm reads this, so a picked order can be pointed at the map exactly like at the world.
+    /// </summary>
+    internal static bool TryResolveOrderPoint(Vector2 screenPosition, out GlobalPosition position)
+    {
+        CommanderTacticalMapService? map = CommanderTacticalMapService.Instance;
+        if (map != null && map.TryGetMapCursorPoint(screenPosition, out position))
+        {
+            return true;
+        }
+
+        return TryRaycastWorldPosition(screenPosition, out position);
+    }
+
+    /// <summary>
+    /// The hostile unit whose map icon sits under the map cursor, if any (M12-B, O36): a right click on an enemy icon
+    /// on the map is an attack order, like a right click on the enemy in the world (M11-C). The icons are compared by
+    /// their on-screen position like the base game's own map selection does, nearest first, and only visible icons of
+    /// units hostile to <paramref name="hq"/> count.
+    /// </summary>
+    internal static bool TryGetHostileAtMapCursor(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    {
+        unit = null!;
+        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
+        if (dynamicMap == null || hq == null || IconLookupField?.GetValue(dynamicMap) is not System.Collections.IEnumerable icons)
+        {
+            return false;
+        }
+
+        float bestDistance = MapIconClickRadiusPixels * MapIconClickRadiusPixels;
+        foreach (object? entry in icons)
+        {
+            if (entry is not System.Collections.Generic.KeyValuePair<Unit, UnitMapIcon> pair)
+            {
+                continue;
+            }
+
+            UnitMapIcon? icon = pair.Value;
+            Unit? candidate = pair.Key;
+            if (icon == null || candidate == null || candidate.disabled || !icon.iconImage.enabled)
+            {
+                continue;
+            }
+
+            if (IsFriendlyUnit(candidate, hq))
+            {
+                continue;
+            }
+
+            Vector3 iconPosition = icon.transform.position;
+            float dx = iconPosition.x - screenPosition.x;
+            float dy = iconPosition.y - screenPosition.y;
+            float squareDistance = dx * dx + dy * dy;
+            if (squareDistance <= bestDistance)
+            {
+                bestDistance = squareDistance;
+                unit = candidate;
+            }
+        }
+
+        return unit != null;
     }
 
     internal static bool TryRaycastWaterPosition(Vector2 screenPosition, out GlobalPosition position)

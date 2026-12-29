@@ -59,9 +59,11 @@ mission factory's `TASK FACTORY` / `RELEASE` switch (O27).
 
 ### Mouse orders (right button)
 
-- **Right click** on ground or minimap = move; **right click on an enemy** = attack.
+- **Right click** on ground, on the docked tactical map or on the fullscreen map = move; **right click on an enemy**
+  (in the world or on its map icon) = attack.
 - **Right click** while a console order is picked on the card (or a unit is picked in the reinforce panel, or a
-  trailer is being relocated) = set that order's target point (M12-A). Left click does not confirm a picked order.
+  trailer is being relocated) = set that order's target point, in the world or on a map (M12-A, M12-B). Left click
+  does not confirm a picked order.
 - **Right click on a planned footprint** with a builder = that builder takes the build order.
 - **Right click with a builder on a destroyed friendly structure** = rebuild it: the same structure, the same spot
   and yaw, for its full price again (a destroyed building refunds nothing, D16). The mod remembers the Commander's
@@ -119,8 +121,6 @@ The full list of places where the code and this schema disagree is tracked as O3
 [../09-open-issues.md](../09-open-issues.md), with the implementation plan in
 [../08-implementation-plan.md](../08-implementation-plan.md) (M12-A..M12-F). The open ones are:
 
-- right-click on the docked tactical map does not reach the order path, the fullscreen map is not routed at all, and
-  a picked order cannot be pointed on the map (O36);
 - left click on a map icon does not select into the Commander selection (O37);
 - `B` is a card-cell hotkey only, not global (O38);
 - the contextual row holds three cells and silently drops the rest (O39);

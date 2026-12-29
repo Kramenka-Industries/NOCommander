@@ -73,16 +73,81 @@ internal sealed class CommanderInputController
         {
             return;
         }
-        if (tacticalMapService.ContainsScreenPoint(mousePosition))
+
+        // The pick modes come first (M12-B, O36): they own the mouse wherever the cursor is - on the world or on a
+        // map - so a picked order can be pointed at the tactical map as well as at the ground.
+
+        // Console-order target mode (M11-B): the order's key or cell arms it, a fresh RIGHT click on the point
+        // sends the order (M12-A, D50: the right button is the order button), ESC cancels, and the left click that
+        // picked the card can never confirm.
+        CommanderOrderTargetService? orderTarget = CommanderOrderTargetService.Instance;
+        if (orderTarget?.IsAwaitingTarget == true)
         {
+            orderTarget.Tick();
+            if (CommanderGameInput.CancelDown)
+            {
+                orderTarget.Cancel();
+            }
+            else if (orderTarget.ClickArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
+                && !IsOverConfirmBlocker(mousePosition))
+            {
+                orderTarget.TryConfirmFromScreen(mousePosition);
+            }
+
+            return;
+        }
+
+        // Quick reinforce target mode (UI-3) owns the mouse the same way: one fresh right press places the target,
+        // ESC cancels, and the click that picked the card cannot also confirm (M12-A).
+        CommanderReinforceService? reinforce = CommanderReinforceService.Instance;
+        if (reinforce?.IsAwaitingTarget == true)
+        {
+            reinforce.Tick();
+            if (CommanderGameInput.CancelDown)
+            {
+                reinforce.Cancel();
+            }
+            else if (reinforce.ClickArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
+                && !IsOverConfirmBlocker(mousePosition))
+            {
+                reinforce.TryConfirmFromScreen(mousePosition);
+            }
+
+            return;
+        }
+
+        // Trailer relocation pick (M11 mobile emplacements, M12-A): the relocation moves a unit, so it is an order -
+        // a fresh right click places the new emplacement position and ESC cancels.
+        if (mobileEmplacementService.AwaitingDestination)
+        {
+            mobileEmplacementService.TickDestinationPick();
+            if (CommanderGameInput.CancelDown)
+            {
+                mobileEmplacementService.CancelRelocation();
+            }
+            else if (mobileEmplacementService.DestinationArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
+                && !IsOverConfirmBlocker(mousePosition))
+            {
+                mobileEmplacementService.TrySetDestinationFromWorld(mousePosition);
+            }
+
             return;
         }
 
         DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
-        if (tacticalMapService.IsOpen && dynamicMap != null && dynamicMap.IsCursorInMapRectangle())
+        if (dynamicMap != null && tacticalMapService.IsCursorOnMap(mousePosition))
         {
-            // Right-click on the tactical map = the same order as a right-click on the ground (M11-C, O10).
+            // Right-click on the docked or the fullscreen map = the same order as a right-click on the ground
+            // (M11-C, O10; M12-B for the docking/geometry fix).
             HandleMapSecondaryClick(dynamicMap);
+            return;
+        }
+
+        if (tacticalMapService.ContainsScreenPoint(mousePosition))
+        {
             return;
         }
 
@@ -104,66 +169,6 @@ internal sealed class CommanderInputController
             return;
         }
 
-        // Console-order target mode (M11-B): the order's key or cell arms it, a fresh RIGHT click on the world point
-        // sends the order (M12-A, D50: the right button is the order button), ESC cancels, and the left click that
-        // picked the card can never confirm.
-        CommanderOrderTargetService? orderTarget = CommanderOrderTargetService.Instance;
-        if (orderTarget?.IsAwaitingTarget == true)
-        {
-            orderTarget.Tick();
-            if (CommanderGameInput.CancelDown)
-            {
-                orderTarget.Cancel();
-            }
-            else if (orderTarget.ClickArmed
-                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
-                && !overlayUi.ContainsScreenPoint(mousePosition))
-            {
-                orderTarget.TryConfirmFromScreen(mousePosition);
-            }
-
-            return;
-        }
-
-        // Quick reinforce target mode (UI-3) owns the mouse the same way: one fresh right press places the target,
-        // ESC cancels, and the click that picked the card cannot also confirm (M12-A).
-        CommanderReinforceService? reinforce = CommanderReinforceService.Instance;
-        if (reinforce?.IsAwaitingTarget == true)
-        {
-            reinforce.Tick();
-            if (CommanderGameInput.CancelDown)
-            {
-                reinforce.Cancel();
-            }
-            else if (reinforce.ClickArmed
-                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
-                && !overlayUi.ContainsScreenPoint(mousePosition))
-            {
-                reinforce.TryConfirmFromScreen(mousePosition);
-            }
-
-            return;
-        }
-
-        // Trailer relocation pick (M11 mobile emplacements, M12-A): the relocation moves a unit, so it is an order -
-        // a fresh right click places the new emplacement position and ESC cancels.
-        if (mobileEmplacementService.AwaitingDestination)
-        {
-            mobileEmplacementService.TickDestinationPick();
-            if (CommanderGameInput.CancelDown)
-            {
-                mobileEmplacementService.CancelRelocation();
-            }
-            else if (mobileEmplacementService.DestinationArmed
-                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
-                && !overlayUi.ContainsScreenPoint(mousePosition))
-            {
-                mobileEmplacementService.TrySetDestinationFromWorld(mousePosition);
-            }
-
-            return;
-        }
-
         if (Input.GetKeyDown(KeyCode.Tab))
         {
             selectionService.CycleSelectionByType();
@@ -171,6 +176,21 @@ internal sealed class CommanderInputController
 
         HandleBoxSelection(mousePosition);
         HandleSecondaryButton(mousePosition);
+    }
+
+    /// <summary>
+    /// True when the cursor is over a HUD panel (so a pick-mode confirm must not fire there) - the tactical map's
+    /// own map rectangle excepted, because pointing a picked order at the map is exactly what a map click does
+    /// (M12-B).
+    /// </summary>
+    private bool IsOverConfirmBlocker(Vector2 mousePosition)
+    {
+        if (tacticalMapService.IsCursorOnMap(mousePosition))
+        {
+            return false;
+        }
+
+        return overlayUi.ContainsScreenPoint(mousePosition) || tacticalMapService.ContainsScreenPoint(mousePosition);
     }
 
     /// <summary>
@@ -249,15 +269,27 @@ internal sealed class CommanderInputController
     }
 
     /// <summary>
-    /// Right-click on the tactical map (M11-C, O10): project the map cursor to a world point and issue the order the
-    /// world click would (an attack order when a hostile icon is there, a move otherwise). Pick modes that consume
-    /// map clicks (rally, naval spawn, quick reinforce) return before this is reached.
+    /// Right-click on a map - the docked tactical map or the fullscreen one (M11-C, O10; M12-B, O36): a hostile icon
+    /// under the map cursor is an attack order (like a right click on the enemy in the world, M11-C), otherwise the
+    /// projected map point is a move order. Pick modes that consume map clicks (rally, naval spawn, the order and
+    /// reinforce picks, a flare) return before this is reached, and the base game's own map waypoints are kept out
+    /// of the way by <see cref="CommanderTacticalMapControlsPatch"/>.
     /// </summary>
     private void HandleMapSecondaryClick(DynamicMap dynamicMap)
     {
         if (!CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction)
-            || selectionService.SelectedUnits.Count == 0
-            || !dynamicMap.TryGetCursorCoordinates(out GlobalPosition point))
+            || selectionService.SelectedUnits.Count == 0)
+        {
+            return;
+        }
+
+        if (CommanderGameAccess.TryGetHostileAtMapCursor(Input.mousePosition, CommanderGameAccess.GetLocalHq(), out Unit hostile))
+        {
+            moveService.TryIssueAttackUnitOrder(hostile);
+            return;
+        }
+
+        if (!dynamicMap.TryGetCursorCoordinates(out GlobalPosition point))
         {
             return;
         }

@@ -106,7 +106,8 @@ internal sealed class CommanderOrderTargetService
             clickArmed = true;
         }
 
-        HasPoint = CommanderGameAccess.TryRaycastWorldPosition(Input.mousePosition, out GlobalPosition point);
+        // The cursor may be over the world or over a map (M12-B): the resolver hands back the map point there.
+        HasPoint = CommanderGameAccess.TryResolveOrderPoint(Input.mousePosition, out GlobalPosition point);
         if (HasPoint)
         {
             Point = point;
@@ -124,7 +125,7 @@ internal sealed class CommanderOrderTargetService
             return false;
         }
 
-        if (!CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out GlobalPosition groundPoint))
+        if (!CommanderGameAccess.TryResolveOrderPoint(screenPosition, out GlobalPosition groundPoint))
         {
             return false;
         }

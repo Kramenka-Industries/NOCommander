@@ -49,7 +49,7 @@ synced state model and its transport come first, because every later service is 
 | M11-V | Right-click a builder on a damaged friendly structure repairs it: a pinned repair target driven by the base game's own repair tick (O31) | **done** | Owner request; a builder with a move order no longer repaired anything | D50 |
 | M11-W | The mouse contract: left selects and navigates, right orders, the middle button is camera only (drag rotates, double click = birds-eye), the wheel zooms and tilts with a modifier and never selects; the radial menu is kept shut (O32) | **done** | Owner request to standardize and document the mouse schema | D50 |
 | M12-A | Order pick modes on the right button: console orders, quick reinforce and trailer RELOCATE confirm with a right click, ESC cancels, the same cell/hotkey toggles the pick off (O35); schema and D50 reworded, contextual hotkeys documented | **done** | The owner reported the order panel still confirming on the left button | D50 |
-| M12-B | Tactical-map order routing: right-click move and attack from the docked and the fullscreen map, picked orders pointable on the map, base-game map waypoints kept out (O36) | planned | The map is outside the order path today (`Tick` returns before the map branch) | D50 |
+| M12-B | Tactical-map order routing: right-click move and attack from the docked and the fullscreen map, picked orders pointable on the map, base-game map waypoints kept out (O36) | **done** | The map was outside the order path (`Tick` returned before the map branch) | D50 |
 | M12-C | Tactical-map selection: left click on a friendly icon selects it into the Commander selection (Shift toggles, Ctrl same type), empty map click keeps the camera jump (O37) | planned | U5 and the schema say units can be selected on the map | D50 |
 | M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | planned | Docs promise a global `B` and the row drops a fourth cell | D41 |
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
@@ -506,24 +506,21 @@ No protocol change. **Acceptance (in game).** Select tanks, press `Q` (or click 
 ESC cancels. Pick a reserve unit in the reinforce panel and right-click the ground: the unit dispenses and drives
 there. Select a trailer, `RELOCATE`, right-click the spot; ESC cancels the pick.
 
-### M12-B - the tactical map joins the order path (O36)
-
-Today `CommanderInputController.Tick` returns on the `tacticalMapService.ContainsScreenPoint(mouse)` guard before the
-`IsCursorInMapRectangle()` branch that calls `HandleMapSecondaryClick`, so a map right-click never issues a move; the
-fullscreen map (`M`) is not routed at all (`IsOpen` is false), a picked order cannot be pointed on the map (the same
-guard returns before the pick branches, and both confirms only world-raycast), and a map right-click can only
-project a move, never an attack on a hostile icon.
+### M12-B delivered - the tactical map joins the order path (O36)
 
 | Piece | Where | Note |
 | --- | --- | --- |
-| Guard order | `Core/CommanderInputController.cs` | check the pick modes (order target, reinforce, relocate) **before** the map guard, and let their confirm accept a map-cursor projection when the cursor is inside the map rectangle: `DynamicMap.TryGetCursorCoordinates` gives the point, one point for ground and water alike (a map pixel carries no split) |
-| Map order routing | `Core/CommanderInputController.cs`, `Map/CommanderTacticalMapService.cs` | one `HandleMapRightClick(map)`: hostile icon under the cursor = attack order (`TryIssueAttackUnitOrder`), otherwise the move order; used by the docked map **and** the fullscreen map (route on `IsFullscreenOpen` too) |
-| Base-game waypoints | `Map/CommanderTacticalMapPatches.cs` | block the base game's own map waypoint path (`DynamicMap.MapControls` right click with base icons selected) while Commander mode is on, so a map right-click can never queue a base-game waypoint behind the mod's back |
-| Picked order on the map | `Core/CommanderOrderTargetService.cs`, `Core/CommanderReinforceService.cs` | the ghost follows the map cursor too (project the map point for the marker/area circle) |
+| Map cursor | `Map/CommanderTacticalMapService.cs` | `IsCursorOnMap` (docked map rectangle or the fullscreen map) and `TryGetMapCursorPoint` (projects the map cursor to a world point, one point for ground and naval orders) |
+| Order point resolver | `Core/CommanderGameAccess.cs` | `TryResolveOrderPoint`: the map point when the cursor is on a map, the ground raycast otherwise - read by the console order target, the quick-reinforce target and the trailer RELOCATE destination (the ghosts follow the map cursor too) |
+| Pick modes first | `Core/CommanderInputController.cs` | the pick branches run **before** the HUD/map guards, so a picked order owns the mouse on the world and on the map; a confirm is still blocked over the HUD panels (the map rectangle excepted); the map left-click camera jump is suppressed while a pick is armed |
+| Map right-click | `Core/CommanderInputController.cs`, `Core/CommanderGameAccess.cs` | `HandleMapSecondaryClick` handles the docked **and** the fullscreen map: `TryGetHostileAtMapCursor` (visible map icons of hostile units, nearest first) -> attack order, else the projected point -> move order |
+| Base waypoints | `Map/CommanderTacticalMapPatches.cs` | in Commander mode the base `MapControls` waypoint block is skipped on a right click and leftover base waypoint chains are cleared (they wrote destinations over the order queue) |
+| Fullscreen flares | `Core/CommanderFlareService.cs` | flare placement goes through `IsCursorOnMap` too, so the fullscreen map works for flares as well |
 
-Acceptance: with the docked map open, select tanks, right-click open ground on the map -> they move; right-click a
-red icon -> attack; press `Q` then right-click the map -> the attack-move target is set; `M` (fullscreen) behaves the
-same; no base-game blue waypoint chain appears.
+No protocol change. **Acceptance (in game).** With the docked map open: select tanks, right-click open ground on the
+map -> they move; right-click a red icon -> attack; press `Q` then right-click the map -> the attack-move target is
+set and the ghost follows the map cursor; `M` (fullscreen) behaves the same and no blue base-game waypoint chain
+appears.
 
 ### M12-C - map selection (O37)
 

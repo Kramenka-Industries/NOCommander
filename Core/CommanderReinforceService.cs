@@ -85,27 +85,33 @@ internal sealed class CommanderReinforceService
 
         clickArmed = false;
         string key = unitKey;
+
+        // A click on a map projects its world point and carries no ground/water split (M12-B), so on the map both a
+        // ship's rally point and a ground target use it; in the world a ship still needs water under the cursor.
+        CommanderTacticalMapService? map = CommanderTacticalMapService.Instance;
+        GlobalPosition mapPoint = default;
+        bool onMap = map != null && map.TryGetMapCursorPoint(screenPosition, out mapPoint);
         if (CommanderGameAccess.TryResolveShipDefinition(key, out _))
         {
-            if (!CommanderGameAccess.TryRaycastWaterPosition(screenPosition, out GlobalPosition waterDestination))
+            if (!onMap && !CommanderGameAccess.TryRaycastWaterPosition(screenPosition, out mapPoint))
             {
                 CommanderDepotService.SetStatus("Aim at water to launch the ship.");
                 return false;
             }
 
             unitKey = string.Empty;
-            CommanderStateService.RequestLaunchShip(key, waterDestination);
+            CommanderStateService.RequestLaunchShip(key, mapPoint);
             return true;
         }
 
-        if (!CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out GlobalPosition destination))
+        if (!onMap && !CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out mapPoint))
         {
             CommanderDepotService.SetStatus("Aim at a ground point to place the reinforce target.");
             return false;
         }
 
         unitKey = string.Empty;
-        CommanderStateService.RequestQuickReinforce(key, destination);
+        CommanderStateService.RequestQuickReinforce(key, mapPoint);
         return true;
     }
 }

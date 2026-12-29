@@ -260,10 +260,12 @@ internal static class CommanderFlareService
         }
 
         Vector2 mouse = Input.mousePosition;
+
+        // A flare is a placement (left click), on the world or on a map - the docked tactical map or the fullscreen
+        // one (M12-B: the map checks go through the tactical map service so both maps behave the same).
         if (tacticalMap != null
-            && tacticalMap.IsOpen
             && dynamicMap != null
-            && dynamicMap.IsCursorInMapRectangle())
+            && tacticalMap.IsCursorOnMap(mouse))
         {
             if (CommanderSettings.PrimaryAction.IsDown() && dynamicMap.TryGetCursorCoordinates(out GlobalPosition mapPoint))
             {

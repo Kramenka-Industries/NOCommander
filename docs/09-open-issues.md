@@ -46,7 +46,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O33 | The Commander camera should be more top-down, a higher angle | camera | **FIXED** (M11-W revision: the standard command perspective is 78 degrees, the tilt still goes down to 20) |
 | O34 | A builder should be able to repair still-operational buildings too, like units | repair | **FIXED** (M11-V revision: the mod's own damage test decides, and the base game's repair is turned on for a prefab that never flagged itself repairable) |
 | O35 | Order-panel targets react to the left mouse button instead of the right one the schema names | input, schema | **FIXED** (M12-A: right click confirms an order target, ESC cancels, the same cell/hotkey toggles the pick off; also applied to the reinforce target and the trailer RELOCATE destination) |
-| O36 | The tactical map is outside the order path: right-click on the docked map never issues a move, the fullscreen map is not routed, a picked order cannot be pointed on the map, and a map right-click cannot attack an enemy icon | map, input | **OPEN** (plan M12-B) |
+| O36 | The tactical map is outside the order path: right-click on the docked map never issues a move, the fullscreen map is not routed, a picked order cannot be pointed on the map, and a map right-click cannot attack an enemy icon | map, input | **FIXED** (M12-B: one map-cursor resolver fed to the pick modes, right-click routing for both maps incl. attacks on icons, the base game's map waypoints kept out) |
 | O37 | Left click on a tactical-map icon does not select into the Commander selection | map, selection | **OPEN** (plan M12-C) |
 | O38 | `B` is not a global build key (card-cell hotkey only, and the card is hidden with no selection) | hotkeys | **OPEN** (plan M12-D) |
 | O39 | The contextual row keeps three cells and silently drops the rest (DISBAND is always added before REPAIR/RESUPPLY/RELOCATE) | command card | **OPEN** (plan M12-D) |
@@ -924,6 +924,35 @@ by a left click with no right-click cancel at all.
 
 ---
 
+## O36 - The tactical map joins the order path (M12-B)
+
+**Owner report context:** the M12 audit found the map outside the order path: the docked map right click never reached
+`HandleMapSecondaryClick` (the `ContainsScreenPoint` guard returned first), the fullscreen map was not routed at all,
+a picked order could not be pointed on the map, and the base game's own map waypoint path (which writes destinations
+to base-selected units) was still live.
+
+**Fixed in M12-B:**
+
+- `CommanderTacticalMapService.IsCursorOnMap` / `TryGetMapCursorPoint` - one test for "the cursor is on a map" that
+  covers the docked tactical map rectangle and the base game's fullscreen map, and projects the map cursor to a world
+  point (the same single point for ground and naval orders, a map pixel carries no split);
+- `CommanderGameAccess.TryResolveOrderPoint` - the map point when the cursor is on a map, the ground raycast
+  otherwise; the console order target, the quick-reinforce target and the trailer RELOCATE destination all resolve
+  through it, and their ghosts follow the map cursor too;
+- `CommanderInputController.Tick` - the pick modes now run **before** the HUD/map guards, so a picked order owns the
+  mouse wherever the cursor is, while a confirm is still blocked over the HUD panels (the map rectangle excepted);
+  the map right-click routing comes next, then the rest of the world input;
+- `HandleMapSecondaryClick` - a hostile map icon under the cursor is an attack order
+  (`CommanderGameAccess.TryGetHostileAtMapCursor`: visible icons of units hostile to the local HQ, nearest first),
+  otherwise the projected point is a move order;
+- `CommanderTacticalMapControlsPatch` - in Commander mode the base game's `MapControls` waypoint block is skipped on a
+  right click and any leftover base waypoint chain is cleared, so the base game never writes a destination over the
+  Commander's order queue;
+- the map left-click camera jump is suppressed while a pick mode is armed (the click belongs to the pick), and a
+  flare can be placed on the fullscreen map as well as on the docked one.
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -935,10 +964,10 @@ planned in [08-implementation-plan.md](08-implementation-plan.md) (M12-A..M12-F)
 | O35 | A console order picked on the card is confirmed with the **left** button and cancelled with the right one; the ghost says `LMB send RMB cancel` | `CommanderOrderTargetService.Tick` armed on `PrimaryAction`, `CommanderInputController.Tick` confirmed on `PrimaryAction.IsUp()` and cancelled on `SecondaryAction.IsDown()` | **M12-A done** |
 | O35 | The quick-reinforce target is the same (left confirm, right cancel) although it sends a unit to a point | `CommanderReinforceService.Tick` / `TryConfirmFromScreen`, `CommanderReinforceMenu.DrawTargetGhost` (`LMB send RMB/ESC cancel`) | **M12-A done** |
 | O35 | The trailer RELOCATE destination is confirmed by a **left** click and has no right-click cancel at all - a right click during the pick issues a move order instead | `CommanderInputController.HandlePrimaryClick` (before M12-A) called `mobileEmplacementService.TrySetDestinationFromWorld`; `TickActive` cancelled on the Cancel binding only | **M12-A done** |
-| O36 | Right click on the **docked** tactical map never reaches the map order handler: `Tick` returns on the `tacticalMapService.ContainsScreenPoint(mouse)` guard before the `IsCursorInMapRectangle()` branch | `CommanderInputController.Tick` lines ~76 vs ~81-86 (`HandleMapSecondaryClick` unreachable while the map is open) | M12-B |
-| O36 | The **fullscreen** map (`M`) is not routed through the Commander order path at all: `HandleMapSecondaryClick` requires `tacticalMapService.IsOpen`, and the base game's own `DynamicMap.MapControls` (select / jump / waypoint `GetMouseButtonDown(1)` path) handles the clicks instead | `CommanderTacticalMapService.IsOpen`, `CommanderTacticalMapControlsPatch` | M12-B |
-| O36 | A **picked order cannot be pointed on the map**: the guard above returns before the pick branches, and both confirms only `TryRaycastWorldPosition` (no map projection) | `CommanderInputController.Tick` (pick branches after the map guard), `CommanderOrderTargetService.TryConfirmFromScreen`, `CommanderReinforceService.TryConfirmFromScreen` | M12-B |
-| O36 | Right click on the map only projects a **move**: a hostile icon under the map cursor cannot be attacked from the map | `HandleMapSecondaryClick` -> `CommanderMoveService.TryIssueMapMoveOrder` | M12-B |
+| O36 | Right click on the **docked** tactical map never reached the map order handler: `Tick` returned on the `tacticalMapService.ContainsScreenPoint(mouse)` guard before the `IsCursorInMapRectangle()` branch | `CommanderInputController.Tick` (`HandleMapSecondaryClick` was unreachable while the map was open) | **M12-B done** |
+| O36 | The **fullscreen** map (`M`) was not routed through the Commander order path at all: `HandleMapSecondaryClick` required `tacticalMapService.IsOpen`, and the base game's own `DynamicMap.MapControls` (select / jump / waypoint `GetMouseButtonDown(1)` path) handled the clicks instead | `CommanderTacticalMapService.IsCursorOnMap` (docked + fullscreen), `CommanderTacticalMapControlsPatch` (base waypoint path blocked) | **M12-B done** |
+| O36 | A **picked order could not be pointed on the map**: the guard returned before the pick branches, and the confirms only raycast the world | pick branches now run first; `CommanderGameAccess.TryResolveOrderPoint` projects the map cursor for the order target, the reinforce target and the trailer relocation; the ghosts follow the map cursor too | **M12-B done** |
+| O36 | Right click on the map only projected a **move**: a hostile icon under the map cursor could not be attacked from the map | `CommanderGameAccess.TryGetHostileAtMapCursor` (visible map icons of units hostile to the local HQ, nearest first) -> `TryIssueAttackUnitOrder`, else `TryIssueMapMoveOrder` | **M12-B done** |
 | O37 | Left click on a map icon does not select: the base game's `UnitMapIcon.ClickIcon` / `DynamicMap.SelectFromMap` select the base-game icon only, nothing calls `CommanderSelectionService.SelectUnit`; the map's left click is the camera jump | `CommanderTacticalMapService.Tick` (`cameraJumpTracker`), no Harmony patch on the icon select path (only colour/scale/airbase patches in `CommanderTacticalMapPatches`) | M12-C |
 | O38 | `B` (BUILD) is not global: the hard-coded `B` badge lives on the card's BUILD cell, shown only for a selected builder, and the card is hidden with no selection (U14 says "BUILD is a global `B`") | `CommanderCommandCard.BuildUnitCells` (`AddContext(... "B" ...)`), `CommanderBuildMenu.Toggle` callers | M12-D |
 | O39 | The contextual row caps at three cells and `AddDisbandCell` always adds one (even disabled, before REPAIR / RESUPPLY / RELOCATE), so a fourth cell is silently invisible | `CommanderCommandCard.AddContext` (`if (contextCells.Count >= ContextSlots) return;`), `BuildUnitCells` order | M12-D |
@@ -976,5 +1005,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
-camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35 fixed; O36-O43 planned as
-M12-B..M12-F) followed the play-tests after M11-J/M11-K.
+camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35, O36 fixed; O37-O43 planned as
+M12-C..M12-F) followed the play-tests after M11-J/M11-K.

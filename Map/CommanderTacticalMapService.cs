@@ -39,6 +39,45 @@ internal sealed class CommanderTacticalMapService
     internal bool SuppressMapFollow { get; set; }
     internal bool SuppressExtraUiThisFrame => suppressExtraUiFrame == Time.frameCount;
 
+    /// <summary>
+    /// True when a map is showing - the docked tactical map or the base game's fullscreen map - and the cursor is
+    /// inside the map rectangle itself (not the camera or flare strips under it). This is the region a click
+    /// projects to a world point, so it is what the order routing reads (M12-B, O36).
+    /// </summary>
+    internal bool IsCursorOnMap(Vector2 screenPoint)
+    {
+        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
+        if (dynamicMap == null || !DynamicMap.mapMaximized || (!IsOpen && !IsFullscreenOpen))
+        {
+            return false;
+        }
+
+        if (IsOpen)
+        {
+            Vector2 guiPoint = CommanderUiScale.ScreenToMapGui(screenPoint);
+            return mapWindowRect.Contains(guiPoint);
+        }
+
+        return dynamicMap.IsCursorInMapRectangle();
+    }
+
+    /// <summary>
+    /// The world point under the map cursor: the projected coordinates when a map is showing and the cursor is on
+    /// it (M12-B). A map pixel carries no ground/water split, so callers hand the same point to ground and naval
+    /// orders alike, exactly like a right click on the map always did.
+    /// </summary>
+    internal bool TryGetMapCursorPoint(Vector2 screenPoint, out GlobalPosition position)
+    {
+        position = default;
+        if (!IsCursorOnMap(screenPoint))
+        {
+            return false;
+        }
+
+        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
+        return dynamicMap != null && dynamicMap.TryGetCursorCoordinates(out position);
+    }
+
     internal bool ContainsScreenPoint(Vector2 screenPoint)
     {
         Vector2 guiPoint = CommanderUiScale.ScreenToMapGui(screenPoint);
@@ -224,13 +263,24 @@ internal sealed class CommanderTacticalMapService
         }
         HideFullMapPanels();
 
-        // While a flare is armed the map click places it instead of jumping the camera (M11-E).
+        // While a flare or an order is being placed the map click belongs to that pick, so it must not jump the
+        // camera as well (M11-E for the flare, M12-B for the order/reinforce/relocate picks).
         if (!SuppressMapFollow
             && !CommanderFlareService.IsAwaitingPoint
+            && !IsPickModeActive()
             && cameraJumpTracker.Tick(activeMap, out GlobalPosition position))
         {
             JumpCameraTo(position);
         }
+    }
+
+    /// <summary>True while the player is placing an order, a reinforcement or a trailer relocation on the map.</summary>
+    private static bool IsPickModeActive()
+    {
+        return CommanderOrderTargetService.Instance?.IsAwaitingTarget == true
+            || CommanderReinforceService.Instance?.IsAwaitingTarget == true
+            || CommanderMobileEmplacementService.Instance?.AwaitingDestination == true
+            || CommanderBuildService.Instance?.IsPlacing == true;
     }
 
     internal void DrawControls()

@@ -138,7 +138,7 @@ internal sealed class CommanderReinforceMenu
         Vector2 guiPoint = CommanderUiScale.ScreenToGui(Input.mousePosition);
         bool onGround = isShip
             ? CommanderGameAccess.TryRaycastWaterPosition(Input.mousePosition, out _)
-            : CommanderGameAccess.TryRaycastWorldPosition(Input.mousePosition, out _);
+            : CommanderGameAccess.TryResolveOrderPoint(Input.mousePosition, out _);
         string text = onGround
             ? $"{(isShip ? "LAUNCH" : "REINFORCE")} {label}  |  RMB send  ESC cancel"
             : (isShip ? "AIM AT WATER TO LAUNCH THE SHIP" : "AIM AT GROUND TO SEND THE REINFORCEMENT");

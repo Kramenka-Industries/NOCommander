@@ -211,7 +211,8 @@ internal sealed class CommanderMobileEmplacementService
             return false;
         }
 
-        if (!CommanderGameAccess.TryRaycastWorldPosition(screenPosition, out GlobalPosition destination))
+        // A click on a map projects its world point (M12-B), so the new emplacement can be placed from the map too.
+        if (!CommanderGameAccess.TryResolveOrderPoint(screenPosition, out GlobalPosition destination))
         {
             SetStatus("No valid terrain position was found.");
             return true;

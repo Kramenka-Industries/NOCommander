@@ -29,6 +29,29 @@ internal static class CommanderTacticalMapControlsPatch
             return false;
         }
 
+        // The base game's own map waypoint path is kept out of Commander mode (M12-B, O36): its MapControls adds a
+        // waypoint chain and writes a destination to every selected icon on a right click, which would compete with
+        // the mod's order queue (the destination patch drops the whole queue on a foreign order). Leftover chains
+        // are cleared too.
+        if (CommanderPlugin.Instance?.IsCommanderModeActive == true)
+        {
+            if (__instance.waypoints.Count > 0)
+            {
+                __instance.ClearWaypoints();
+            }
+
+            if (Input.GetMouseButtonDown(1) && __instance.selectedIcons.Count > 0)
+            {
+                // This frame's right click belongs to the Commander order routing instead.
+                if (tacticalMap?.IsOpen == true || tacticalMap?.IsFullscreenOpen == true)
+                {
+                    UpdateCameraTracking(__instance);
+                }
+
+                return false;
+            }
+        }
+
         if (tacticalMap?.IsOpen != true)
         {
             return true;
