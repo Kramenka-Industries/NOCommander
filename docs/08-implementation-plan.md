@@ -42,6 +42,8 @@ synced state model and its transport come first, because every later service is 
 | M11-P | A FRONT / FRONT EXIT arrow on the placement ghost and the pending-order footprints, following the prefab's own exit transform for a vehicle depot (O22) | **done** | The owner asked for a front indicator to place buildings with exits | D45 |
 | M11-Q | Drop the mission-name feature gate: every mission (campaign missions such as Cold Front included) gets the full HUD and the advanced services; `[General] CoreModeOnly` restores the old restriction by hand (O23) | **done** | "Cold Front" showed no command panel and no bottom panel because the allowlist demoted it to core mode | D46 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
+| M11-R | Own factories clickable: a Commander-controlled factory (built or tasked) is selectable and marked, so the existing `PAUSE` / `RESUME` cell stops a factory from filling the reserve forever (O27) | **done** | The pause switch existed but no factory could be selected to reach it | D49 |
+| M11-S | Reinforcements travel by FAST ATTACK: a unit dispensed by the reinforce menu is queued to its point as a FAST ATTACK order instead of a bare destination (O28) | **done** | The owner wanted the reinforcements to use the order they would give by hand | D49 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -472,6 +474,22 @@ strip, tactical map, build menu, radar/spawn/naval service, and the CMD launcher
 No protocol change (14). **Acceptance (in game).** Enter Commander mode in Cold Front: the top bar with cash, caps
 and the feed, the selection card and the command card (on a selection), the bottom group strip, the tactical map and
 the build menu all show as they do in Escalation.
+
+## M11-R and M11-S delivered - clickable factories and FAST ATTACK reinforcements (O27, O28)
+
+Two owner requests from the play-test after M11-Q.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Factory control test | `Core/CommanderGameAccess.cs` | `IsCommanderControlledFactory` - a building with a `Factory` component whose id is in the synced `CommanderState.Factories` list: the Commander's own constructed factory or a mission factory he tasked. Read from the synced state so host and client select the same buildings |
+| Selection and marker | `Core/CommanderGameAccess.cs` | `IsCommanderMarkerUnit` returns that test for factory buildings (it used to return a flat `false`) and the factory early-out in `ShouldTrackUnit` is gone, so a controlled factory gets a world marker and is clickable through the building collider or the marker. Every other factory stays unselectable and unmarked |
+| Pause switch | `UI/CommanderCommandCard.cs` | unchanged and now reachable: with a factory selected the card shows the product and state (`PAUSED BY YOU`, `OUT OF CASH`, `RESERVE FULL` or the percentage), `PAUSE` / `RESUME` on `P` for an own factory, `RELEASE` for a tasked one. A manual pause holds the factory indefinitely, independent of wallet and reserve |
+| Reinforce order | `Core/CommanderDepotService.cs` | `IssueReinforceOrder` sends the freshly dispensed unit to the reinforce target as a `FastAttack` queue order (roads + stop-and-engage, marker and synced queue entry included) instead of `TrySetDestination`; the plain destination is kept as the fallback for a unit the queue refuses |
+
+No protocol change (the pause state and the order queue are already synced, 14 and 13). **Acceptance (in game).**
+Build a factory, click the building: the card shows the product and `PAUSE`; `P` or a click on `PAUSE` reads
+`PAUSED BY YOU` and the reserve stops filling. Open the reinforce menu, pick a unit and click a point: the unit
+appears with a FAST ATTACK marker and drives there by road.
 
 ## M11-P delivered - the FRONT indicator on placement (O22)
 

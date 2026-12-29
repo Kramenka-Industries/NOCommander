@@ -37,6 +37,8 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O24 | M8 resupply should have a switch like the repair: all units / only the Commander's units / off (manual only) | resupply, command card | **FIXED** (M8: `RESUPPLY: ALL / COMMANDER / OFF` cell on a logistics unit, gates the auto-dispatch) |
 | O25 | The Shard Class Corvette gave no cash back on disband | disband refund | **FIXED** (M8: the debug `StartingReserve` seed priced units at 0, so the refund was 0; seeded units now carry their normal production price, plus a recycle log line) |
 | O26 | The FRONT placement indicator should keep the arrow but drop the FRONT text | placement ghost | **FIXED** (M11-P revision: text tag removed, arrow only) |
+| O27 | Own factories must be clickable to switch production on or off, else a built factory fills the reserve forever | selection, command card | **FIXED** (M11-R: a Commander-controlled factory is selectable and marked, so the `PAUSE` / `RESUME` cell and `P` are reachable) |
+| O28 | Units brought in with the Reinforce menu should travel to the reinforcement point under a FAST ATTACK order | depot, order queue | **FIXED** (M11-S: the dispense destination is queued as FAST ATTACK, the plain destination stays as the fallback) |
 
 ---
 
@@ -718,6 +720,49 @@ footprint's colour; the `FRONT` / `FRONT  EXIT` label panel is gone.
 
 ---
 
+## O27 - Own factories are not clickable, so production cannot be switched off
+
+**Owner request:** "Make own factories clickable to control if it produces units on a timer or is disabled for the
+moment, else a once built factory will fill the reserve indefinitely."
+
+**Cause:** the pause/resume switch already existed (`CommanderProductionService.SetPaused`, the `PAUSE` / `RESUME`
+cell and the `P` hotkey in `UI/CommanderCommandCard.BuildFactoryCells`), but a factory building could never be
+selected: `CommanderGameAccess.IsCommanderMarkerUnit` rejected every building with a `Factory` component and
+`ShouldTrackUnit` had its own early-out for them, so neither a world click (`TryRaycastSelectableUnit`) nor a world
+marker (`CommanderMarkerService.TryGetMarkerUnitAt`) could ever reach a factory.
+
+**Fixed in M11-R:**
+
+- `CommanderGameAccess.IsCommanderControlledFactory` - a building with a `Factory` component whose id is in the
+  synced `CommanderState.Factories` list (his own constructed factory or a tasked mission factory). Read from the
+  synced state, so a client selects the same factories as the host; a factory nobody controls (a mission factory
+  nobody tasked, an enemy one) stays unselectable and unmarked.
+- `IsCommanderMarkerUnit` now returns that test for factory buildings instead of a flat `false`, and the
+  `ShouldTrackUnit` early-out is gone, so a controlled factory gets a world marker like any other owned structure
+  and is clickable through the marker as well as through the building collider.
+- With the factory selected the existing card is reachable: the product and the state (`PAUSED BY YOU`,
+  `OUT OF CASH`, `RESERVE FULL`, or the production percentage), then `PAUSE` / `RESUME` on `P` for an own factory
+  and `RELEASE` for a tasked one. A manual pause holds the factory indefinitely regardless of the wallet and the
+  reserve; resuming restarts the unit in the works.
+- The same selection makes a mission factory's `TASK FACTORY` cell reachable for the first time: the card had the
+  task/release switch since M5, but no factory building could ever be selected to show it.
+
+---
+
+## O28 - Reinforcements should travel under a FAST ATTACK order
+
+**Owner request:** "Units brought in with the Reinforce-Menu should move in the Fast-Attack command to the
+designated reinforcement point."
+
+**Fixed in M11-S:** `CommanderDepotService.Tick` no longer writes a bare destination onto the freshly dispensed
+unit; it hands the point to the order queue as a `FastAttack` order (`CommanderDepotService.IssueReinforceOrder`),
+so the unit travels by the base game's road network and stops to fight whatever it meets on the way, with the same
+marker, the same synced queue entry and the same STOP handling as a hand-issued order. The plain
+`TrySetDestination` remains as the fallback for a unit the queue refuses (no unit command yet, a hauler the
+mobile-emplacement service has reserved), so a reinforce never leaves its unit standing at the depot.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -741,6 +786,7 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O26) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
-M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25) and the M11-P revision (O26) followed the
-play-tests after M11-J/M11-K, and the open-issue list is closed.
+Every schema item and every owner report (O1-O28) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
+post-M11-Q owner pass M11-R/M11-S (O27, O28) followed the play-tests after M11-J/M11-K, and the open-issue list is
+closed.

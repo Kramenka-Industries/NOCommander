@@ -69,11 +69,6 @@ internal static class CommanderGameAccess
             return false;
         }
 
-        if (unit is Building && unit.GetComponent<Factory>() != null)
-        {
-            return false;
-        }
-
         if (IsFriendlyUnit(unit, localHq))
         {
             return IsCommanderMarkerUnit(unit, localHq);
@@ -169,13 +164,51 @@ internal static class CommanderGameAccess
             return true;
         }
 
-        if (unit is not Building || unit.GetComponent<Factory>() != null)
+        if (unit is not Building)
         {
             return false;
         }
 
+        if (unit.GetComponent<Factory>() != null)
+        {
+            // M11-R: a factory is only clickable while the Commander controls it - pausing his own factory is the
+            // one thing to do with it, and a mission factory can only be tasked when it is selected too (D7, D10).
+            return IsCommanderControlledFactory(unit);
+        }
+
         return unit.weaponStations.Count > 0
             || unit.GetComponentInChildren<Rearmer>(true) != null;
+    }
+
+    /// <summary>
+    /// True when the building is a factory under Commander control: one he built or a mission factory he tasked
+    /// (<see cref="CommanderProductionService"/>). Read from the synced <see cref="CommanderState.Factories"/> list
+    /// so a client selects the same factories as the host; a factory that is neither (a mission factory nobody
+    /// tasked, an enemy one) stays unselectable and unmarked.
+    /// </summary>
+    internal static bool IsCommanderControlledFactory(Unit? unit)
+    {
+        if (unit == null || unit.disabled || unit.persistentID.Id == 0u || unit.GetComponent<Factory>() == null)
+        {
+            return false;
+        }
+
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state == null)
+        {
+            return false;
+        }
+
+        uint factoryId = unit.persistentID.Id;
+        for (int i = 0; i < state.Factories.Count; i++)
+        {
+            if (state.Factories[i].FactoryId == factoryId)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool HasFriendlyDepot(Unit? unit, FactionHQ? localHq)

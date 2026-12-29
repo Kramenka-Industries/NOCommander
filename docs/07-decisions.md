@@ -33,6 +33,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D22 | Infrastructure-scaled limits | Considered, deferred |
 | D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
 | D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (the first click waits 0.8 s for a second one; double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
+| D49 | Own factories are clickable, reinforcements travel by FAST ATTACK | A Commander-controlled factory (own or tasked) is selectable and marked so its `PAUSE` / `RESUME` switch is reachable; a unit dispensed by the reinforce menu is sent to its point with a FAST ATTACK order, a plain destination only as the fallback |
 
 ## Decisions in detail
 
@@ -640,6 +641,25 @@ Consequences:
   Commander's remit is ground, D8).
 - **A seeded debug reserve unit carries its normal production price** (not 0), so disbanding it refunds half its
   price like a produced one (D35); the Shard Class Corvette "no cash back" report was the seed's price of 0.
+
+### D49 - Own factories are clickable, and reinforcements travel by FAST ATTACK
+
+> "Make own factories clickable to control if it produces units on a timer or is disabled for the moment, else a
+> once built factory will fill the reserve indefinitely." / "Units brought in with the Reinforce-Menu should move
+> in the Fast-Attack command to the designated reinforcement point."
+
+Consequences:
+
+- **A Commander-controlled factory is selectable and marked.** "Controlled" means his own constructed factory or a
+  mission factory he tasked, read from the synced `CommanderState.Factories` list so host and client agree; a
+  mission factory nobody tasked and an enemy factory stay unselectable and unmarked, exactly as before.
+- **The existing pause switch is the on/off control** (`PAUSE` / `RESUME` on `P`): a manual pause holds the factory
+  for as long as the player leaves it, independent of wallet and reserve, and production resumes from the start of
+  the unit in the works. No new state, no protocol change.
+- **The reinforce menu's target is a FAST ATTACK order**, not a bare destination: the dispensed unit travels by the
+  road network and stops to engage contacts on the way, with the same marker and synced queue entry as a
+  hand-issued order. The plain destination stays as the fallback when the queue refuses the unit, so a reinforce
+  never strands a unit at the depot.
 
 ## Deletion policy
 

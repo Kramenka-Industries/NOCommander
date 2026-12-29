@@ -144,7 +144,7 @@ internal static class CommanderDepotService
         bool wasQueued = HasQueuedFor(hq, DepotOwnerId(depot));
         SetStatus(wasQueued
             ? $"{label} queued for reinforcement; it starts as soon as the depot can spawn."
-            : $"{label} is being dispensed and sent to the target.");
+            : $"{label} is being dispensed and drives to the target under a FAST ATTACK order.");
         return true;
     }
 
@@ -414,8 +414,7 @@ internal static class CommanderDepotService
 
                 if (request.HasDestination)
                 {
-                    CommanderGameAccess.SetUnitHoldPosition(spawned, false);
-                    CommanderGameAccess.TrySetDestination(spawned, request.Destination);
+                    IssueReinforceOrder(request.Hq!, spawned, request.Destination);
                 }
 
                 pending.RemoveAt(i);
@@ -435,6 +434,39 @@ internal static class CommanderDepotService
         }
 
         ProcessQueues();
+    }
+
+    /// <summary>
+    /// Sends a freshly dispensed reinforcement to its target point under a FAST ATTACK order (owner request after
+    /// M11-Q): it travels by the base game's road network and stops to fight whatever it meets on the way, instead
+    /// of driving across country on a bare destination. The order goes through the normal order queue, so it gets
+    /// the same markers, the same synced state and the same STOP/next-order handling as a hand-issued one. A unit
+    /// the queue will not take (no unit command yet, a hauler the mobile-emplacement service has reserved) falls
+    /// back to the plain destination so a reinforce never strands its unit at the depot.
+    /// </summary>
+    private static void IssueReinforceOrder(FactionHQ hq, Unit spawned, GlobalPosition destination)
+    {
+        CommanderGameAccess.SetUnitHoldPosition(spawned, false);
+
+        uint unitId = spawned.persistentID.Id;
+        if (unitId != 0u
+            && CommanderOrderQueueService.TryQueueOrders(
+                hq,
+                new[] { unitId },
+                CommanderOrderKind.FastAttack,
+                destination,
+                hasGroundDestination: true,
+                default,
+                hasWaterDestination: false,
+                0f,
+                append: false,
+                0u,
+                out _))
+        {
+            return;
+        }
+
+        CommanderGameAccess.TrySetDestination(spawned, destination);
     }
 
     /// <summary>Starts the next queued dispense for each depot with nothing in flight and reserve stock left.</summary>

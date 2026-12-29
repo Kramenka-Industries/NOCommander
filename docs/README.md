@@ -47,7 +47,9 @@ spinning in place. **M11-O** adds the base game's supply buildings to the build 
 bunker, vehicle depot); the munitions stores arrive fully stocked. **M11-P** draws a FRONT / FRONT EXIT arrow on the
 placement footprint, so a building with an exit can be turned the right way. **M11-Q** drops the mission-name
 feature gate: every mission, campaign missions such as Cold Front included, gets the full HUD (the old restriction
-is an opt-in `[General] CoreModeOnly` setting). **M7 and M8 are delivered** too: ships disband/recycle by sailing
+is an opt-in `[General] CoreModeOnly` setting). **M11-R** makes a Commander-controlled factory clickable, so the
+existing `PAUSE` / `RESUME` switch can stop it filling the reserve forever, and **M11-S** sends the units bought
+through the reinforce menu to their point under a FAST ATTACK order. **M7 and M8 are delivered** too: ships disband/recycle by sailing
 back to the faction's sea spawn point, and the ground resupply policy switch (`RESUPPLY: ALL / COMMANDER / OFF` on
 a logistics unit) gates the base game's automatic ammo-truck dispatch. Owner reports collected
 after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click
@@ -65,7 +67,7 @@ in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](u
 | [06-code-impact-map.md](06-code-impact-map.md) | Which mod files are deleted, rewritten, added or kept. |
 | [07-decisions.md](07-decisions.md) | Decision log D1-D39 with the owner's answers and their consequences. |
 | [08-implementation-plan.md](08-implementation-plan.md) | Milestones, what M1 delivered, and the remaining work. |
-| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O14, all fixed). |
+| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O28, all fixed). |
 | [ui/wargame-commands.md](ui/wargame-commands.md) | Authoritative wargame command schema (supersedes earlier control/hotkey decisions where they conflict). |
 
 Status markers used across the documents:

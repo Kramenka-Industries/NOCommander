@@ -72,7 +72,7 @@ internal sealed class CommanderReinforceMenu
             return;
         }
 
-        const string hint = "Pick a unit, then click a ground point (or water for a ship). Right-click or ESC cancels.";
+        const string hint = "Pick a unit, then click a ground point (or water for a ship) - it drives there under a FAST ATTACK order. Right-click or ESC cancels.";
         GUI.Label(new Rect(x, y, width, 30f), hint, CommanderUiTheme.MutedLabel);
         y += 32f;
 
