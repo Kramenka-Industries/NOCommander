@@ -141,6 +141,10 @@ were for, riding on that queue: `Q` ATTACK, `T` FIRE POS, `F` MOVE FAST (`E` STO
 
 ## Next milestone - M9 remainder (close M9), then M11-C
 
+Owner reports collected after M11-B (O1-O7: the road button, the second command-card row, FIRE POS not firing,
+FAST ATTACK, ATTACK not stopping while engaged, right-click attack, artillery auto-fire) are tracked in
+[09-open-issues.md](09-open-issues.md); they come before the milestones below.
+
 M9 has been the smallest open slice since the builder-assignment report, and it is two self-contained changes. Closing
 it first keeps the list of partial milestones down to M7 (ship recycle) and M11.
 

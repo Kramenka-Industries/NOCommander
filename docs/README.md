@@ -21,7 +21,9 @@ queue, ten control groups 0-9, Shift toggle / Ctrl same-type selection, Tab by t
 unbound so `Q`, `T` and `F` are free). **M11-B is delivered** too: the basic console orders ATTACK `Q`, FIRE POS
 `T` and MOVE FAST `F` on the queue (FIRE POS is the hold-and-engage area order the plan named as the fallback).
 **Next**: the M9 remainder (the 5 km builder-assignment range and the per-builder `Repairer` build speed), then
-M11-C (mouse targeting). The UI target and its decisions are in
+M11-C (mouse targeting). Owner reports collected after M11-B (the road button, the second command-card row, FIRE
+POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) are tracked in
+[09-open-issues.md](09-open-issues.md). The UI target and its decisions are in
 [ui/commander-ui-design.md](ui/commander-ui-design.md).
 
 | Document | Purpose |
@@ -34,6 +36,7 @@ M11-C (mouse targeting). The UI target and its decisions are in
 | [06-code-impact-map.md](06-code-impact-map.md) | Which mod files are deleted, rewritten, added or kept. |
 | [07-decisions.md](07-decisions.md) | Decision log D1-D39 with the owner's answers and their consequences. |
 | [08-implementation-plan.md](08-implementation-plan.md) | Milestones, what M1 delivered, and the remaining work. |
+| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, with the code locations and the verified base-game facts (O1-O7). |
 | [ui/wargame-commands.md](ui/wargame-commands.md) | Authoritative wargame command schema (supersedes earlier control/hotkey decisions where they conflict). |
 
 Status markers used across the documents:
