@@ -24,7 +24,7 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A, M11-B, M11-F, M11-G, M11-H, M11-C (mouse targeting and the camera contract) and M11-L are delivered: the console, the mouse orders and the camera are in. Left: the `I` unit panel (M11-D, planned below), the flares (M11-E, which also brings `Space`'s jump), artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A, M11-B, M11-F, M11-G, M11-H, M11-C, M11-D and M11-L are delivered: the console, the mouse orders, the camera and the unit panel are in. Left: the flares and the `Space` jump (M11-E, planned below), the artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
@@ -32,13 +32,14 @@ synced state model and its transport come first, because every later service is 
 | M11-G | Console layout: 3 wide by 4 tall card, contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL with a 5 s destroy grace), hotkey badge (O2, O9); protocol **12** with the `CANCEL` cancel window | **done** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
 | M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) - the last two console orders | **done** | Reuses M11-F's pause/resume and the road override; REVERSE's steering spike found no reverse entry point | D40, D41 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
-| M11-D | `I` unit information panel, game data only (O12) | **next** | Independent UI slice; reuses the weapon reader M11-C built | D40, D41 |
-| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | pending | Makes the `Space` jump target addressable, which is why it comes after M11-C | D40, D41 |
+| M11-D | `I` unit information panel, game data only (O12) | **done** | Reused the weapon reader M11-C built | D40, D41 |
+| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | **next** | Makes the `Space` jump target addressable | D40, D41 |
 | M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | pending | Spike first; its station-target findings are what M11-K needs | D40 |
 | M11-K | FIRE POS as a real barrage (O3) | pending | Runs after M11-J because both answer the same turret/weapon-station question | D40, D41 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **done** | Everything left in the schema that is not a separate panel; the order target unit id is the wire piece | D40, D41 |
-| M11-D | `I` unit information panel: the `I` key opens a data sheet for the selected or hovered unit, colour-banded and **game data only** (O12) | **next** | Independent UI slice; the weapon-range reader M11-C built is its starting point | D40, D41 |
+| M11-D | `I` unit information panel: the `I` key opens a data sheet for the selected or hovered unit, colour-banded and **game data only** (O12) | **done** | Independent UI slice; it promoted the M11-C weapon reader to a shared one | D40, D41 |
+| M11-E | Flares: four types from buttons under the map, synced flare events, smoke + map marker, teammate message and audio alert, and `Space` jumps to the last alert (O13, O11) | **next** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -308,71 +309,99 @@ reverse are the same primitive.
 **Left with M11-E:** `Space` still centres the selection (`CameraCenterFollow`); it becomes the jump to the last
 alert once flares make an alert addressable.
 
-## Next milestone - M11-D
+## M11-D delivered - the `I` unit information panel (game data only)
 
-The last UI slice that is not a whole subsystem: the `I` unit information panel (O12). See the plan in
-[M11-D plan](#m11-d-plan-unit-information-panel) below.
+Press `I` for the data sheet of the selected unit (or of the enemy under the cursor when nothing is selected). The
+slice started with the **field inventory** the plan asked for, because D41 says a field the game does not have is
+not drawn - and that inventory decided what the panel could contain.
 
-## M11 remaining slices (D to K)
+### The field inventory, and what the game actually has
 
-The open issues split into slices by what they share: one behaviour mechanism (M11-F, delivered), one layout
-(M11-G, delivered), one kind list (M11-H, delivered), the builder release (M11-L, delivered), one wire field and the
-camera contract (M11-C, delivered), and then the ones that each stand alone (M11-D, planned in full below, M11-E,
-M11-J and M11-K). Protocol history: **11** = the destroy intents (M11-G), **12** = the pending-removal `Kind`, the
-`CancelDisband` intent and the FAST ATTACK / REVERSE order kinds (M11-G revision, M11-H), **13** = the order target
-unit id and the `FaceUnits` intent (M11-C), **14** = flare events (M11-E) - see D41.
+| Schema asked for | 0.35.4 exposes | Where |
+| --- | --- | --- |
+| Weapons with ranges against ground / helicopters / planes | one `targetRequirements.maxRange`/`minRange` plus an altitude band (`minAltitude`/`maxAltitude`), `lineOfSight` - **no per-target-class ranges** | `WeaponInfo.targetRequirements` |
+| Accuracy | `pK` (hit probability) | `WeaponInfo.pK` |
+| AP / HE power | `pierceDamage`, `blastDamage`, `armorTierEffectiveness` | `WeaponInfo` |
+| Rate of fire | `fireInterval` (seconds between shots) | `WeaponInfo.fireInterval` |
+| Suppression | **not exposed** | - |
+| Armour, strength, size | `armorTier`, `damageTolerance`, `impactTolerance`, `manpower`, `mass`; `length`/`width`/`height` | `UnitDefinition` |
+| Optics | `visibleRange`, `iconRange`, `radarSize`; `RCS` | `UnitDefinition`, `Unit.RCS` |
+| Off-road and road speed | `topSpeedOnroad`/`topSpeedOffroad` (private fields on the vehicle), `GetTopSpeed()`, live `speed` | `GroundVehicle`, `Unit` |
+| Stealth | `RCS`, `visibleRange` (the nearest real fields) | `Unit`, `UnitDefinition` |
+| Fuel capacity, autonomy | **not exposed** (the only `fuelLevel` in the assembly is the aircraft one) | - |
+| Stabiliser quality, year | **not exposed** | - |
+| Type | `VehicleDefinition.vehicleType` plus the existing category label, `value`, `code`, `description` | `VehicleDefinition` |
 
-### M11-D plan - unit information panel (O12)
+So the sheet shows the weapons block and the platform block for the fields above, and stays silent about
+suppression, fuel, autonomy, stabiliser, year and per-target-class ranges rather than inventing them.
 
-Press `I` on a selected (or hovered enemy) unit for its data sheet. **Game data only** (D41): a field the unit's
-own data does not expose is not drawn - no curated table, no estimates, no invented values. That rule is the slice's
-real constraint, so the first step is a field inventory, not UI code.
+### What was built
 
-**Step 0 - the field inventory (the spike).** Dump what a `Unit` actually carries for a CEV, an MBT, an SP gun, an
-AA vehicle and a helicopter: `UnitDefinition` (name, type, `value`, `spawnOffset`, category/label helpers already in
-`CommanderGameAccess`), the unit's `weaponStations` (`WeaponStation.WeaponInfo`: `weaponName`, `pierceDamage`,
-`blastDamage`, `fireInterval`, `muzzleVelocity`, `maxSpeed`, `pK`, `targetRequirements` min/max range, altitude,
-`lineOfSight`, `minRadar`/`minIR`), `UnitPart` list (`hitPoints`), `Unit.GetAmmoLevel()`, speed (`GetTopSpeed()`,
-`GroundVehicle` top-speed fields), any armour/strength/optics/stealth/fuel fields the definition has. Whatever the
-inventory finds becomes the panel; whatever the schema asks for and the game does not have (year, stabiliser,
-autonomy, roadmap speeds are the suspects) is simply absent, and the doc records which was which so the schema list
-and the built panel can be compared honestly.
+| Piece | Where | Note |
+| --- | --- | --- |
+| Shared weapon reader | `Units/CommanderWeaponReader.cs` | one `CollectWeapons` (one row per distinct `WeaponInfo`, deduplicated by name) and `TryGetWeaponRange` (shortest/longest range) used by **both** the hover line of fire (M11-C) and the panel, so the two can never disagree; `CommanderLineOfFireService` now calls it |
+| The panel | `UI/CommanderUnitPanel.cs` | header (label, category, code, `value`, live health and ammo), **WEAPONS** (per weapon: range or min-max, altitude band, LOS requirement, ROF in shots/s, AP, HE, Pk) and **PLATFORM** (armour tier, damage/impact tolerance, manpower, mass, size, visible range, radar size, RCS, road and off-road speed in km/h, current speed) |
+| Colour bands | same | each stat row draws a band from the normalised position of the value between the low and the high of the faction's own vehicle roster (`CommanderGameAccess.CollectFactionVehicleDefinitions`; speeds read from the roster prefabs) - red below 25 %, orange below 50 %, green below 75 %, blue above; relative, not a hard-coded threshold |
+| Target and toggling | same, `UI/CommanderOverlayUi.cs`, `Core/CommanderSettings.cs` | `[Keybinds] UnitPanel` (default `I`, also in the settings window's binding list and reset): toggles the sheet, `ESC` closes it, it closes with the mode and when the unit dies. The target is the focused selection, else `CommanderLineOfFireService.HoveredHostile` |
+| Placement | same | left column under the top bar (`CommanderHudLayout.Margin`), stepping right of the build sidebar while that is open, so the tactical map keeps the right corner and the selection card the bottom-left |
 
-**The panel.** A fixed-size window (like the settings window, non-modal) opened by `I` in Commander mode, drawn
-through `CommanderUiTheme`:
+No protocol change: the panel reads the local game objects, so host and client show the same sheet. Read-only - it
+never consumes input, so every order and camera binding keeps working while it is open.
 
-- **Header**: unit label, category, cost/value, health (`CommanderSelectionCard.HealthFraction`) and ammo.
-- **Weapons table**: one row per distinct `WeaponInfo` on the unit's stations - name, max/min range, rate of fire
-  (from `fireInterval`), AP/HE power (`pierceDamage`/`blastDamage`), `pK` - colour-banded.
-- **Platform block**: whatever the inventory confirms (speed, size/footprint if exposed, parts count, passenger/cargo
-  if exposed).
-- **Colour bands** (schema): red poor, orange average, green good, blue excellent, computed by comparing the value
-  to the category's own distribution across the faction roster the mod already collects
-  (`CommanderGameAccess.CollectFactionVehicleDefinitions`), so the bands are relative and honest rather than
-  hard-coded thresholds.
-- **Target**: the selected unit, or the enemy under the cursor / last hovered enemy when nothing is selected, so an
-  enemy can be inspected in the middle of a fight (schema: "selected (or even enemy)").
+**Acceptance (in game).** Select a tank, press `I`: the sheet lists its weapons with real ranges/ROF/AP/HE, the
+platform block and colour bands; press `I` again to close. Hover an enemy with nothing selected, press `I`: the same
+sheet for that enemy. A stat the game does not have (suppression, fuel, autonomy, stabiliser, year) is absent. Open
+the build menu: the sheet steps right of the sidebar instead of overlapping it.
 
-**Where it lives.** `UI/CommanderUnitPanel.cs` (new, drawn from `CommanderOverlayUi.Draw`), a `CommanderSettings`
-toggle for the key (`I` as a `KeyboardShortcut`, default `KeyCode.I`), and `CommanderLineOfFireService`'s weapon
-reader promoted to a shared helper so the panel and the line of fire agree on ranges (one reader, not two).
+## Next milestone - M11-E
 
-**No protocol change**: the panel reads the local game objects, so it works identically on host and client and needs
-nothing on the wire. **Risk**: an enemy unit's data on a client may be partial (the base game hides what the client
-has not spotted); the panel shows only what is present and says "NOT SPOTTED" when there is nothing to show rather
-than guessing.
+The last schema feature and the last piece of O11: the four flare types, their map buttons and the alert they raise,
+plus `Space` jumping the camera to the last alert. The plan is spelled out in
+[M11-E plan](#m11-e-plan-flares-and-the-space-jump).
 
-**Acceptance (in game).** Select a tank and press `I`: a data sheet with its weapons (ranges, ROF, AP/HE), health,
-ammo and speed appears, values colour-banded. Hover an enemy and press `I`: the same sheet for it. Every field shown
-has a real value from the game; a field the game does not expose is absent, and the doc's inventory table says so.
-The panel closes with `I` again, `ESC`, or when the unit dies.
+### M11-E plan - flares and the `Space` jump (O13, O11)
+
+Protocol **14**. Two halves that were always coupled: the flares (schema: four types, buttons under the map, a smoke
+flare with a message on the map and an audio alert to every teammate) and `Space`, which per the schema jumps the
+camera to the last flare or friendly unit loss and until now only centred the selection.
+
+**Step 0 - the visual spike.** What the mod can spawn for the smoke: a base-game particle/prefab (search
+`GameAssets` for a smoke or signal-flare asset), or a mod-made marker drawn like the world markers
+(`CommanderWorldMarkerRenderer`) plus a rising smoke particle. Decision rule: use a game prefab if one is reachable
+from `GameAssets`; otherwise a mod-drawn marker (no invented art) with the map ping the alert service already draws.
+
+**The data and the wire.**
+- `CommanderFlareEntry` in the synced state: `FlareId`, `Kind` (1 ATTACK, 2 DEFENCE, 3 HELP, 4 custom message),
+  position X/Y/Z, `Text` (clamped). `MaxFlares` 8, sanity-checked like the alerts (finite position, known kind). New
+  `Flare` intent (kind + point + text) and protocol **14**.
+- Server applies it and pushes it into the snapshot; the **client draws the marker and plays the alert** - the same
+  split as the under-attack ping (`Core/CommanderAlertService.cs`), which also gives the alerts a kind to jump to.
+
+**The UI.** Four buttons under the tactical map (`CommanderTacticalMapService.DrawControls`): ATTACK, DEFENCE, HELP
+and a custom-message button that opens a one-line text field. A press arms a map/ground click for the flare position
+(the `CommanderMapClickTracker` / target-click discipline: one press arms, a second click places, ESC cancels); the
+custom one takes the message first. Drawing: a coloured ping ring on the tactical map (reusing
+`CommanderAlertService.DrawMapPings`) and the world marker/smoke per the spike.
+
+**`Space`.** `CommanderCameraFollowService.HandleSpaceShortcut` (the existing `CameraCenterFollow`) keeps the
+tap-centre and hold-follow behaviour when there is no alert, and jumps to the **newest** alert when there is one - a
+flare or a friendly unit loss, both already carried by `CommanderAlertService.Active` (newest first). A unit-loss
+alert has no position of its own, so it centres on where the unit died or, when that is gone, on the selection.
+
+**Audio.** The base-game alert sound if one is reachable from `GameAssets` (the same asset the game uses for its own
+ping); otherwise no sound and the message in the top bar - nothing invented, the same rule the unit panel follows.
+
+**Acceptance (in game).** Press ATTACK under the map, click the map: a marker appears there for host and client,
+with its message and the alert sound; DEFENCE, HELP and the custom message do the same with their own text; a
+teammate sees all of it. `Space` jumps the camera to the newest flare or unit-loss alert, and still centres the
+selection when nothing newer exists. A late joiner receives the current flares in the snapshot.
 
 ### M11-D, M11-E, M11-J, M11-K
 
 | Slice | Content | Note |
 | --- | --- | --- |
-| M11-D | `I` unit information panel with colour bands | **planned in full above**: field inventory first, then the panel; only fields the unit's own game data exposes (D41) |
-| M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | the alert feed is `Core/CommanderAlertService.cs` (`Active` pings and unit-lost lines), so `Space` reads the last alert instead of a new feed; the flare visual needs the prefab/particle spike |
+| M11-D | `I` unit information panel with colour bands | **delivered**, see the M11-D section at the top (the field inventory is there too) |
+| M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | **planned in full above**; the alert feed is `Core/CommanderAlertService.cs`, so `Space` reads the last alert instead of a new feed |
 | M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | spike which of `MobileArtilleryAI`, a faction AI destination, or turret fire-support acquisition overtakes the unit; then suppress it for Commander-owned units only, without leaving the turret stowed (`StowTurrets(true)` in `MobileArtilleryAI_OnInitialize`) |
 | M11-K | FIRE POS as a real barrage | the spike M11-J already needs: aim the turret at the point and fire with a null target, or assign the nearest detected enemy inside the circle as the station target. Either way the unit shoots when there is something to shoot at |
 
@@ -889,7 +918,7 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L and M11-C are delivered; M11-D is next** - see the sections
+- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C and M11-D are delivered; M11-E is next** - see the sections
   at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
   remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -996,7 +1025,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | M11-G | Console layout: 3x4 grid with the contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL) and a hotkey badge (O2, O9) | **delivered**, see the M11-G section at the top |
 | M11-H | Advanced orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) | **delivered**, see the M11-H section at the top |
 | M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 13 | **delivered**, see the M11-C section at the top |
-| M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | planned |
+| M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | **delivered**, see the M11-D section at the top |
 | M11-E | Flares: four types, synced flare events, map buttons, smoke + marker, teammate message/audio alert, `Space` jump to the last alert; acceptance pass and docs cleanup (O13, O11); protocol 14 | planned |
 | M11-J | Commander artillery ownership: suppress the base-game artillery AI for Commander-built artillery (O7) | planned, spike first |
 | M11-K | FIRE POS as a real barrage (O3) | planned, after M11-J |

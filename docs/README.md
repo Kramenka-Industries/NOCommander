@@ -30,7 +30,8 @@ in. **M11-L is delivered**: a player order takes a builder off its build order (
 builder, nothing refunded) and a builder that never reaches its site is released after a timeout. **M11-C is
 delivered** too: right-click an enemy is an attack order, right-click the map is a move, right-drag sets facing, a
 hovered enemy shows the line of fire, the arrows pan with WASD, middle-drag rotates and hovering a unit + wheel
-enters the follow camera. **Next**: M11-D (the `I` unit information panel), then M11-E/J/K. Owner reports collected after M11-B (the road button, the second
+enters the follow camera. **M11-D is delivered**: the `I` unit information panel - weapons, platform, colour bands,
+game data only. **Next**: M11-E (flares and the `Space` jump), then M11-J/K. Owner reports collected after M11-B (the road button, the second
 command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
 cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
 flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions

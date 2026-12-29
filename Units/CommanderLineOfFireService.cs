@@ -17,8 +17,9 @@ namespace NuclearOptionCommander;
 /// </list>
 ///
 /// <para>Purely informational: the ranges come from the unit's own weapon stations
-/// (<c>WeaponStation.WeaponInfo.targetRequirements.maxRange</c>), so no curated table is invented (D41). Client
-/// side only, drawn over the battlefield like the order ghost.</para>
+/// (<c>WeaponStation.WeaponInfo.targetRequirements.maxRange</c>) through the shared
+/// <see cref="CommanderWeaponReader"/>, so no curated table is invented (D41). Client side only, drawn over the
+/// battlefield like the order ghost.</para>
 /// </summary>
 internal static class CommanderLineOfFireService
 {
@@ -36,10 +37,14 @@ internal static class CommanderLineOfFireService
 
     private static Unit? shooter;
     private static Unit? target;
+    private static Unit? hoveredHostile;
     private static State state = State.None;
     private static string reason = string.Empty;
     private static float rangeMeters;
     private static float distanceMeters;
+
+    /// <summary>The hostile unit under the cursor right now, read by the unit panel (M11-D) when nothing is selected.</summary>
+    internal static Unit? HoveredHostile => hoveredHostile != null && !hoveredHostile.disabled ? hoveredHostile : null;
 
     /// <summary>Per-frame: resolves the unit under the cursor and evaluates the line of fire.</summary>
     internal static void Tick(CommanderSelectionService? selectionService)
@@ -48,13 +53,14 @@ internal static class CommanderLineOfFireService
         target = null;
         state = State.None;
         reason = string.Empty;
+        hoveredHostile = ResolveHoveredHostile();
 
         if (selectionService == null || selectionService.SelectedUnits.Count == 0)
         {
             return;
         }
 
-        Unit? hovered = ResolveHoveredHostile();
+        Unit? hovered = hoveredHostile;
         if (hovered == null)
         {
             return;
@@ -107,60 +113,13 @@ internal static class CommanderLineOfFireService
         return best;
     }
 
-    /// <summary>The longest and shortest useful range of the unit's own weapons, 0 when none can engage.</summary>
-    private static bool TryGetWeaponRange(Unit unit, out float minRange, out float maxRange)
-    {
-        minRange = float.MaxValue;
-        maxRange = 0f;
-        List<WeaponStation>? stations = unit.weaponStations;
-        if (stations == null)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < stations.Count; i++)
-        {
-            WeaponStation station = stations[i];
-            WeaponInfo? info = station?.WeaponInfo;
-            if (info == null)
-            {
-                continue;
-            }
-
-            TargetRequirements requirements = info.targetRequirements;
-            if (requirements.maxRange <= 0f)
-            {
-                continue;
-            }
-
-            maxRange = Mathf.Max(maxRange, requirements.maxRange);
-            if (requirements.minRange > 0f)
-            {
-                minRange = Mathf.Min(minRange, requirements.minRange);
-            }
-        }
-
-        if (maxRange <= 0f)
-        {
-            minRange = 0f;
-            return false;
-        }
-
-        if (minRange == float.MaxValue)
-        {
-            minRange = 0f;
-        }
-
-        return true;
-    }
-
     private static void Evaluate(Unit from, Unit to)
     {
         Vector3 origin = from.transform.position;
         Vector3 point = to.transform.position;
         distanceMeters = Vector3.Distance(origin, point);
 
-        if (!TryGetWeaponRange(from, out float minRange, out rangeMeters))
+        if (!CommanderWeaponReader.TryGetWeaponRange(from, out float minRange, out rangeMeters))
         {
             state = State.CannotShoot;
             reason = "CANNOT SHOOT - no weapon can engage a ground target";

@@ -54,6 +54,8 @@ internal static class CommanderSettings
     internal static KeyboardShortcut CameraRotateDrag { get => GetShortcut("CameraRotateDrag", KeyCode.Mouse2, "Hold and drag to rotate the Commander camera."); set => Set("Keybinds", "CameraRotateDrag", value); }
     internal static KeyboardShortcut CameraFreeLook { get => GetShortcut("CameraFreeLook", KeyCode.Mouse2, "Hold with the modifier while moving the mouse to look around in Commander mode.", KeyCode.LeftAlt); set => Set("Keybinds", "CameraFreeLook", value); }
     internal static KeyboardShortcut CameraBoost { get => GetShortcut("CameraBoost", KeyCode.LeftShift, "Hold for faster Commander camera movement."); set => Set("Keybinds", "CameraBoost", value); }
+    // The unit information panel (M11-D, schema `I`): toggle the data sheet of the selected or hovered unit.
+    internal static KeyboardShortcut UnitPanel { get => GetShortcut("UnitPanel", KeyCode.I, "Open the unit information panel for the selected or hovered unit."); set => Set("Keybinds", "UnitPanel", value); }
 
 
     // Commander economy (docs/02-economy.md). The payout mirrors the base game's per-player share of
@@ -139,6 +141,7 @@ internal static class CommanderSettings
         _ = CameraRotateLeft;
         _ = CameraRotateRight;
         _ = CameraRotateDrag;
+        _ = UnitPanel;
         _ = CameraForwardAlt;
         _ = CameraBackwardAlt;
         _ = CameraLeftAlt;

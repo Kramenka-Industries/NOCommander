@@ -22,7 +22,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
 | O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **FIXED** (M11-C) |
 | O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **FIXED except `Space`** (M11-C; the `Space` jump is M11-E) |
-| O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** - M11-D |
+| O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **FIXED** (M11-D, game data only) |
 | O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
 | O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **FIXED** (M11-L) |
 
@@ -264,7 +264,7 @@ otherwise the open-issue number is given.
 | **Camera: middle-drag rotates** | M2-drag | **done** (M11-C) | `CameraRotateDrag`; drag-pan deleted |
 | **Camera: hover unit + wheel = follow zoom** | wheel over unit | **done** (M11-C) | selects the hovered unit and enters the follow camera |
 | **Camera: Space jumps to last flare or unit loss** | Space | **OPEN O11** | `Space` is `CameraCenterFollow` today (tap = centre, hold = follow) |
-| **Unit information panel** | `I` | **OPEN O12** | M11-D; no data sheet at all |
+| **Unit information panel** | `I` | **done** (M11-D) | `CommanderUnitPanel`: weapons, platform, colour bands, game data only |
 | **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **OPEN O13** | M11-E; nothing exists |
 
 Camera and schema: D40 says the schema supersedes a conflicting earlier binding and an existing hotkey that collides
@@ -440,12 +440,12 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
    the documented fallback), protocol **12**.
 4. ~~**M11-C**~~ - **delivered**: O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target
    unit id, the O11 camera contract landed with it (protocol **13**).
-5. **M11-D** - O12 (the `I` unit panel, game data only).
+5. ~~**M11-D**~~ - **delivered**: O12 (the `I` unit panel, game data only).
 6. **M11-E** - O13 (flares, protocol **14**) and the `Space` jump of O11.
 7. **M11-J** - O7 (artillery AI suppression, spike first).
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-The M9 remainder, M11-F, M11-G, M11-H, M11-L and M11-C are delivered. Left: **M11-D** (the `I` unit panel),
-**M11-E** (flares and the `Space` jump), **M11-J** (artillery ownership) and **M11-K** (the FIRE POS barrage).
+The M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C and M11-D are delivered. Left: **M11-E** (flares and the
+`Space` jump), **M11-J** (artillery ownership) and **M11-K** (the FIRE POS barrage).

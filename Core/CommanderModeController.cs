@@ -96,6 +96,7 @@ internal sealed class CommanderModeController : MonoBehaviour
         cameraFollowService?.Tick();
         moveService?.Tick();
         CommanderLineOfFireService.Tick(selectionService);
+        overlayUi?.TickUnitPanel(selectionService);
         markerService?.Tick();
         tacticalMapService?.Tick();
         if (CommanderFeatureGate.AdvancedFeaturesEnabled)

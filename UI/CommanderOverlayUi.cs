@@ -46,6 +46,7 @@ internal sealed class CommanderOverlayUi
     private readonly CommanderReinforceService reinforceService;
     private readonly CommanderReinforceMenu reinforceMenu;
     private readonly CommanderOrderTargetService orderTargetService;
+    private readonly CommanderUnitPanel unitPanel = new();
 
     internal CommanderOverlayUi(
         CommanderSelectionService selectionService,
@@ -98,6 +99,7 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.Close();
         reinforceService.Cancel();
         orderTargetService.Cancel();
+        unitPanel.Close();
         ResetScreenshotUi();
         settingsVisible = false;
         bindingCapture = null;
@@ -110,6 +112,7 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.Close();
         reinforceService.Cancel();
         orderTargetService.Cancel();
+        unitPanel.Close();
         ResetScreenshotUi();
         settingsVisible = false;
         bindingCapture = null;
@@ -148,6 +151,25 @@ internal sealed class CommanderOverlayUi
         settingsWindowRect = CommanderUiTheme.ClampWindow(settingsWindowRect);
         buildService.Tick();
         commandCard.Tick();
+        unitPanel.Tick();
+    }
+
+    /// <summary>
+    /// The `I` key (M11-D, schema): open or close the unit information panel. ESC also closes it, and the panel
+    /// never traps the mouse (it is read-only), so no other input mode is affected.
+    /// </summary>
+    internal void TickUnitPanel(CommanderSelectionService selectionService)
+    {
+        if (CommanderShortcutInput.IsDown(CommanderSettings.UnitPanel))
+        {
+            unitPanel.Toggle(selectionService);
+            return;
+        }
+
+        if (unitPanel.Visible && CommanderGameInput.CancelDown)
+        {
+            unitPanel.Close();
+        }
     }
 
     internal bool ContainsScreenPoint(Vector2 screenPoint)
@@ -259,6 +281,8 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.DrawTargetGhost();
         orderTargetService.DrawGhost();
         CommanderLineOfFireService.Draw();
+        float unitPanelInset = buildMenu.IsOpen ? CommanderHudLayout.BuildMenuWidth + CommanderHudLayout.Margin : 0f;
+        unitPanel.Draw(unitPanelInset);
         if (showNavalUi && navalPurchaseUi.Visible)
         {
             navalPurchaseUi.Draw();
@@ -490,6 +514,7 @@ internal sealed class CommanderOverlayUi
         DrawBinding(new Rect(right, rowY + 36f, columnWidth, 32f), "Move / order", "secondary");
         DrawBinding(new Rect(right, rowY + 72f, columnWidth, 32f), "Add selection", "add_selection");
         DrawBinding(new Rect(right, rowY + 108f, columnWidth, 32f), "UI cycle", "toggle_ui");
+        DrawBinding(new Rect(right, rowY + 144f, columnWidth, 32f), "Unit panel", "unit_panel");
 
         if (centerFollowRect.Contains(Event.current.mousePosition))
         {
@@ -589,6 +614,7 @@ internal sealed class CommanderOverlayUi
             "add_selection" => CommanderSettings.AddToSelection,
             "center_follow" => CommanderSettings.CameraCenterFollow,
             "toggle_ui" => CommanderSettings.ToggleUi,
+            "unit_panel" => CommanderSettings.UnitPanel,
             _ => new KeyboardShortcut(KeyCode.None)
         };
     }
@@ -612,6 +638,7 @@ internal sealed class CommanderOverlayUi
             case "add_selection": CommanderSettings.AddToSelection = shortcut; break;
             case "center_follow": CommanderSettings.CameraCenterFollow = shortcut; break;
             case "toggle_ui": CommanderSettings.ToggleUi = shortcut; break;
+            case "unit_panel": CommanderSettings.UnitPanel = shortcut; break;
         }
     }
 
@@ -632,6 +659,7 @@ internal sealed class CommanderOverlayUi
 
     private static void ResetActionBindings()
     {
+        CommanderSettings.UnitPanel = new KeyboardShortcut(KeyCode.I);
         CommanderSettings.PrimaryAction = new KeyboardShortcut(KeyCode.Mouse0);
         CommanderSettings.SecondaryAction = new KeyboardShortcut(KeyCode.Mouse1);
         CommanderSettings.AddToSelection = new KeyboardShortcut(KeyCode.LeftShift);
