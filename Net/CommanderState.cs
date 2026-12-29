@@ -170,6 +170,50 @@ internal struct CommanderPendingRemovalEntry
     internal float SecondsRemaining;
 }
 
+/// <summary>
+/// The four flare types (M11-E, O13, schema): fired from buttons under the map, shown as a marker on the map and in
+/// the world, with a message and an audio alert for every teammate.
+/// </summary>
+internal static class CommanderFlareKind
+{
+    internal const byte Attack = 1;
+    internal const byte Defence = 2;
+    internal const byte Help = 3;
+    internal const byte Message = 4;
+
+    internal static string Describe(byte kind)
+    {
+        return kind switch
+        {
+            Attack => "ATTACK",
+            Defence => "DEFENCE",
+            Help => "HELP",
+            Message => "MESSAGE",
+            _ => "FLARE",
+        };
+    }
+}
+
+/// <summary>
+/// One flare in the synced state (M11-E): its type, the world point it was fired at and its message. The server
+/// emits it, every peer draws the marker and plays the alert.
+/// </summary>
+internal struct CommanderFlareEntry
+{
+    /// <summary>Monotonic id, so a client shows each flare once.</summary>
+    internal uint FlareId;
+
+    /// <summary>See <see cref="CommanderFlareKind"/>.</summary>
+    internal byte Kind;
+
+    internal float X;
+    internal float Y;
+    internal float Z;
+
+    /// <summary>Message carried by the flare (the custom type's text, or the type's own label).</summary>
+    internal string Text;
+}
+
 /// <summary>Kinds of transient Commander alert carried in the synced state for the HUD and the tactical map.</summary>
 internal static class CommanderAlertKind
 {
@@ -268,7 +312,8 @@ internal sealed class CommanderState
     // 12: those entries carry a Kind (disband drive or destroy grace) so the card can show CANCEL for both (M11-G),
     //     and the order kinds FAST ATTACK 5 and REVERSE 6 (M11-H).
     // 13: queued orders carry the target unit id of an "attack this unit" order (M11-C).
-    internal const byte CurrentProtocol = 13;
+    // 14: flares in the snapshot and their intent (M11-E).
+    internal const byte CurrentProtocol = 14;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -284,6 +329,8 @@ internal sealed class CommanderState
     internal const int MaxPendingBuilds = 32;
     internal const int MaxDispenseQueues = 32;
     internal const int MaxAlerts = 8;
+    internal const int MaxFlares = 8;
+    internal const int MaxFlareTextLength = 64;
     internal const int MaxPendingRemovals = 32;
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
@@ -340,6 +387,9 @@ internal sealed class CommanderState
 
     /// <summary>Newest transient alerts, newest first (under-attack pings and unit-lost messages).</summary>
     internal List<CommanderAlertEntry> Alerts = new();
+
+    /// <summary>Active flares, newest first (M11-E, O13).</summary>
+    internal List<CommanderFlareEntry> Flares = new();
 
     /// <summary>Queued unit orders (M11-A): the plan the player gave, synced so a client draws the same markers.</summary>
     internal List<CommanderOrderQueueEntry> OrderQueues = new();
@@ -421,10 +471,22 @@ internal sealed class CommanderState
             || DispenseQueues.Count > MaxDispenseQueues
             || Alerts.Count > MaxAlerts
             || OrderQueues.Count > MaxOrderQueueEntries
-            || PendingRemovals.Count > MaxPendingRemovals)
+            || PendingRemovals.Count > MaxPendingRemovals
+            || Flares.Count > MaxFlares)
         {
             reason = "a pending-build, dispense-queue, alert, order-queue or pending-removal list exceeds its ceiling";
             return false;
+        }
+
+        for (int i = 0; i < Flares.Count; i++)
+        {
+            CommanderFlareEntry flare = Flares[i];
+            if (flare.Kind < CommanderFlareKind.Attack || flare.Kind > CommanderFlareKind.Message
+                || !IsFinite(flare.X) || !IsFinite(flare.Y) || !IsFinite(flare.Z))
+            {
+                reason = "a flare entry has an unknown kind or a non-finite position";
+                return false;
+            }
         }
 
         for (int i = 0; i < PendingRemovals.Count; i++)
@@ -477,6 +539,16 @@ internal sealed class CommanderState
         if (Transactions.Count > MaxTransactions)
         {
             Transactions.RemoveRange(MaxTransactions, Transactions.Count - MaxTransactions);
+        }
+    }
+
+    /// <summary>Pushes a flare, keeping only the newest <see cref="MaxFlares"/> entries (M11-E).</summary>
+    internal void AddFlare(CommanderFlareEntry flare)
+    {
+        Flares.Insert(0, flare);
+        if (Flares.Count > MaxFlares)
+        {
+            Flares.RemoveRange(MaxFlares, Flares.Count - MaxFlares);
         }
     }
 

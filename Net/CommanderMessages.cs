@@ -85,6 +85,12 @@ internal enum CommanderIntentKind : byte
 
     /// <summary>Pivot the listed units to a compass heading (M11-C, right-drag facing): UnitIds, Amount = yaw degrees.</summary>
     FaceUnits = 22,
+
+    /// <summary>
+    /// Fire a flare (M11-E, O13): <c>OrderKind</c> is the <see cref="CommanderFlareKind"/>, the position is where it
+    /// goes and <c>Text</c> is its message.
+    /// </summary>
+    Flare = 23,
 }
 
 /// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>
@@ -131,7 +137,10 @@ internal struct CommanderIntentMessage
     internal float Y2;
     internal float Z2;
 
-    /// <summary>QueueOrder: the <see cref="CommanderOrderKind"/> of the order (M11-B). 0 for every other intent.</summary>
+    /// <summary>
+    /// QueueOrder: the <see cref="CommanderOrderKind"/> of the order (M11-B). Flare: the
+    /// <see cref="CommanderFlareKind"/> (M11-E). 0 for every other intent.
+    /// </summary>
     internal byte OrderKind;
 
     /// <summary>Selection-wide intents (M11-A): the unit ids the order applies to. Empty for every other intent.</summary>

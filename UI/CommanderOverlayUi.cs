@@ -99,6 +99,7 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.Close();
         reinforceService.Cancel();
         orderTargetService.Cancel();
+        CommanderFlareService.CancelPlacement();
         unitPanel.Close();
         ResetScreenshotUi();
         settingsVisible = false;
@@ -112,6 +113,7 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.Close();
         reinforceService.Cancel();
         orderTargetService.Cancel();
+        CommanderFlareService.CancelPlacement();
         unitPanel.Close();
         ResetScreenshotUi();
         settingsVisible = false;
@@ -158,7 +160,7 @@ internal sealed class CommanderOverlayUi
     /// The `I` key (M11-D, schema): open or close the unit information panel. ESC also closes it, and the panel
     /// never traps the mouse (it is read-only), so no other input mode is affected.
     /// </summary>
-    internal void TickUnitPanel(CommanderSelectionService selectionService)
+    internal void TickUnitPanel(CommanderSelectionService? selectionService)
     {
         if (CommanderShortcutInput.IsDown(CommanderSettings.UnitPanel))
         {
@@ -250,6 +252,8 @@ internal sealed class CommanderOverlayUi
         {
             worldMarkerRenderer.Draw();
         }
+
+        CommanderFlareService.DrawWorld();
 
         if (!CommanderFeatureGate.AdvancedFeaturesEnabled)
         {

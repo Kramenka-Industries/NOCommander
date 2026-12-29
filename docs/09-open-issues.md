@@ -17,13 +17,13 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **FIXED** (M11-H, `R`) |
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **FIXED** (M11-C) |
-| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
+| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J (next) |
 | O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **SPIKE ANSWERED** (M11-H): no reverse steering exists in the base game, so REVERSE drives to the point with a documented limitation |
 | O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
 | O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **FIXED** (M11-C) |
-| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **FIXED except `Space`** (M11-C; the `Space` jump is M11-E) |
+| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **FIXED** (M11-C for the camera, M11-E for the `Space` jump) |
 | O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **FIXED** (M11-D, game data only) |
-| O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
+| O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **FIXED** (M11-E, protocol 14) |
 | O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **FIXED** (M11-L) |
 
 ---
@@ -264,9 +264,9 @@ otherwise the open-issue number is given.
 | Camera: wheel zoom | wheel | **done** | `CommanderCameraPatches` |
 | **Camera: middle-drag rotates** | M2-drag | **done** (M11-C) | `CameraRotateDrag`; drag-pan deleted |
 | **Camera: hover unit + wheel = follow zoom** | wheel over unit | **done** (M11-C) | selects the hovered unit and enters the follow camera |
-| **Camera: Space jumps to last flare or unit loss** | Space | **OPEN O11** | `Space` is `CameraCenterFollow` today (tap = centre, hold = follow) |
+| **Camera: Space jumps to last flare or unit loss** | Space | **done** (M11-E) | jumps to the newest alert or flare; centres the selection when nothing newer |
 | **Unit information panel** | `I` | **done** (M11-D) | `CommanderUnitPanel`: weapons, platform, colour bands, game data only |
-| **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **OPEN O13** | M11-E; nothing exists |
+| **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **done** (M11-E) | four buttons under the map, synced flares, map ring + world beacon, game smoke and ping |
 
 Camera and schema: D40 says the schema supersedes a conflicting earlier binding and an existing hotkey that collides
 is unbound rather than double-bound, so O11 is a decision-and-change item, not just a feature: middle-drag has to
@@ -382,6 +382,11 @@ The schema's four flare types (ATTACK, DEFENCE, HELP, custom message) fired from
 smoke flare with a message on the map and audio-alerting all teammates. Nothing exists: no flare state, no map
 button, no smoke prefab or network event. Also the prerequisite for the `Space` jump in O11.
 
+**Fixed in M11-E:** `Core/CommanderFlareService.cs` (emit, display, placement, markers, audio), a flare strip under
+the tactical map with the four buttons plus a message field, `CommanderFlareEntry` in the synced state (protocol
+**14**), a coloured map ring and a world beacon, the base game's own `contactSmoke` prefab and `hitMarkerSound`, and
+`Space` jumping the camera to the newest alert or flare (unit-lost alerts now carry the point of the loss).
+
 ## O14 - A builder on a build order refuses player orders
 
 **Owner report:** "Player should be able to issue new commands to builder that is trying to autobuild, I had a
@@ -442,11 +447,11 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 4. ~~**M11-C**~~ - **delivered**: O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target
    unit id, the O11 camera contract landed with it (protocol **13**).
 5. ~~**M11-D**~~ - **delivered**: O12 (the `I` unit panel, game data only).
-6. **M11-E** - O13 (flares, protocol **14**) and the `Space` jump of O11.
-7. **M11-J** - O7 (artillery AI suppression, spike first).
+6. ~~**M11-E**~~ - **delivered**: O13 (flares, protocol **14**) and the `Space` jump of O11.
+7. **M11-J** - O7 (artillery AI suppression, spike first) - next.
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-The M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C and M11-D are delivered. Left: **M11-E** (flares and the
-`Space` jump), **M11-J** (artillery ownership) and **M11-K** (the FIRE POS barrage).
+Every schema item and every owner report is delivered except the two artillery ones: **M11-J** (artillery
+ownership, O7) and **M11-K** (the FIRE POS barrage, O3), which share one spike.

@@ -26,6 +26,10 @@ internal static class CommanderAlertService
     }
 
     private static readonly List<ActiveAlert> active = new();
+
+    /// <summary>The newest jump candidate for `Space` (M11-E): an alert with a position, or a flare.</summary>
+    private static bool hasJumpPosition;
+    private static GlobalPosition jumpPosition;
     private static readonly HashSet<uint> knownAlertIds = new();
     private static readonly Dictionary<uint, float> lastPingBySourceId = new();
     private static uint nextAlertId = 1u;
@@ -66,18 +70,25 @@ internal static class CommanderAlertService
         CommanderStateService.NotifyChanged(hq);
     }
 
-    /// <summary>Server: queue a unit-lost alert for a Commander-owned unit that was destroyed.</summary>
-    internal static void NotifyUnitLost(FactionHQ? hq, string? unitLabel)
+    /// <summary>
+    /// Server: queue a unit-lost alert for a Commander-owned unit that was destroyed. The position is where it died,
+    /// so `Space` can jump there (M11-E, O11).
+    /// </summary>
+    internal static void NotifyUnitLost(FactionHQ? hq, string? unitLabel, Vector3? localPosition = null)
     {
         if (hq == null || !CommanderStateService.IsServer || !CommanderStateService.TryGetState(hq, out CommanderState state))
         {
             return;
         }
 
+        GlobalPosition position = localPosition != null ? localPosition.Value.ToGlobalPosition() : default;
         state.AddAlert(new CommanderAlertEntry
         {
             AlertId = nextAlertId++,
             Kind = CommanderAlertKind.UnitLost,
+            X = position.x,
+            Y = position.y,
+            Z = position.z,
             Text = CommanderState.Clamp(unitLabel, CommanderState.MaxAlertTextLength),
         });
         state.Revision++;
@@ -110,16 +121,23 @@ internal static class CommanderAlertService
                         continue;
                     }
 
+                    var position = new GlobalPosition(entry.X, entry.Y, entry.Z);
                     active.Add(new ActiveAlert
                     {
                         AlertId = entry.AlertId,
                         Kind = entry.Kind,
-                        Position = new GlobalPosition(entry.X, entry.Y, entry.Z),
+                        Position = position,
                         Text = entry.Text ?? string.Empty,
                         ExpiresAt = now + (entry.Kind == CommanderAlertKind.UnderAttack
                             ? UnderAttackPingDurationSeconds
                             : UnitLostDurationSeconds),
                     });
+
+                    // Every new alert with a position is a `Space` jump candidate (M11-E).
+                    if (!position.Equals(default(GlobalPosition)))
+                    {
+                        RegisterJumpPosition(position);
+                    }
                 }
             }
         }
@@ -137,6 +155,23 @@ internal static class CommanderAlertService
                 active.RemoveAt(i);
             }
         }
+    }
+
+    /// <summary>Registers a point `Space` may jump to (an alert position or a flare, M11-E).</summary>
+    internal static void RegisterJumpPosition(GlobalPosition position)
+    {
+        hasJumpPosition = true;
+        jumpPosition = position;
+    }
+
+    /// <summary>
+    /// The point `Space` jumps to (M11-E, O11): the newest alert position or flare, or false when none has been
+    /// registered since the session started, in which case `Space` keeps centring the selection.
+    /// </summary>
+    internal static bool TryGetJumpPosition(out GlobalPosition position)
+    {
+        position = jumpPosition;
+        return hasJumpPosition;
     }
 
     /// <summary>The newest unit-lost alert text while one is still showing, or empty.</summary>
@@ -194,6 +229,8 @@ internal static class CommanderAlertService
 
     internal static void ResetSession()
     {
+        hasJumpPosition = false;
+        jumpPosition = default;
         active.Clear();
         knownAlertIds.Clear();
         lastPingBySourceId.Clear();

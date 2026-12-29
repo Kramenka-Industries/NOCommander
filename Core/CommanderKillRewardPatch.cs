@@ -47,7 +47,7 @@ internal static class CommanderKillRewardPatch
             uint killedId = __instance.persistentID.Id;
             if (CommanderOwnershipService.TryGetOwner(killedId, out FactionHQ killedOwner))
             {
-                CommanderAlertService.NotifyUnitLost(killedOwner, CommanderGameAccess.GetUnitLabel(__instance));
+                CommanderAlertService.NotifyUnitLost(killedOwner, CommanderGameAccess.GetUnitLabel(__instance), __instance.transform.position);
             }
 
             CommanderOwnershipService.Unregister(killedId);

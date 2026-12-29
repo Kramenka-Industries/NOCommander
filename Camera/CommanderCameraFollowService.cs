@@ -356,22 +356,42 @@ internal sealed class CommanderCameraFollowService
 
         if (spaceHeld && !longSpaceTriggered && shortcut.IsPressed() && Time.unscaledTime - spacePressedAt >= 0.45f)
         {
-            if (!Enabled)
+            if (!TryJumpToLastAlert())
             {
-                Toggle();
+                if (!Enabled)
+                {
+                    Toggle();
+                }
+
+                CenterOnSelection();
             }
-            CenterOnSelection();
+
             longSpaceTriggered = true;
         }
 
         if (spaceHeld && CommanderShortcutInput.IsUp(shortcut))
         {
-            if (!longSpaceTriggered)
+            if (!longSpaceTriggered && !TryJumpToLastAlert())
             {
                 CenterOnSelection();
             }
+
             spaceHeld = false;
         }
+    }
+
+    /// <summary>
+    /// `Space` jumps the camera to the last flare or friendly unit loss (M11-E, schema; O11). Returns false when
+    /// there is no alert to jump to, so the caller keeps the old centre-the-selection behaviour.
+    /// </summary>
+    private static bool TryJumpToLastAlert()
+    {
+        if (!CommanderAlertService.TryGetJumpPosition(out GlobalPosition position))
+        {
+            return false;
+        }
+
+        return CommanderTacticalMapService.Instance?.JumpCameraToPosition(position) == true;
     }
 
     private void CapturePovOffset()

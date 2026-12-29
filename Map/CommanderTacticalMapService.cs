@@ -12,6 +12,9 @@ internal sealed class CommanderTacticalMapService
     private const float TacticalMapMargin = 12f;
     private const float ControlStripHeight = 26f;
 
+    /// <summary>The flare strip sits under the camera strip (M11-E): four type buttons plus the message field.</summary>
+    private const float FlareStripHeight = 26f;
+
     private static readonly MethodInfo? JumpCameraToMethod = AccessTools.Method(typeof(DynamicMap), "JumpCameraTo");
 
     private readonly CommanderCameraFollowService cameraFollowService;
@@ -25,6 +28,8 @@ internal sealed class CommanderTacticalMapService
     private bool restoreTacticalAfterFullscreen;
     private int suppressExtraUiFrame = -1;
     private float lastAppliedUiScale = -1f;
+    private bool flareMessageOpen;
+    private string flareMessage = string.Empty;
     private Vector2 lastAppliedMapPosition = new(float.NaN, float.NaN);
 
     internal static CommanderTacticalMapService? Instance { get; private set; }
@@ -39,8 +44,7 @@ internal sealed class CommanderTacticalMapService
         Vector2 guiPoint = CommanderUiScale.ScreenToMapGui(screenPoint);
         if (IsOpen)
         {
-            Rect strip = new(mapWindowRect.x, mapWindowRect.yMax + 4f, mapWindowRect.width, ControlStripHeight);
-            return mapWindowRect.Contains(guiPoint) || strip.Contains(guiPoint);
+            return mapWindowRect.Contains(guiPoint) || CameraStripRect().Contains(guiPoint) || FlareStripRect().Contains(guiPoint);
         }
 
         return !DynamicMap.mapMaximized
@@ -145,6 +149,8 @@ internal sealed class CommanderTacticalMapService
         SuppressMapFollow = false;
         activeMap = null;
         cameraJumpTracker.Reset();
+        flareMessageOpen = false;
+        flareMessage = string.Empty;
         restoreTacticalAfterFullscreen = false;
     }
 
@@ -218,7 +224,10 @@ internal sealed class CommanderTacticalMapService
         }
         HideFullMapPanels();
 
-        if (!SuppressMapFollow && cameraJumpTracker.Tick(activeMap, out GlobalPosition position))
+        // While a flare is armed the map click places it instead of jumping the camera (M11-E).
+        if (!SuppressMapFollow
+            && !CommanderFlareService.IsAwaitingPoint
+            && cameraJumpTracker.Tick(activeMap, out GlobalPosition position))
         {
             JumpCameraTo(position);
         }
@@ -243,16 +252,18 @@ internal sealed class CommanderTacticalMapService
         Rect mapRect = GetMapGuiRect();
         CommanderUiTheme.DrawFrame(new Rect(mapRect.x - 2f, mapRect.y - 2f, mapRect.width + 4f, mapRect.height + 4f));
         CommanderAlertService.DrawMapPings(this, mapRect);
+        CommanderFlareService.DrawMapPings(this, mapRect);
 
         // No header bar any more (owner feedback): the map is the panel, and the camera controls are a compact
         // strip directly under it - outside the map rectangle, so a button click is never also a map click.
         // Closing the map is the map key (M), as before.
         DrawCameraStrip(mapRect);
+        DrawFlareStrip();
     }
 
     private void DrawCameraStrip(Rect mapRect)
     {
-        Rect strip = new(mapRect.x, mapRect.yMax + 4f, mapRect.width, ControlStripHeight);
+        Rect strip = CameraStripRect();
         GUI.Box(strip, string.Empty, CommanderUiTheme.Panel);
 
         bool oldEnabled = GUI.enabled;
@@ -280,6 +291,93 @@ internal sealed class CommanderTacticalMapService
         GUI.enabled = oldEnabled;
     }
 
+    private Rect CameraStripRect()
+    {
+        return new Rect(mapWindowRect.x, mapWindowRect.yMax + 4f, mapWindowRect.width, ControlStripHeight);
+    }
+
+    private Rect FlareStripRect()
+    {
+        return new Rect(
+            mapWindowRect.x,
+            mapWindowRect.yMax + 4f + ControlStripHeight + 4f,
+            mapWindowRect.width,
+            FlareStripHeight);
+    }
+
+    /// <summary>
+    /// The flare buttons under the camera strip (M11-E, O13): the three preset types and a custom message. Pressing
+    /// one arms the placement (the next map or ground click fires it); the armed button stays lit, and RMB/ESC
+    /// cancels. The message field is a one-line text input drawn in the strip next to the buttons.
+    /// </summary>
+    private void DrawFlareStrip()
+    {
+        Rect strip = FlareStripRect();
+        GUI.Box(strip, string.Empty, CommanderUiTheme.Panel);
+
+        bool oldEnabled = GUI.enabled;
+        float buttonWidth = (strip.width - 46f - 8f) / 4f;
+        GUI.Label(new Rect(strip.x + 4f, strip.y + 1f, 38f, FlareStripHeight - 2f), "FLARE", CommanderUiTheme.MutedLabel);
+
+        DrawFlareButton(new Rect(strip.x + 42f, strip.y + 2f, buttonWidth, FlareStripHeight - 4f), CommanderFlareKind.Attack);
+        DrawFlareButton(new Rect(strip.x + 46f + buttonWidth, strip.y + 2f, buttonWidth, FlareStripHeight - 4f), CommanderFlareKind.Defence);
+        DrawFlareButton(new Rect(strip.x + 50f + buttonWidth * 2f, strip.y + 2f, buttonWidth, FlareStripHeight - 4f), CommanderFlareKind.Help);
+        DrawFlareButton(new Rect(strip.x + 54f + buttonWidth * 3f, strip.y + 2f, buttonWidth, FlareStripHeight - 4f), CommanderFlareKind.Message);
+        GUI.enabled = oldEnabled;
+
+        float nextRow = strip.yMax + 2f;
+        if (flareMessageOpen)
+        {
+            nextRow = DrawFlareMessageRow(strip);
+        }
+
+        if (CommanderFlareService.IsAwaitingPoint)
+        {
+            string hint = CommanderFlareService.AwaitingText.Length > 0
+                ? $"PLACE \"{CommanderFlareService.AwaitingText}\" - click the map or the ground, RMB cancels"
+                : "PLACE ON THE MAP OR THE GROUND - RMB cancels";
+            GUI.Label(new Rect(strip.x + 4f, nextRow, strip.width, 18f), hint, CommanderUiTheme.MutedLabel);
+        }
+    }
+
+    /// <summary>
+    /// The custom-message row (M11-E): a one-line text field and a SEND button that arms the message flare with that
+    /// text. Drawn under the flare strip while the MESSAGE button is on, and it returns the y the hint goes at.
+    /// </summary>
+    private float DrawFlareMessageRow(Rect strip)
+    {
+        float y = strip.yMax + 2f;
+        Rect row = new(strip.x, y, strip.width, FlareStripHeight);
+        GUI.Box(row, string.Empty, CommanderUiTheme.Panel);
+        Rect field = new(row.x + 4f, row.y + 2f, row.width - 74f, FlareStripHeight - 4f);
+        flareMessage = GUI.TextField(field, flareMessage, CommanderState.MaxFlareTextLength - 1);
+        if (GUI.Button(new Rect(row.xMax - 66f, row.y + 2f, 62f, FlareStripHeight - 4f), "SEND", CommanderUiTheme.PrimaryButton))
+        {
+            string message = CommanderState.Clamp(flareMessage, CommanderState.MaxFlareTextLength);
+            CommanderFlareService.CancelPlacement();
+            CommanderFlareService.BeginPlacement(CommanderFlareKind.Message, message);
+            flareMessageOpen = false;
+        }
+
+        return y + FlareStripHeight + 2f;
+    }
+
+    private void DrawFlareButton(Rect rect, byte kind)
+    {
+        GUI.enabled = true;
+        if (GUI.Button(rect, CommanderFlareKind.Describe(kind), CommanderFlareService.AwaitingKind == kind ? CommanderUiTheme.SelectedButton : CommanderUiTheme.Button))
+        {
+            CommanderFlareService.CancelPlacement();
+            if (kind == CommanderFlareKind.Message)
+            {
+                flareMessageOpen = !flareMessageOpen;
+                return;
+            }
+
+            CommanderFlareService.BeginPlacement(kind, CommanderFlareKind.Describe(kind));
+        }
+    }
+
     internal void ResetSession()
     {
         RestoreScale(activeMap);
@@ -288,6 +386,8 @@ internal sealed class CommanderTacticalMapService
         SuppressMapFollow = false;
         activeMap = null;
         cameraJumpTracker.Reset();
+        flareMessageOpen = false;
+        flareMessage = string.Empty;
         restoreTacticalAfterFullscreen = false;
         suppressExtraUiFrame = -1;
         lastAppliedUiScale = -1f;

@@ -507,6 +507,19 @@ internal static class CommanderNet
             writer.WriteUInt32(entry.TargetUnitId);
         }
 
+        int flareCount = Mathf.Min(state.Flares.Count, CommanderState.MaxFlares);
+        writer.WriteByte((byte)flareCount);
+        for (int i = 0; i < flareCount; i++)
+        {
+            CommanderFlareEntry entry = state.Flares[i];
+            writer.WriteUInt32(entry.FlareId);
+            writer.WriteByte(entry.Kind);
+            writer.WriteSingle(entry.X);
+            writer.WriteSingle(entry.Y);
+            writer.WriteSingle(entry.Z);
+            writer.WriteString(CommanderState.Clamp(entry.Text, CommanderState.MaxFlareTextLength), CommanderState.MaxFlareTextLength);
+        }
+
         int removalCount = Mathf.Min(state.PendingRemovals.Count, CommanderState.MaxPendingRemovals);
         writer.WriteByte((byte)removalCount);
         for (int i = 0; i < removalCount; i++)
@@ -660,6 +673,20 @@ internal static class CommanderNet
                 Z = reader.ReadSingle(),
                 Radius = reader.ReadSingle(),
                 TargetUnitId = reader.ReadUInt32(),
+            });
+        }
+
+        int flareCount = Mathf.Min((int)reader.ReadByte(), CommanderState.MaxFlares);
+        for (int i = 0; i < flareCount; i++)
+        {
+            state.Flares.Add(new CommanderFlareEntry
+            {
+                FlareId = reader.ReadUInt32(),
+                Kind = reader.ReadByte(),
+                X = reader.ReadSingle(),
+                Y = reader.ReadSingle(),
+                Z = reader.ReadSingle(),
+                Text = reader.ReadString(CommanderState.MaxFlareTextLength),
             });
         }
 

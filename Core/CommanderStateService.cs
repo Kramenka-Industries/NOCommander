@@ -163,6 +163,7 @@ internal static class CommanderStateService
         }
 
         CommanderAlertService.Tick();
+        CommanderFlareService.Tick(SceneSingleton<DynamicMap>.i, CommanderTacticalMapService.Instance);
         CommanderOrderMarkerService.Tick();
 
         // Register the client receive handler before the handshake can ask for the first snapshot, otherwise a
@@ -570,6 +571,14 @@ internal static class CommanderStateService
 
             case CommanderIntentKind.FaceUnits:
                 TryFaceUnits(hq, player, intent.UnitIds, intent.Amount, out _);
+                break;
+
+            case CommanderIntentKind.Flare:
+                if (!CommanderFlareService.TryEmit(hq, intent.OrderKind, intent.X, intent.Y, intent.Z, intent.Text, out string flareError))
+                {
+                    CommanderPlugin.Log.LogInfo($"Commander flare refused: {flareError}");
+                }
+
                 break;
         }
     }
@@ -1663,6 +1672,7 @@ internal static class CommanderStateService
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();
         CommanderAlertService.ResetSession();
+        CommanderFlareService.ResetSession();
         CommanderOrderMarkerService.ResetSession();
         CommanderNet.ResetSession();
         CommanderHandshake.Reset();

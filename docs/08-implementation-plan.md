@@ -24,7 +24,7 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A, M11-B, M11-F, M11-G, M11-H, M11-C, M11-D and M11-L are delivered: the console, the mouse orders, the camera and the unit panel are in. Left: the flares and the `Space` jump (M11-E, planned below), the artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **almost done** | Every schema feature is delivered (M11-A, B, C, D, E, F, G, H, L). Left: the two owner reports outside the schema - artillery ownership (M11-J) and the FIRE POS barrage (M11-K), planned together below | D8, D40, D41 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
@@ -33,13 +33,14 @@ synced state model and its transport come first, because every later service is 
 | M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) - the last two console orders | **done** | Reuses M11-F's pause/resume and the road override; REVERSE's steering spike found no reverse entry point | D40, D41 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
 | M11-D | `I` unit information panel, game data only (O12) | **done** | Reused the weapon reader M11-C built | D40, D41 |
-| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | **next** | Makes the `Space` jump target addressable | D40, D41 |
-| M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | pending | Spike first; its station-target findings are what M11-K needs | D40 |
+| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | Makes the `Space` jump target addressable | D40, D41 |
+| M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **next** | Spike first; its station-target findings are what M11-K needs | D40 |
 | M11-K | FIRE POS as a real barrage (O3) | pending | Runs after M11-J because both answer the same turret/weapon-station question | D40, D41 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **done** | Everything left in the schema that is not a separate panel; the order target unit id is the wire piece | D40, D41 |
 | M11-D | `I` unit information panel: the `I` key opens a data sheet for the selected or hovered unit, colour-banded and **game data only** (O12) | **done** | Independent UI slice; it promoted the M11-C weapon reader to a shared one | D40, D41 |
-| M11-E | Flares: four types from buttons under the map, synced flare events, smoke + map marker, teammate message and audio alert, and `Space` jumps to the last alert (O13, O11) | **next** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
+| M11-E | Flares: four types from buttons under the map, synced flare events, smoke + map marker, teammate message and audio alert, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
+| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **next** | Last owner report without a slice built; its station-target spike is also what M11-K needs | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -307,8 +308,7 @@ the hull is within 3° of the heading, on the machine that simulates the unit. A
 the turn is applied on top of its own steering. That also gives REVERSE's limitation a way out later - facing and
 reverse are the same primitive.
 
-**Left with M11-E:** `Space` still centres the selection (`CameraCenterFollow`); it becomes the jump to the last
-alert once flares make an alert addressable.
+**`Space`** still centred the selection when M11-C landed; M11-E made it the jump to the last alert or flare.
 
 ## M11-D delivered - the `I` unit information panel (game data only)
 
@@ -354,56 +354,80 @@ platform block and colour bands; press `I` again to close. Hover an enemy with n
 sheet for that enemy. A stat the game does not have (suppression, fuel, autonomy, stabiliser, year) is absent. Open
 the build menu: the sheet steps right of the sidebar instead of overlapping it.
 
-## Next milestone - M11-E
+## M11-E delivered - flares and the `Space` jump (protocol 14)
 
-The last schema feature and the last piece of O11: the four flare types, their map buttons and the alert they raise,
-plus `Space` jumping the camera to the last alert. The plan is spelled out in
-[M11-E plan](#m11-e-plan-flares-and-the-space-jump).
+The last schema feature (O13) and the last piece of O11: four flare types fired from buttons under the tactical map,
+seen by every teammate, and `Space` jumping the camera to the last flare or friendly unit loss.
 
-### M11-E plan - flares and the `Space` jump (O13, O11)
+| Piece | Where | Note |
+| --- | --- | --- |
+| Flare data on the wire | `Net/CommanderState.cs`, `Net/CommanderNet.cs`, `Net/CommanderMessages.cs` | `CommanderFlareKind` (Attack 1, Defence 2, Help 3, Message 4) and `CommanderFlareEntry` (id, kind, position, message) in `CommanderState.Flares` (`MaxFlares` 8, message clamped to 64, `IsSane` rejects an unknown kind or a non-finite position); the `Flare` intent (kind in `OrderKind`, position, text in `Text`); **protocol 14** |
+| Emit and display | `Core/CommanderFlareService.cs` | the server adds the entry; each peer turns a new id into a timed local flare once (30 s), plays the alert and drops the smoke. A late joiner seeds the active flares from the snapshot **without** re-firing the alert for each |
+| Buttons | `Map/CommanderTacticalMapService.cs` | a flare strip under the camera strip with ATTACK / DEFENCE / HELP / MESSAGE; a press arms the placement, the armed button stays lit, the MESSAGE button opens a one-line text field with SEND; the strip is part of `ContainsScreenPoint`, so a click there is never a map click |
+| Placement | `Core/CommanderFlareService.cs` | while armed, a left click on the tactical map projects through `DynamicMap.TryGetCursorCoordinates`, a left click on the world uses the ground raycast; RMB or ESC cancels, and the map's own camera jump is suppressed while armed so the click goes to the flare |
+| Markers | `Core/CommanderFlareService.cs` | a coloured ping ring on the tactical map (`DrawMapPings`, same style as the under-attack ping) and a beacon line with a label in the world (`DrawWorld`, called from the overlay) - both fade with the 30 s lifetime, one colour per type |
+| Smoke and audio | same | the **base game's own** assets, per the spike: `GameAssets.contactSmoke` instantiated at the point (12 s) and `GameAssets.hitMarkerSound` played flat so every teammate hears it. 0.35.4 has no dedicated signal-flare prefab, so the contact smoke is used rather than invented art; the `UnityEngine.AudioModule` reference was added to the csproj for the clip |
+| `Space` jump (O11) | `Camera/CommanderCameraFollowService.cs`, `Core/CommanderAlertService.cs`, `Core/CommanderKillRewardPatch.cs` | every new alert with a position - and every flare - registers a `Space` jump candidate; `Space` jumps there through `CommanderTacticalMapService.JumpCameraToPosition`, and only falls back to the old centre-the-selection (tap) / follow (hold) behaviour when nothing has been registered. Unit-lost alerts now carry the position of the loss (`NotifyUnitLost(..., __instance.transform.position)`), so a lost unit is a jump target too |
 
-Protocol **14**. Two halves that were always coupled: the flares (schema: four types, buttons under the map, a smoke
-flare with a message on the map and an audio alert to every teammate) and `Space`, which per the schema jumps the
-camera to the last flare or friendly unit loss and until now only centred the selection.
+**Acceptance (in game).** Press ATTACK under the map and click the map: a red ring appears there for host and
+client, a beacon with `ATTACK  ATTACK` in the world, a smoke puff and the alert ping; DEFENCE, HELP and the custom
+message do the same in their own colour and text; a teammate sees all of it. `Space` jumps the camera to the newest
+flare or unit loss, and still centres the selection when nothing newer exists. A late joiner sees the active flares
+from the snapshot.
 
-**Step 0 - the visual spike.** What the mod can spawn for the smoke: a base-game particle/prefab (search
-`GameAssets` for a smoke or signal-flare asset), or a mod-made marker drawn like the world markers
-(`CommanderWorldMarkerRenderer`) plus a rising smoke particle. Decision rule: use a game prefab if one is reachable
-from `GameAssets`; otherwise a mod-drawn marker (no invented art) with the map ping the alert service already draws.
+## Next milestone - M11-J
 
-**The data and the wire.**
-- `CommanderFlareEntry` in the synced state: `FlareId`, `Kind` (1 ATTACK, 2 DEFENCE, 3 HELP, 4 custom message),
-  position X/Y/Z, `Text` (clamped). `MaxFlares` 8, sanity-checked like the alerts (finite position, known kind). New
-  `Flare` intent (kind + point + text) and protocol **14**.
-- Server applies it and pushes it into the snapshot; the **client draws the marker and plays the alert** - the same
-  split as the under-attack ping (`Core/CommanderAlertService.cs`), which also gives the alerts a kind to jump to.
+The last owner report without a slice (O7): the base-game artillery AI must not move or auto-fire Commander-built
+artillery. M11-J carries the spike that also unblocks M11-K (FIRE POS as a real barrage), and the plan is spelled
+out in [M11-J plan](#m11-j-plan-commander-artillery-ownership-and-the-fire-pos-barrage-o7-o3).
 
-**The UI.** Four buttons under the tactical map (`CommanderTacticalMapService.DrawControls`): ATTACK, DEFENCE, HELP
-and a custom-message button that opens a one-line text field. A press arms a map/ground click for the flare position
-(the `CommanderMapClickTracker` / target-click discipline: one press arms, a second click places, ESC cancels); the
-custom one takes the message first. Drawing: a coloured ping ring on the tactical map (reusing
-`CommanderAlertService.DrawMapPings`) and the world marker/smoke per the spike.
+### M11-J plan - Commander artillery ownership, and the FIRE POS barrage (O7, O3)
 
-**`Space`.** `CommanderCameraFollowService.HandleSpaceShortcut` (the existing `CameraCenterFollow`) keeps the
-tap-centre and hold-follow behaviour when there is no alert, and jumps to the **newest** alert when there is one - a
-flare or a friendly unit loss, both already carried by `CommanderAlertService.Active` (newest first). A unit-loss
-alert has no position of its own, so it centres on where the unit died or, when that is gone, on the selection.
+Two owner reports that share one question: how the mod makes a turret shoot, and who is allowed to drive it.
 
-**Audio.** The base-game alert sound if one is reachable from `GameAssets` (the same asset the game uses for its own
-ping); otherwise no sound and the message in the top bar - nothing invented, the same rule the unit panel follows.
+**Step 0 - the spike (one probe answers both).** Which of these is "the base-game AI commander overtakes the
+artillery":
+(a) `MobileArtilleryAI` on the unit itself (M11-B: a self-starting component whose state machine
+(`TargetSearch`, `DestinationSearch`, `DrivingToDestination`, `Attack`, `Reload`, `Rearm`) drives the vehicle and
+stows/unstows the turrets),
+(b) a faction-level AI issuing destinations (which would also show as a foreign destination clearing the queue
+through `CommanderOrderQueueService.NotifyDestinationApplied`), or
+(c) turret fire-support acquisition with no Commander order at all (`Turret_OnDetectTarget` /
+`FireSupportTargetSearch`).
 
-**Acceptance (in game).** Press ATTACK under the map, click the map: a marker appears there for host and client,
-with its message and the alert sound; DEFENCE, HELP and the custom message do the same with their own text; a
-teammate sees all of it. `Space` jumps the camera to the newest flare or unit-loss alert, and still centres the
-selection when nothing newer exists. A late joiner receives the current flares in the snapshot.
+Probe: spawn an artillery unit, log every `UnitCommand.ServerSetDestination` on it (the mod's destination patch is
+already there) with the caller, log which AI component is on the prefab, and see which one moves and fires it. Then
+suppress exactly that for Commander-owned units (`CommanderOwnershipService.TryGetOwner`): a Harmony prefix on
+`MobileArtilleryAI` for owned units, or a hold-position plus stow policy, whichever the probe justifies - and
+**never leaving the turret stowed** (the risk the issue names: `MobileArtilleryAI_OnInitialize` calls
+`StowTurrets(true)`).
+
+**Then the FIRE POS barrage (O3, M11-K) - the same question from the other side.** With the AI out of the way, a
+FIRE POS order has to make the unit shoot at the area:
+1. aim the turret at the point (`Turret.SetManual(true)` + `SetVector(direction)`) and call
+   `WeaponStation.Fire(owner, null)` / `Weapon.Fire(owner, null, velocity, station, aimpoint)` for guns - does a gun
+   fire with a null target? or
+2. assign the nearest **detected** enemy inside the area as the station target
+   (`WeaponStation.SetStationTargets(ReadOnlySpan<PersistentID>)` / `Turret.SetTargetFromController` /
+   `Unit.RpcSetStationTargets`), with the area only choosing which target and where the unit parks.
+
+Whichever the probe supports, FIRE POS has to end up shooting when there is something to shoot at; the
+hold-and-engage fallback stays for when there is nothing.
+
+**Risk.** The suppression must not stop the player's own ATTACK / FIRE POS orders from firing, and must be limited
+to Commander-owned artillery - unowned base-game artillery keeps behaving as the game intends.
+
+**Acceptance (in game).** A Commander-built artillery piece stays where it was ordered and does not fire until the
+player gives it an ATTACK or FIRE POS order; an unowned artillery unit still behaves as the game intends; FIRE POS
+makes the unit actually shell the circle when there is a target in it.
 
 ### M11-D, M11-E, M11-J, M11-K
 
 | Slice | Content | Note |
 | --- | --- | --- |
 | M11-D | `I` unit information panel with colour bands | **delivered**, see the M11-D section at the top (the field inventory is there too) |
-| M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | **planned in full above**; the alert feed is `Core/CommanderAlertService.cs`, so `Space` reads the last alert instead of a new feed |
-| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | spike which of `MobileArtilleryAI`, a faction AI destination, or turret fire-support acquisition overtakes the unit; then suppress it for Commander-owned units only, without leaving the turret stowed (`StowTurrets(true)` in `MobileArtilleryAI_OnInitialize`) |
+| M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | **delivered**, see the M11-E section at the top |
+| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | **planned in full above** (the spike, the FIRE POS barrage it unblocks, the risk) |
 | M11-K | FIRE POS as a real barrage | the spike M11-J already needs: aim the turret at the point and fire with a null target, or assign the nearest detected enemy inside the circle as the station target. Either way the unit shoots when there is something to shoot at |
 
 
@@ -919,7 +943,7 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C and M11-D are delivered; M11-E is next** - see the sections
+- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C, M11-D and M11-E are delivered; M11-J is next** - see the sections
   at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
   remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -1027,7 +1051,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | M11-H | Advanced orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) | **delivered**, see the M11-H section at the top |
 | M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 13 | **delivered**, see the M11-C section at the top |
 | M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | **delivered**, see the M11-D section at the top |
-| M11-E | Flares: four types, synced flare events, map buttons, smoke + marker, teammate message/audio alert, `Space` jump to the last alert; acceptance pass and docs cleanup (O13, O11); protocol 14 | planned |
+| M11-E | Flares: four types, synced flare events, map buttons, smoke + marker, teammate message/audio alert, `Space` jump to the last alert; acceptance pass and docs cleanup (O13, O11); protocol 14 | **delivered**, see the M11-E section at the top |
 | M11-J | Commander artillery ownership: suppress the base-game artillery AI for Commander-built artillery (O7) | planned, spike first |
 | M11-K | FIRE POS as a real barrage (O3) | planned, after M11-J |
 
