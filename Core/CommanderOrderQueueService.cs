@@ -266,6 +266,7 @@ internal static class CommanderOrderQueueService
             CommanderDisbandService.CancelDisband(unitId);
             CommanderBuildOrderService.ReleaseBuilderForUnit(unitId, holdForPlayer: true);
             CommanderRepairOrderService.Cancel(unitId);
+            CommanderWreckService.Cancel(unitId);
             arrivedAttackers.Remove(unitId);
 
             if (queues.Remove(unitId))
@@ -789,6 +790,7 @@ internal static class CommanderOrderQueueService
         // it was given by hand (M11-V).
         CommanderDisbandService.CancelDestroy(unitId);
         CommanderRepairOrderService.Cancel(unitId);
+        CommanderWreckService.Cancel(unitId);
 
         if (!queues.TryGetValue(unitId, out UnitQueue? queue))
         {

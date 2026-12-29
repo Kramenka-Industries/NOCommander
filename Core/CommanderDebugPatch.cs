@@ -292,6 +292,11 @@ internal sealed class CommanderDebugPatch : MonoBehaviour
             status = string.IsNullOrEmpty(status) ? CommanderRepairOrderService.StatusText : status + " | " + CommanderRepairOrderService.StatusText;
         }
 
+        if (!string.IsNullOrEmpty(CommanderWreckService.StatusText))
+        {
+            status = string.IsNullOrEmpty(status) ? CommanderWreckService.StatusText : status + " | " + CommanderWreckService.StatusText;
+        }
+
         // Bottom-left, clear of the selection card that owns the bottom-left corner.
         Rect selection = CommanderHudLayout.SelectionCard;
         float width = Mathf.Min(PanelWidth, Mathf.Max(240f, CommanderUiScale.Width - Gap * 2f));

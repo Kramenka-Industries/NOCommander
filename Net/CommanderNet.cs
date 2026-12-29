@@ -529,6 +529,17 @@ internal static class CommanderNet
             writer.WriteByte(entry.Kind);
             writer.WriteSingle(entry.SecondsRemaining);
         }
+
+        int salvageCount = Mathf.Min(state.SalvagedWrecks.Count, CommanderState.MaxSalvagedWrecks);
+        writer.WriteByte((byte)salvageCount);
+        for (int i = 0; i < salvageCount; i++)
+        {
+            CommanderSalvageEntry entry = state.SalvagedWrecks[i];
+            writer.WriteUInt32(entry.SalvageId);
+            writer.WriteSingle(entry.X);
+            writer.WriteSingle(entry.Y);
+            writer.WriteSingle(entry.Z);
+        }
     }
 
     private static CommanderSnapshotMessage ReadSnapshot(NetworkReader reader)
@@ -698,6 +709,18 @@ internal static class CommanderNet
                 UnitId = reader.ReadUInt32(),
                 Kind = reader.ReadByte(),
                 SecondsRemaining = reader.ReadSingle(),
+            });
+        }
+
+        int salvageCount = Mathf.Min((int)reader.ReadByte(), CommanderState.MaxSalvagedWrecks);
+        for (int i = 0; i < salvageCount; i++)
+        {
+            state.SalvagedWrecks.Add(new CommanderSalvageEntry
+            {
+                SalvageId = reader.ReadUInt32(),
+                X = reader.ReadSingle(),
+                Y = reader.ReadSingle(),
+                Z = reader.ReadSingle(),
             });
         }
 

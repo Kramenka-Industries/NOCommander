@@ -104,6 +104,12 @@ internal enum CommanderIntentKind : byte
     /// structure.
     /// </summary>
     RepairUnit = 25,
+
+    /// <summary>
+    /// Order a builder to recycle a wreck (M13, D51): UnitId names the builder, X/Y/Z the clicked wreck's world
+    /// position (the server matches its own wreck nearest to it - a `Wreckage` has no network id).
+    /// </summary>
+    SalvageWreck = 26,
 }
 
 /// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>

@@ -462,6 +462,16 @@ internal sealed class CommanderInputController
         if (selectionService.TryGetSelectedBuilder(out Unit repairBuilder))
         {
             uint builderId = repairBuilder.persistentID.Id;
+
+            // Right-click with a builder on a wreck is a salvage order (M13, D51): the builder drives there and
+            // recycles the wreck for 20% of its unit price. It wins over the ruin/repair checks because a wreck is a
+            // specific object under the cursor, not a spot on the ground.
+            if (CommanderGameAccess.TryRaycastWreck(mousePosition, out Wreckage wreck))
+            {
+                CommanderStateService.RequestSalvageWreck(builderId, wreck.transform.GlobalPosition());
+                return;
+            }
+
             if (CommanderGameAccess.TryRaycastWorldPosition(mousePosition, out GlobalPosition hitPoint)
                 && CommanderRuinService.TryGetRuinAt(hitPoint.ToLocalPosition(), out CommanderRuinService.Ruin ruin))
             {

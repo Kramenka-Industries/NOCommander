@@ -166,6 +166,7 @@ internal static class CommanderStateService
 
         CommanderAlertService.Tick();
         CommanderRuinService.Tick();
+        CommanderWreckService.Tick();
         CommanderFlareService.Tick(SceneSingleton<DynamicMap>.i, CommanderTacticalMapService.Instance);
         CommanderOrderMarkerService.Tick();
 
@@ -609,6 +610,14 @@ internal static class CommanderStateService
                 }
 
                 break;
+
+            case CommanderIntentKind.SalvageWreck:
+                if (!TrySalvageWreck(hq, player, intent.UnitId, intent.X, intent.Y, intent.Z, out string salvageError))
+                {
+                    CommanderPlugin.Log.LogInfo($"Commander salvage refused: {salvageError}");
+                }
+
+                break;
         }
     }
 
@@ -674,6 +683,29 @@ internal static class CommanderStateService
         }
 
         return CommanderRepairOrderService.TryAssign(hq, builderId, targetId, out error);
+    }
+
+    /// <summary>
+    /// Server: order a builder to recycle the wreck nearest the clicked point (M13, D51). The wreck itself has no
+    /// network id, so the click's world position travels and the server matches its own wreck nearest to it.
+    /// </summary>
+    internal static bool TrySalvageWreck(
+        FactionHQ hq,
+        Player player,
+        uint builderId,
+        float x,
+        float y,
+        float z,
+        out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        return CommanderWreckService.TryAssign(hq, builderId, x, y, z, out error);
     }
 
     /// <summary>Server: cancel a pending factory order and refund it in full (UI-3 planned-build card).</summary>
@@ -1531,6 +1563,33 @@ internal static class CommanderStateService
         CommanderNet.SendIntent(CommanderIntentKind.RepairUnit, 0f, null, builderId, null, default, 0f, targetId);
     }
 
+    /// <summary>
+    /// Order a builder to recycle a wreck (M13, right-click a wreck with the builder selected). Server: the order is
+    /// taken at once; client: the wreck's world position goes to the server as the `SalvageWreck` intent.
+    /// </summary>
+    internal static void RequestSalvageWreck(uint builderId, GlobalPosition point)
+    {
+        CommanderOrderMarkerService.Add("SALVAGE", point, new Color(0.55f, 0.85f, 0.45f, 0.95f), 4f, null);
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TrySalvageWreck(hq, player, builderId, point.x, point.y, point.z, out string error))
+            {
+                CommanderWreckService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.SalvageWreck, 0f, null, builderId, null, point);
+    }
+
     /// <summary>Hold or release a Commander factory by hand (command card).</summary>
     internal static void RequestPauseFactory(uint factoryUnitId, bool paused)
     {
@@ -1830,6 +1889,7 @@ internal static class CommanderStateService
         CommanderResupplyService.ResetSession();
         CommanderRepairOrderService.ResetSession();
         CommanderRuinService.ResetSession();
+        CommanderWreckService.ResetSession();
         CommanderArtilleryService.ResetSession();
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();

@@ -75,6 +75,7 @@ internal static class CommanderRepairPatches
         // orders and did not build). Dropping the target also stops a repair that was already running when the
         // order was given.
         if (CommanderBuildOrderService.IsBuilderAssigned(repairerUnit)
+            || CommanderWreckService.HasOrder(repairerUnit.persistentID.Id)
             || CommanderOrderQueueService.HasOrders(repairerUnit.persistentID.Id))
         {
             ClearRepairTarget(__instance);
@@ -170,6 +171,7 @@ internal static class CommanderRepairPatches
         // A unit set to REPAIR: OFF (or one that is already tasked to a planned building) has no repair work.
         if (CommanderRepairService.Instance?.IsRepairEnabled(unit) == false
             || CommanderBuildOrderService.IsBuilderAssigned(unit)
+            || CommanderWreckService.HasOrder(unit.persistentID.Id)
             || CommanderOrderQueueService.HasOrders(unit.persistentID.Id))
         {
             return false;

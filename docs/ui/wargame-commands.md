@@ -21,7 +21,7 @@ The three buttons have exactly one job each. This is the standard for every scre
 
 | Button | Meaning | Never does |
 |---|---|---|
-| **Left** | Select and deselect (world and minimap), box-select, navigate every menu, confirm a **placement** (building ghost, flare, rally point) | issue an order to a unit |
+| **Left** | Select and deselect (world and minimap), box-select, navigate every menu, confirm a **placement** (building ghost, flare, rally point); on the tactical map it moves the camera | issue an order to a unit |
 | **Right** | Issue orders to the selected units on the map, **set the target of an order picked on the command panel**, cancel a placement | select or deselect anything |
 | **Middle** | Camera only: hold and drag to rotate, double click to reset to the birds-eye view | select a unit, open a menu (the base game's radial menu / weapon wheel is kept shut in Commander mode) |
 | **Wheel** | Scroll (zoom the camera); held with the **tilt modifier** (Alt by default) it tilts the camera between the flat view and the birds-eye one; over a placement ghost it turns the building | select a unit (the old hover-a-unit-and-turn-the-wheel follow cam is gone) |
@@ -45,7 +45,7 @@ the mode began.
 
 | Action | Input |
 |---|---|
-| Select unit | Left click (in the world or on a tactical-map icon) |
+| Select unit | Left click (in the 3D world; the tactical map's left click moves the camera, O50) |
 | Box-select multiple | Left-drag |
 | Add / remove from selection | Shift + left click |
 | Select all of same type | Ctrl + left click |
@@ -71,8 +71,9 @@ mission factory's `TASK FACTORY` / `RELEASE` switch (O27).
 - **Right click with a builder on a damaged friendly structure** = repair it: the builder drives there and the base
   game's own repair tick (one pass every five seconds) repairs it slowly (O31, O34). Any friendly structure that still
   stands counts, whether or not the base game marks its prefab repairable.
-- **Right click with a builder on a wreckage** = recycle it: the builder drives to the wreck, removes it and
-  returns 20% of that unit's price to the Commander (planned M13, O44, D51).
+- **Right click with a builder on a wreckage** = recycle it: the builder drives to the wreck, removes it with the
+  base game's own `Wreckage.Disintegrate()` (colliders and terrain obstacle included) and returns 20% of that unit's
+  price to the Commander (M13, O44, D51). One payout per wreck; a builder ordered elsewhere cancels the salvage.
 - **Right-drag** = set facing ; units pivot around the drag origin.
 - **Hovering an enemy** with the cursor shows the **line of fire**:
   - Red targeting icon = you *cannot* shoot (invalid target / out of range / no line of sight / ineffective penetration), with text explaining why.
@@ -114,8 +115,8 @@ Orders fall into two tiers.
   selection that shows them: `T` is FIRE POS on a unit and TASK/RELEASE on a factory, `G` is REVERSE on a unit and
   SET RALLY on a depot.
 - **Global keys** (independent of the selection): `B` opens and closes the build menu (`Keybinds/BuildMenu`), `I` the
-  unit information panel, `U` cycles the UI, `Space` serves the follow camera and the alert jump, `Tab` cycles the
-  selection by type, `Ctrl+1-0` / `1-0` the control groups.
+  unit information panel, `U` cycles the UI, `Space` jumps to the newest alert or centres on the selection, `Tab`
+  cycles the selection by type, `Ctrl+1-0` / `1-0` the control groups.
 - **The contextual row holds three cells** (M12-D): BUILD, RADAR ON/OFF and the merged DISBAND/DEL are filled first,
   then REPAIR, RESUPPLY, RELOCATE and LOAD / UNLOAD while a slot is free; a cell that could not act is never added (a
   disabled DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
@@ -126,7 +127,9 @@ Orders fall into two tiers.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
   **resets the view** (pan and rotation back to the standard 78 degree perspective, north-up, around the ground
   point in the middle of the screen), and the FOLLOW / CENTER / POV cells on the strip under the tactical map enter
-  the follow camera. **Space** serves the follow and the alert jump: see the note below.
+  the follow camera. **Space** jumps to the newest alert (the last flare or friendly unit loss) and otherwise centres
+  on the selection; holding it for 0.45 s or more does the same and, with no alert, also switches the follow camera
+  on.
 - **Flares**: four types (ATTACK, DEFENCE, HELP, custom message) fired from buttons under the minimap; they pop a smoke flare with a message on the map and audio-alert all teammates.
 - **Artillery** fires a lobbed arc (45 degrees or more) whenever a steep solution exists, on ATTACK as well as on
   FIRE POS, so rounds climb over buildings and terrain instead of hitting them (O29).
@@ -137,5 +140,4 @@ The full list of places where the code and this schema disagree is tracked as O3
 [../09-open-issues.md](../09-open-issues.md), with the implementation plan in
 [../08-implementation-plan.md](../08-implementation-plan.md) (M12-A..M12-F). The open ones are:
 
-- `Space` behaviour differs from the description above (O40);
 - the top-level README and some older sections of the other documents still describe deleted systems (O41, O42).

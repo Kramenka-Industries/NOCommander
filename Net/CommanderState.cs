@@ -62,6 +62,19 @@ internal struct CommanderFactoryEntry
     internal float Progress;
 }
 
+/// <summary>
+/// One wreck the Commander's builder recycled (M13, D51): the position is a world point, because a base game
+/// <c>Wreckage</c> has no network identity. The server adds an entry when the payout happens; every peer uses it to
+/// clear its own local wreck copy (the wreckage object is spawned locally on each peer and is not networked).
+/// </summary>
+internal struct CommanderSalvageEntry
+{
+    internal uint SalvageId;
+    internal float X;
+    internal float Y;
+    internal float Z;
+}
+
 /// <summary>Why a Commander factory is paused. Mirrored on the wire as a byte.</summary>
 internal static class CommanderFactoryPauseReason
 {
@@ -313,7 +326,9 @@ internal sealed class CommanderState
     //     and the order kinds FAST ATTACK 5 and REVERSE 6 (M11-H).
     // 13: queued orders carry the target unit id of an "attack this unit" order (M11-C).
     // 14: flares in the snapshot and their intent (M11-E).
-    internal const byte CurrentProtocol = 15;
+    // 15: the rebuild/repair intents (M11-U, M11-V).
+    // 16: the salvage intent and the salvaged-wreck entries a client uses to clear its local wreck copy (M13).
+    internal const byte CurrentProtocol = 16;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -332,6 +347,7 @@ internal sealed class CommanderState
     internal const int MaxFlares = 8;
     internal const int MaxFlareTextLength = 64;
     internal const int MaxPendingRemovals = 32;
+    internal const int MaxSalvagedWrecks = 16;
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
     internal const int MaxOrdersPerUnit = 16;
@@ -396,6 +412,9 @@ internal sealed class CommanderState
 
     /// <summary>Units being disbanded or waiting out a destroy grace period (M11-G, D41).</summary>
     internal List<CommanderPendingRemovalEntry> PendingRemovals = new();
+
+    /// <summary>Newest salvaged-wreck positions, newest first (M13): every peer clears its local wreck copy.</summary>
+    internal List<CommanderSalvageEntry> SalvagedWrecks = new();
 
     /// <summary>How many orders are queued for one unit (0 when it has none).</summary>
     internal int QueuedOrderCount(uint unitId)

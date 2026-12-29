@@ -732,7 +732,11 @@ Consequences:
   consume a wreck first.
 - **Not a kill, not a cap event**: the destroyed unit already left the ownership registry; salvaging its wreck does
   not touch kill rewards, caps or score.
-- Planned as milestone **M13** (O44).
+- **As built (M13):** the click's world position travels in the `SalvageWreck` intent and the server matches its own
+  wreck by proximity (a `Wreckage` has no network id); the payout adds a synced salvage entry at the wreck's
+  position and every peer clears its own local wreck copy with `Disintegrate()`, because wreckage is spawned
+  locally on each peer. Protocol **16**. Settings: `[Balance.Caps] WreckSalvageRefundPercent` (0.20) and
+  `[Balance.Construction] WreckSalvageRangeMeters` (60 m).
 
 ### D52 - Shift keeps the reinforcement pick for rapid placement
 

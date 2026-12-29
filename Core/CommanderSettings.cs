@@ -118,6 +118,12 @@ internal static class CommanderSettings
     // (M11-L, O14: a builder stuck on terrain must not pin a paid order). 0 or less disables the timeout.
     internal static float BuilderTravelTimeoutSeconds { get => Get("Balance.Construction", "BuilderTravelTimeoutSeconds", 240f); set => Set("Balance.Construction", "BuilderTravelTimeoutSeconds", value); }
 
+    // Wreckage salvage (M13, D51): a builder ordered onto a wreck recycles it for this share of the wreck's unit
+    // price. 0 or less disables salvage altogether.
+    internal static float WreckSalvageRefundPercent { get => Get("Balance.Caps", "WreckSalvageRefundPercent", 0.2f); set => Set("Balance.Caps", "WreckSalvageRefundPercent", value); }
+    // How close a builder has to be to a wreck to recycle it (M13).
+    internal static float WreckSalvageRangeMeters { get => Get("Balance.Construction", "WreckSalvageRangeMeters", 60f); set => Set("Balance.Construction", "WreckSalvageRangeMeters", value); }
+
     // Disband (D16): a unit driven back to a depot is recycled for this share of the price paid for it.
     internal static float DisbandRefundPercent { get => Get("Balance.Caps", "DisbandRefundPercent", 0.5f); set => Set("Balance.Caps", "DisbandRefundPercent", value); }
 

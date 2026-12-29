@@ -637,52 +637,39 @@ internal static class CommanderGameAccess
     }
 
     /// <summary>
-    /// The unit whose map icon sits under the map cursor and that the Commander may select (M12-C, O37): a left
-    /// click on a friendly icon selects it, the counterpart of <see cref="TryGetHostileAtMapCursor"/> for the attack
-    /// order. Nearest visible icon within <see cref="MapIconClickRadiusPixels"/> first.
+    /// The wreckage under a screen point (M13, D51, right-click a builder on a wreck): the nearest collider that
+    /// belongs to a base-game <see cref="Wreckage"/> object. Scenery, buildings and units are not wrecks, so only a
+    /// real wreck can be recycled.
     /// </summary>
-    internal static bool TryGetSelectableAtMapCursor(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    internal static bool TryRaycastWreck(Vector2 screenPosition, out Wreckage wreck)
     {
-        unit = null!;
-        FactionHQ? localHq = hq ?? GetLocalHq();
-        DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
-        if (dynamicMap == null || localHq == null || IconLookupField?.GetValue(dynamicMap) is not System.Collections.IEnumerable icons)
+        wreck = null!;
+
+        Camera? camera = SceneSingleton<CameraStateManager>.i?.mainCamera;
+        if (camera == null)
         {
             return false;
         }
 
-        float bestDistance = MapIconClickRadiusPixels * MapIconClickRadiusPixels;
-        foreach (object? entry in icons)
+        Ray ray = camera.ScreenPointToRay(screenPosition);
+        RaycastHit[] hits = Physics.RaycastAll(ray, 500000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (hits.Length == 0)
         {
-            if (entry is not System.Collections.Generic.KeyValuePair<Unit, UnitMapIcon> pair)
-            {
-                continue;
-            }
+            return false;
+        }
 
-            UnitMapIcon? icon = pair.Value;
-            Unit? candidate = pair.Key;
-            if (icon == null || candidate == null || candidate.disabled || !icon.iconImage.enabled)
+        System.Array.Sort(hits, static (a, b) => a.distance.CompareTo(b.distance));
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Wreckage? hitWreck = hits[i].collider.GetComponentInParent<Wreckage>();
+            if (hitWreck != null)
             {
-                continue;
-            }
-
-            if (!ShouldAllowCommanderSelection(candidate, localHq))
-            {
-                continue;
-            }
-
-            Vector3 iconPosition = icon.transform.position;
-            float dx = iconPosition.x - screenPosition.x;
-            float dy = iconPosition.y - screenPosition.y;
-            float squareDistance = dx * dx + dy * dy;
-            if (squareDistance <= bestDistance)
-            {
-                bestDistance = squareDistance;
-                unit = candidate;
+                wreck = hitWreck;
+                return true;
             }
         }
 
-        return unit != null;
+        return false;
     }
 
     internal static bool TryRaycastWaterPosition(Vector2 screenPosition, out GlobalPosition position)
@@ -1143,6 +1130,22 @@ internal static class CommanderGameAccess
 
         definition = null!;
         return false;
+    }
+
+    /// <summary>
+    /// The display name of a unit definition key (M13): resolved through the producible-definition lookup, so a
+    /// wreck's remembered key can be named. The key itself is the fallback.
+    /// </summary>
+    internal static string GetDefinitionLabel(string? key)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return "wreck";
+        }
+
+        return TryResolveProducibleDefinition(key, out UnitDefinition definition)
+            ? GetUnitDefinitionLabel(definition)
+            : key!;
     }
 
     internal static string GetUnitDefinitionLabel(UnitDefinition? definition)

@@ -111,32 +111,8 @@ internal static class CommanderRallyMapSelectionPatch
 {
     private static bool Prefix()
     {
-        if (CommanderSpawnService.Instance?.AwaitingRallyPointSelection == true
-            || CommanderNavalPurchaseService.Instance?.AwaitingRallySelection == true)
-        {
-            return false;
-        }
-
-        // The Commander owns the selection while the docked tactical map is open (M12-C, O37): the base game's own
-        // "click the map selects the nearest icon" path would select behind the mod's selection list and wipe the
-        // base icon highlight the mod keeps in sync.
-        return CommanderPlugin.Instance?.IsCommanderModeActive != true
-            || CommanderTacticalMapService.Instance?.IsOpen != true;
-    }
-}
-
-/// <summary>
-/// The base game's icon click (uGUI) selects through the base map selection; with the docked tactical map open the
-/// mod's own left-click handler owns map selection instead (M12-C, O37), so the base path is skipped here to keep
-/// one owner of the selection.
-/// </summary>
-[HarmonyPatch(typeof(UnitMapIcon), nameof(UnitMapIcon.ClickIcon))]
-internal static class CommanderMapIconClickPatch
-{
-    private static bool Prefix()
-    {
-        return CommanderPlugin.Instance?.IsCommanderModeActive != true
-            || CommanderTacticalMapService.Instance?.IsOpen != true;
+        return CommanderSpawnService.Instance?.AwaitingRallyPointSelection != true
+            && CommanderNavalPurchaseService.Instance?.AwaitingRallySelection != true;
     }
 }
 

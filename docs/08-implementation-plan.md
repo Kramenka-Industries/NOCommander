@@ -50,11 +50,11 @@ synced state model and its transport come first, because every later service is 
 | M11-W | The mouse contract: left selects and navigates, right orders, the middle button is camera only (drag rotates, double click = birds-eye), the wheel zooms and tilts with a modifier and never selects; the radial menu is kept shut (O32) | **done** | Owner request to standardize and document the mouse schema | D50 |
 | M12-A | Order pick modes on the right button: console orders, quick reinforce and trailer RELOCATE confirm with a right click, ESC cancels, the same cell/hotkey toggles the pick off (O35); schema and D50 reworded, contextual hotkeys documented | **done** | The owner reported the order panel still confirming on the left button | D50 |
 | M12-B | Tactical-map order routing: right-click move and attack from the docked and the fullscreen map, picked orders pointable on the map, base-game map waypoints kept out (O36) | **done** | The map was outside the order path (`Tick` returned before the map branch) | D50 |
-| M12-C | Tactical-map selection: left click on a friendly icon selects it into the Commander selection (Shift toggles, Ctrl same type), empty map click keeps the camera jump (O37) | **done** | U5 and the schema say units can be selected on the map | D50 |
+| M12-C | Tactical-map selection (left click an icon selects it) | **removed** | Shipped and then reverted at the owner's request: it got in the way of fast camera panning on the map (O50) | D50 |
 | M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | **done** | Docs promise a global `B` and the row drops a fourth cell | D41 |
-| M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
+| M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | **done** | Code and schema text disagreed; the code behaviour (alert jump first) is kept and documented | D41, D50 |
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
-| M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | planned | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
+| M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | **done** | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
 | M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | planned | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 | M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | planned | The RELOCATE/trailer flow exists; it only knows the `manpower == 0` trailer heuristic and accepts either hauler | D8, D28, D53 |
 | M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | planned | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
@@ -526,17 +526,13 @@ map -> they move; right-click a red icon -> attack; press `Q` then right-click t
 set and the ghost follows the map cursor; `M` (fullscreen) behaves the same and no blue base-game waypoint chain
 appears.
 
-### M12-C delivered - map selection (O37)
+### M12-C removed - map selection (O50)
 
-| Piece | Where | Note |
-| --- | --- | --- |
-| Icon lookup | `Core/CommanderGameAccess.cs` | `TryGetSelectableAtMapCursor`: the nearest visible map icon of a unit the Commander may select under the map cursor |
-| Selection | `Map/CommanderTacticalMapService.cs`, `Units/CommanderSelectionService.cs` | a left click on a friendly icon selects it (Shift toggles, Ctrl calls `SelectUnitsOfTypeOnMap` - the whole faction's units of that type, the map icons are the faction-wide picture), an empty map click keeps the camera jump |
-| One owner | `Map/CommanderTacticalMapPatches.cs` | the base `DynamicMap.SelectFromMap` and `UnitMapIcon.ClickIcon` paths are skipped while the docked tactical map is open, so the base selection cannot fight the mod's selection list |
-
-**Acceptance (in game).** With the docked map open: click a friendly icon -> the selection card and the console show
-it; Shift+click a second -> both (or the first toggles off); Ctrl+click -> every unit of that type; click empty map ->
-the camera jumps there as before.
+M12-C added icon-click selection on the tactical map and was reverted after the play-test: the owner reported that it
+interferes with moving the camera quickly across the map. The code is deleted again (`TryGetSelectableAtMapCursor`,
+`SelectUnitsOfTypeOnMap`, the icon click branch in `CommanderTacticalMapService.Tick`, the two base-select skip
+patches); the tactical map's left click is the camera jump only, selection happens in the world, and the right click
+keeps issuing orders (M12-B).
 
 ### M12-D delivered - hotkeys (O38, O39)
 
@@ -551,11 +547,17 @@ the camera jumps there as before.
 BUILD cell shows the `B` badge and one press toggles once. Select a unit that cannot be disband (a mission-placed
 vehicle): the DISBAND cell is gone and REPAIR / RESUPPLY are visible in the row.
 
-### M12-E - `Space` (O40)
+### M12-E delivered - `Space` (O40)
 
-Decide between the documented behaviour (tap = jump to the last flare / unit loss, hold = follow) and the code's
-(tap = jump when an alert exists else centre; hold >= 0.45 s = the same). Recommended: keep the code and reword the
-schema, because the alert jump is the more valuable use and there is no alert most of the time. Update the schema.
+The code's behaviour is kept and the schema now states it exactly (`CommanderCameraFollowService.HandleSpaceShortcut`):
+
+- **tap**: jump the camera to the newest alert (the last flare or friendly unit loss); with no alert, centre on the
+  selection;
+- **hold (0.45 s or more)**: the same alert jump, and with no alert it also switches the follow camera on and centres
+  on the selection.
+
+There is no separate birds-eye or zoom on `Space`; the camera keys are the pan bindings, the wheel (zoom, tilt with
+the modifier), the middle drag (rotate) and the middle double click (reset the view, O49).
 
 ### M12-F - documents (O41, O42, O43)
 
@@ -567,7 +569,7 @@ schema, because the alert jump is the more valuable use and there is no alert mo
 - play-test check for O43: middle button in the world and over the HUD opens nothing, the base game's own map key and
   hold bindings do not react to it.
 
-## M13 planned - builder wreckage recycling (O44)
+## M13 delivered - builder wreckage recycling (O44)
 
 The owner asked for a salvage sink: "builder units can recycle and remove wreckage and return 20% of the unit price
 to the commander by doing so." It is the same right-click-on-the-thing builder order as the M11-U/M11-V rebuild and
@@ -575,12 +577,16 @@ repair right-clicks, with a wallet payout instead of a build or repair.
 
 | Piece | Where | Note |
 | --- | --- | --- |
-| Wreck registry | `Core/CommanderWreckService.cs` (new), `Core/CommanderGameAccess.cs` | the base game keeps every wreck in `MissionManager.listWrecks` and answers `BattlefieldGrid.GetWrecksInRangeEnumerable`; a `Wreckage` carries only its `mass` and `debrisRB`, no unit id or price. A postfix on `GroundVehicle.SpawnWreckage` (and the building collapse path if it spawns the same `Wreckage`) records the destroyed unit's definition and price against the new wreck, and the entry is pruned when the wreck decays or is removed |
-| Salvage order | `Core/CommanderWreckService.cs`, `Core/CommanderInputController.cs`, `Core/CommanderStateService.cs`, `Net/CommanderMessages.cs` | right click with a builder on a wreck sends that builder to it, a `SalvageWreck` intent carrying the builder id and the mod-assigned synced wreck id (server-authoritative, D2). The builder drives like the repair order, one stable approach point, and any other order or a new right-click cancels it. Wrecks need a mod-side id mapped to the local `Wreckage`, because the base object has no network identity |
-| Recycle and refund | `Core/CommanderWreckService.cs`, `Core/CommanderEconomyService.cs`, `Core/CommanderStateService.cs` | on arrival the server calls `Wreckage.Disintegrate()` (destroys the colliders, removes the `BattlefieldGrid` obstacle, drops the wreck from `MissionManager.listWrecks` and leaves the base game's debris puff) and credits `WreckSalvageRefundPercent` (default 0.20) of the wreck's unit price to the Commander wallet through the one credit door, so the cash-flow feed line (D21) and the recycle log line are emitted. The price is the recorded price paid for a Commander-owned unit (D35), otherwise the definition's `value`. One payout per wreck, no payout if the wreck is already gone or priced at 0 |
-| Base-game collector | `Core/CommanderWreckService.cs`, `Units/CommanderWreckPatches.cs` (new) | the base game's `WreckCollector` component auto-searches wrecks within 1000 m and rewards faction score at a depot; for a Commander-owned builder it is parked the same way the artillery AI was parked in M11-J, so a builder never drives off on its own and a wreck is not silently collected before the player's order |
-| Settings | `Core/CommanderSettings.cs` | `[Balance.Caps] WreckSalvageRefundPercent` (default 0.20, 0 or less disables) and `[Balance.Construction] WreckSalvageRangeMeters` (interaction range, default 60 m) |
-| Feedback and schema | `Core/CommanderOrderMarkerService.cs`, `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs`, `docs/ui/wargame-commands.md` | a SALVAGE marker on the wreck, the selection card status line, and the builder right-click list in the schema gains "on a wreck = recycle it" |
+| Wreck registry | `Core/CommanderWreckService.cs` (new), `Units/CommanderWreckPatches.cs` (new) | a `GroundVehicle.SpawnWreckage` postfix notes the destroyed vehicle's definition and price (the paid price remembered for a Commander unit from the synced owned list, D35, otherwise `CommanderProductionRules.GetCost`); the wreck-list sweep registers every `Wreckage` in `MissionManager.listWrecks` and matches it to that note by position (the wreck appears a moment after the spawn call). Records drop when a wreck decays or is collected |
+| Salvage order | `Core/CommanderWreckService.cs`, `Core/CommanderInputController.cs`, `Core/CommanderStateService.cs`, `Net/CommanderMessages.cs` | right click with a builder on a wreck (`CommanderGameAccess.TryRaycastWreck`) sends the `SalvageWreck` intent: builder id + the clicked wreck's world position (a `Wreckage` has no network id, so the server matches its own wreck nearest to that point within 12 m). The server clears what the builder was doing and drives it to the wreck, re-issued every 6 s; arrival is `WreckSalvageRangeMeters` (60 m). Any other order or STOP cancels the salvage (`CommanderOrderQueueService`), and a salvaging builder is not free for a build order (`CommanderBuildOrderService.IsBuilderAvailable`) |
+| Recycle and payout | `Core/CommanderWreckService.cs`, `Net/CommanderState.cs`, `Net/CommanderNet.cs` | on arrival the server credits `WreckSalvageRefundPercent` (0.20) of the wreck's price through `CommanderEconomyService.Credit` (`salvage: <label>` feed line + `Commander salvage:` log line) and adds a synced `CommanderSalvageEntry` at the wreck's position. Every peer clears its local wreck copy near that position with `Wreckage.Disintegrate()` (colliders, `BattlefieldGrid` obstacle, wreck list entry, debris puff) - the wreckage object is spawned locally on each peer and is not networked, so a server-only call would leave the client's wreck behind. One payout per wreck; a wreck with no known price is removed for nothing |
+| Base-game collector | `Units/CommanderWreckPatches.cs` | the base game's `WreckCollector.UpdateState` is parked for Commander-owned units (the M11-J pattern): it no longer drives a builder off on its own nor consumes a wreck before the player's order |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.Caps] WreckSalvageRefundPercent` (default 0.20, 0 or less disables salvage) and `[Balance.Construction] WreckSalvageRangeMeters` (interaction range, default 60 m) |
+| Feedback and schema | `Core/CommanderStateService.cs` (`RequestSalvageWreck` adds the `SALVAGE` order marker), `docs/ui/wargame-commands.md` | a SALVAGE marker at the click, a status line on completion, and "on a wreck = recycle it" in the builder right-click list |
+
+**Deviation from the plan above:** no synced *active* wreck list was added - the click position travels in the
+intent and the server matches its wreck by proximity - and the client's local wreck copy is cleared through the
+synced salvage entries instead of a wreck id. Protocol **16** (the intent and the `SalvagedWrecks` entries).
 
 Decisions and risks:
 
@@ -594,7 +600,7 @@ Decisions and risks:
   server pays.
 - **A builder right-click on a wreck is not a move**: it must win over the move order exactly as the ruin/repair
   right-clicks do, while a normal right-click elsewhere still moves.
-- **Protocol**: a new `SalvageWreck` intent and a synced wreck list; protocol **15**.
+- **Protocol**: a new `SalvageWreck` intent and the synced salvage entries; protocol **16** (as built).
 - **Risks to watch**: the wreck has no stable id in the base game (match by the mod's registry id, not transform
   equality alone); a wreck can decay through `MissionManager.wrecksDecayTime` or be collected by a base-game
   collector mid-drive; a client can see a wreck the server has already removed.

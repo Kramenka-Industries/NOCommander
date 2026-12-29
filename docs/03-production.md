@@ -243,7 +243,7 @@ without re-opening the panel. Ships follow the same rule for their launch point.
 launches one unit from the reserve (U17: an empty reserve ends the mode with the server's refusal), and the keyboard
 path is client-side only - no protocol change.
 
-### Wreckage salvage (planned M13, D51)
+### Wreckage salvage (M13, D51)
 
 Wreckage left by destroyed units can be recycled by a builder (CEV or jackknife): right-click a wreck with the
 builder selected, it drives there and recycles it, the wreck is removed through the base game's

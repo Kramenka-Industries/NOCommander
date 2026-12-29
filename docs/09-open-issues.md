@@ -47,15 +47,16 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O34 | A builder should be able to repair still-operational buildings too, like units | repair | **FIXED** (M11-V revision: the mod's own damage test decides, and the base game's repair is turned on for a prefab that never flagged itself repairable) |
 | O35 | Order-panel targets react to the left mouse button instead of the right one the schema names | input, schema | **FIXED** (M12-A: right click confirms an order target, ESC cancels, the same cell/hotkey toggles the pick off; also applied to the reinforce target and the trailer RELOCATE destination) |
 | O36 | The tactical map is outside the order path: right-click on the docked map never issues a move, the fullscreen map is not routed, a picked order cannot be pointed on the map, and a map right-click cannot attack an enemy icon | map, input | **FIXED** (M12-B: one map-cursor resolver fed to the pick modes, right-click routing for both maps incl. attacks on icons, the base game's map waypoints kept out) |
-| O37 | Left click on a tactical-map icon does not select into the Commander selection | map, selection | **FIXED** (M12-C: a left click on an icon selects it - Shift toggles, Ctrl takes the whole type - and an empty map click keeps the camera jump) |
+| O37 | Left click on a tactical-map icon does not select into the Commander selection | map, selection | **REMOVED** (M12-C shipped it, the owner asked to revert it after the play-test: selecting on the map got in the way of fast camera panning, so a map left click only moves the camera again) |
 | O38 | `B` is not a global build key (card-cell hotkey only, and the card is hidden with no selection) | hotkeys | **FIXED** (M12-D: `Keybinds/BuildMenu` is a real global binding checked in the overlay tick; the cell keeps the badge) |
 | O39 | The contextual row keeps three cells and silently drops the rest (DISBAND is always added before REPAIR/RESUPPLY/RELOCATE) | command card | **FIXED** (M12-D: the disabled DISBAND placeholder is gone, so REPAIR / RESUPPLY keep their slot) |
-| O40 | `Space` semantics differ from the schema text (tap/hold) and the contextual hotkeys were not documented | camera, docs | **OPEN** (plan M12-E; the contextual hotkeys are documented in M12-A) |
+| O40 | `Space` semantics differ from the schema text (tap/hold) and the contextual hotkeys were not documented | camera, docs | **FIXED** (M12-E: the code behaviour is kept and the schema states it exactly; contextual hotkeys documented in M12-A) |
 | O41 | `README.md` still advertises Air Command, Supply Heli, SAM sites, pinning, the road toggle and AI hand-back - all deleted in M6/M11 | docs | **OPEN** (plan M12-F) |
 | O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **OPEN** (plan M12-F) |
 | O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
 | O49 | The middle-button double click does not reset the view (pan and rotation stay) | camera, input | **FIXED** (M12-B revision: the double click was swallowed by the rotate-drag block; it now resets yaw and pitch to the standard perspective around the centre ground point) |
-| O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **OPEN** (plan M13) |
+| O50 | Remove selecting units on the tactical map again: it interferes with moving the camera quickly | map, selection | **FIXED** (M12-C removed: a map left click only moves the camera again; selection stays in the world and on the world markers) |
+| O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **FIXED** (M13: a builder right-clicked on a wreck drives there and recycles it through the game's own `Wreckage.Disintegrate()` for 20% of the unit price) |
 | O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **OPEN** (plan M14) |
 | O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
 | O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
@@ -959,7 +960,7 @@ to base-selected units) was still live.
 
 ---
 
-## O44 - Builder wreckage recycling (planned M13)
+## O44 - Builder wreckage recycling (M13)
 
 **Owner request:** "builder units can recycle and remove wreckage and return 20% of the unit price to the commander
 by doing so."
@@ -967,25 +968,34 @@ by doing so."
 **Expected:** a builder ordered onto a wreck drives there, removes it and credits the Commander with 20% of that
 unit's price; nothing is paid twice and no wreck or obstacle is left behind.
 
-**Today:** no mod code touches wreckage. The base game already has the pieces (verified in the 0.35.4 assembly):
+**Fixed in M13** (`Core/CommanderWreckService.cs`, `Units/CommanderWreckPatches.cs`,
+`Core/CommanderInputController.cs`, `Core/CommanderGameAccess.cs`, `Core/CommanderStateService.cs`,
+`Net/CommanderMessages.cs`, `Net/CommanderState.cs`, `Net/CommanderNet.cs`, `Core/CommanderSettings.cs`):
 
-- `Wreckage` (`MonoBehaviour`) adds itself to `MissionManager.listWrecks` in `Start` and is indexed by
-  `BattlefieldGrid.GetWrecksInRangeEnumerable`; `Wreckage.Disintegrate()` destroys its colliders, clears its
-  `BattlefieldGrid` obstacle and its `listWrecks` entry, and destroys the object after the `vehicleWreckDestroyed`
-  visual.
-- `GroundVehicle.SpawnWreckage()` instantiates the `GroundVehicle.wreckage` prefab and registers the grid obstacle;
-  `Wreckage` carries only `mass`/`debrisRB`, so the destroyed unit's definition and price must be captured when the
-  wreck is spawned.
-- `WreckCollector` is the base game's automatic collector: it searches within 1000 m, drives to a wreck, collects
-  it, returns to a `VehicleDepot` and calls `RewardWreckCollection` (0.1 per wreck of faction score, not cash). It
-  must not take a Commander builder off its orders or consume a wreck the player wants to salvage.
-- `MissionManager.wrecksDecayTime` / `wrecksMaxNumber` can remove wrecks independently, and building collapses spawn
-  wreckage too.
+- **Wreck registry** - a `GroundVehicle.SpawnWreckage` postfix notes the destroyed vehicle's definition and price
+  (the paid price remembered for a Commander unit, D35, otherwise the definition value through the cost rules), and
+  the wreck-list sweep registers every `Wreckage` in `MissionManager.listWrecks` and matches it to that note by
+  position (the wreck object appears a moment after the spawn call). Records are dropped when a wreck decays or is
+  collected.
+- **Salvage order** - right-click with a builder on a wreck sends the `SalvageWreck` intent (builder id + the
+  clicked wreck's world position; the server matches its own wreck nearest to that point, because a `Wreckage` has
+  no network id). The server clears what the builder was doing and drives it to the wreck, re-issuing the move
+  every 6 s; arrival is `[Balance.Construction] WreckSalvageRangeMeters` (default 60 m).
+- **Recycle and payout** - on arrival the server credits `[Balance.Caps] WreckSalvageRefundPercent` (default 0.20)
+  of the wreck's price through the one credit door (`salvage: <label>` feed line plus a `Commander salvage:` log
+  line) and adds a synced `CommanderSalvageEntry` at the wreck's position. Every peer, the server included, calls
+  the base game's `Wreckage.Disintegrate()` on its own wreck copy near that position - the wreckage object is
+  spawned locally on each peer and is not networked, so a server-only call would leave the client's wreck and its
+  obstacle behind. One payout per wreck (the record is consumed before the entry is synced); a wreck with no known
+  price is removed for nothing.
+- **Base collector** - the base game's `WreckCollector.UpdateState` is parked for Commander-owned units (M11-J's
+  pattern), so it neither drives a builder off nor collects a wreck before the player's order.
+- **Protocol 16** for the intent and the synced salvage entries; a `SALVAGE` confirmation marker is drawn at the
+  click; the schema lists "right click with a builder on a wreck = recycle it".
 
-**Work (M13):** the `SalvageWreck` order and synced wreck id, the refund at `[Balance.Caps] WreckSalvageRefundPercent`
-(default 0.20), removal through `Wreckage.Disintegrate()`, the feed/log line, parking the base collector for
-Commander builders, and the schema update. The full plan is in
-[08-implementation-plan.md](08-implementation-plan.md#m13-planned---builder-wreckage-recycling-o44).
+**Deviation from the M13 plan:** no synced *active* wreck list was added (the click position is sent instead and
+the server matches its wreck by proximity), and the client's local wreck copy is cleared through the synced
+salvage entries rather than a wreck id.
 
 ---
 
@@ -1095,6 +1105,20 @@ touched the pitch (a birds-eye toggle), never the pan/yaw, so even when it fired
 
 ---
 
+## O50 - Map selection removed again
+
+**Owner report:** "Remove selecting units on the map again, it interferes with moving the camera quickly."
+
+**Done (M12-C removed):** the tactical-map left click is the camera jump again and nothing else - the icon lookup
+(`CommanderGameAccess.TryGetSelectableAtMapCursor`), the `SelectUnitsOfTypeOnMap` variant and the map-icon click
+handling in `CommanderTacticalMapService.Tick` are deleted, and the base game's `DynamicMap.SelectFromMap` /
+`UnitMapIcon.ClickIcon` paths are left alone as they were before M12-C (so the base game's own icon highlight still
+works, the mod just does not read it). Units are selected in the 3D world (click, box-select, Shift/Ctrl, Tab, control
+groups), the tactical map is a navigation and order surface: left click moves the camera, right click issues the
+order (M12-B).
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -1110,10 +1134,10 @@ planned in [08-implementation-plan.md](08-implementation-plan.md) (M12-A..M12-F)
 | O36 | The **fullscreen** map (`M`) was not routed through the Commander order path at all: `HandleMapSecondaryClick` required `tacticalMapService.IsOpen`, and the base game's own `DynamicMap.MapControls` (select / jump / waypoint `GetMouseButtonDown(1)` path) handled the clicks instead | `CommanderTacticalMapService.IsCursorOnMap` (docked + fullscreen), `CommanderTacticalMapControlsPatch` (base waypoint path blocked) | **M12-B done** |
 | O36 | A **picked order could not be pointed on the map**: the guard returned before the pick branches, and the confirms only raycast the world | pick branches now run first; `CommanderGameAccess.TryResolveOrderPoint` projects the map cursor for the order target, the reinforce target and the trailer relocation; the ghosts follow the map cursor too | **M12-B done** |
 | O36 | Right click on the map only projected a **move**: a hostile icon under the map cursor could not be attacked from the map | `CommanderGameAccess.TryGetHostileAtMapCursor` (visible map icons of units hostile to the local HQ, nearest first) -> `TryIssueAttackUnitOrder`, else `TryIssueMapMoveOrder` | **M12-B done** |
-| O37 | Left click on a map icon did not select: the base game's `UnitMapIcon.ClickIcon` / `DynamicMap.SelectFromMap` selected the base-game icon only, nothing called `CommanderSelectionService.SelectUnit`; the map's left click is the camera jump | `CommanderTacticalMapService.Tick` (`cameraJumpTracker`) now routes an icon click into `SelectUnit` / `SelectUnitsOfTypeOnMap`; the base select paths are skipped while the docked map is open | **M12-C done** |
+| O37 | Left click on a map icon did not select; M12-C added it, then the owner asked for it to be removed again (O50) | the map left click is the camera jump only - selection happens in the world and via the world markers (FOLLOW/CENTER/POV strip under the map stays) | **M12-C removed (O50)** |
 | O38 | `B` (BUILD) was not global: the hard-coded `B` badge lived on the card's BUILD cell, shown only for a selected builder, and the card is hidden with no selection (U14 says "BUILD is a global `B`") | `Keybinds/BuildMenu` (default `B`) handled in `CommanderOverlayUi.TickBuildKey`; the cell keeps the badge and does not fire it | **M12-D done** |
 | O39 | The contextual row caps at three cells and `AddDisbandCell` always added one (even disabled, before REPAIR / RESUPPLY / RELOCATE), so a fourth cell was silently invisible | `AddDisbandCell` returns when the unit cannot be disbanded; the three-slot order (BUILD, RADAR, DISBAND, then REPAIR / RESUPPLY / RELOCATE while a slot is free) is documented | **M12-D done** |
-| O40 | `Space` does not match the schema: a tap jumps to the last alert when one exists (else centres) and a hold >= 0.45 s jumps too (only toggling follow when there is no alert) | `CommanderCameraFollowService.HandleSpaceShortcut`, `TryJumpToLastAlert` | M12-E |
+| O40 | `Space` did not match the schema: a tap jumps to the last alert when one exists (else centres) and a hold >= 0.45 s jumps too (only toggling follow when there is no alert) | the code behaviour is kept; `docs/ui/wargame-commands.md` now states tap/hold exactly | **M12-E done** |
 | O40 | The authoritative schema listed only the console orders; the contextual-row hotkeys (`B`, `C`, `P`, `T`, `G`) and the pick-mode buttons were undocumented | `CommanderCommandCard` badges vs `docs/ui/wargame-commands.md` | **M12-A (docs)** |
 | O41 | `README.md` advertises deleted systems: Air Command (missions, loadouts, in-progress editing), Supply Heli, the SAM-site builder ("Experimental"), pinning, the road toggle, AI hand-back, radar coverage, aircraft reserve/refund | root `README.md` vs M6 (D17, D33) and M11-G | M12-F |
 | O42 | Stale statements: the schema cross-check table still says ATTACK "OPEN O5", FIRE POS "broken OPEN O3", REVERSE "OPEN O8" and lists "hover unit + wheel = follow zoom" as done; `08` references `UI/CommanderMinimap.cs` (deleted in U5) and several "LMB send"/"left click sends" lines; `ui/commander-ui-design.md` U15 still lists the wheel-follow and U16 the left-click reinforce discipline | `docs/09-open-issues.md` cross-check table, `docs/08-implementation-plan.md`, `docs/ui/commander-ui-design.md` | M12-F |
@@ -1147,7 +1171,7 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
-camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35, O36 fixed; O37-O43 planned as
-M12-C..M12-F) followed the play-tests after M11-J/M11-K. The builder wreckage recycling request (O44) is planned as
-M13, the rapid reinforcement placement request (O45) as M14, the trailer/container towing feature (O48) as M15, and
-the REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.
+camera-angle revision (O33), the M11-V revision (O34), the schema audit M12 (O35, O36 fixed; O37 reverted as O50, O38,
+O39 fixed, O40 fixed) and the builder wreckage recycling M13 (O44, delivered) followed the play-tests after M11-J/M11-K.
+The rapid reinforcement placement request (O45) is planned as M14, the trailer/container towing feature (O48) as M15,
+and the REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.

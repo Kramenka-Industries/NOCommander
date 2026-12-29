@@ -280,45 +280,6 @@ internal sealed class CommanderSelectionService
         return true;
     }
 
-    /// <summary>
-    /// Ctrl+left click on a tactical-map icon (M12-C, O37): every friendly unit of the same type on the map. The map
-    /// icons are the whole faction's picture, so unlike the screen-scoped world selection this is not limited to what
-    /// the camera sees.
-    /// </summary>
-    internal void SelectUnitsOfTypeOnMap(Unit reference)
-    {
-        FactionHQ? localHq = CommanderGameAccess.GetLocalHq();
-        if (localHq == null || localHq.factionUnits == null || reference == null)
-        {
-            return;
-        }
-
-        string key = CommanderGameAccess.GetDefinitionKey(reference.definition);
-        if (key.Length == 0)
-        {
-            return;
-        }
-
-        DeselectAll();
-        foreach (PersistentID unitId in localHq.factionUnits)
-        {
-            if (!unitId.TryGetUnit(out Unit unit) || unit == null || unit.disabled)
-            {
-                continue;
-            }
-
-            if (!CommanderGameAccess.ShouldAllowCommanderSelection(unit, localHq)
-                || !string.Equals(CommanderGameAccess.GetDefinitionKey(unit.definition), key, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            SelectUnit(unit, true);
-        }
-
-        CommanderCameraFollowService.Instance?.CenterOnSelectionIfFollowing();
-    }
-
     /// <summary>The first selected unit that can build (CEV / jackknife), for right-click reassignment (UI-3).</summary>
     internal bool TryGetSelectedBuilder(out Unit builder)
     {
