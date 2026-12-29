@@ -23,8 +23,16 @@ namespace NuclearOptionCommander;
 /// </summary>
 internal static class CommanderPairedSpawnService
 {
-    /// <summary>How far beside the payload the hauler appears, so the two do not overlap on the apron.</summary>
-    private const float HaulerSpawnOffsetMeters = 14f;
+    /// <summary>
+    /// How far in front of the depot gate the hauler appears (owner report after the M15 play-test: spawning it
+    /// beside the payload put it in the same spot as the trailer, so physics flung it away and flipped it). 36 m is
+    /// past the 25 m the depot itself pushes a freshly spawned vehicle out to (<c>VehicleDepot.MoveVehicleFromDepot</c>),
+    /// so the two can never collide while they are being ejected.
+    /// </summary>
+    private const float HaulerDepotFrontMeters = 36f;
+
+    /// <summary>At least this far beyond the payload along the depot's exit rail, so the two never overlap.</summary>
+    private const float HaulerBeyondPayloadMeters = 12f;
 
     /// <summary>How far off the payload the pair is driven when no destination was given (clear of the depot).</summary>
     private const float ClearApronDistanceMeters = 45f;
@@ -39,7 +47,7 @@ internal static class CommanderPairedSpawnService
     /// Does nothing and returns false when the payload is not a trailer or container, or when no hauler definition
     /// exists for its class (the payload then stays free on the apron, as before).
     /// </summary>
-    internal static bool TryPairSpawnedUnit(FactionHQ? hq, Unit? payload, GlobalPosition? destination)
+    internal static bool TryPairSpawnedUnit(FactionHQ? hq, Unit? payload, GlobalPosition? destination, VehicleDepot? depot = null)
     {
         if (hq == null || payload == null || payload.disabled || payload is not GroundVehicle payloadVehicle)
         {
@@ -67,8 +75,7 @@ internal static class CommanderPairedSpawnService
         }
 
         Vector3 payloadPosition = payloadVehicle.transform.position;
-        Vector3 side = Quaternion.Euler(0f, payloadVehicle.transform.eulerAngles.y, 0f) * Vector3.right;
-        Vector3 localPosition = payloadPosition + side * HaulerSpawnOffsetMeters;
+        ComputeHaulerSpawn(depot, payloadPosition, out Vector3 localPosition, out Quaternion rotation);
         Vector3 groundPosition = localPosition;
         if (Physics.Raycast(
                 localPosition + Vector3.up * 250f,
@@ -84,7 +91,7 @@ internal static class CommanderPairedSpawnService
         GroundVehicle? hauler = spawner.SpawnVehicle(
             haulerDefinition.unitPrefab,
             (groundPosition + Vector3.up * haulerDefinition.spawnOffset.y).ToGlobalPosition(),
-            payloadVehicle.transform.rotation,
+            rotation,
             Vector3.zero,
             hq,
             string.Empty,
@@ -112,6 +119,33 @@ internal static class CommanderPairedSpawnService
             $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} spawned on the "
             + $"{CommanderGameAccess.GetUnitLabel(hauler)} and carried to the destination.");
         return true;
+    }
+
+    /// <summary>
+    /// Where the hauler appears (owner report after the M15 play-test: beside the payload it landed in the same
+    /// spot as the trailer and was flung away and flipped). The hauler spawns **in front of the vehicle depot**, on
+    /// the exit rail: at the depot's own gate transform plus <see cref="HaulerDepotFrontMeters"/> along the rail,
+    /// or further out when the payload already sits that far along, yawed the way the depot ejects vehicles. Without
+    /// a depot (a starting force spawned elsewhere) the point is a clear spot beside the payload.
+    /// </summary>
+    private static void ComputeHaulerSpawn(VehicleDepot? depot, Vector3 payloadPosition, out Vector3 localPosition, out Quaternion rotation)
+    {
+        Transform? spawnTransform = depot != null ? CommanderGameAccess.GetDepotSpawnTransform(depot) : null;
+        if (spawnTransform != null)
+        {
+            Vector3 forward = spawnTransform.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.01f ? forward.normalized : Vector3.forward;
+            float payloadAhead = Vector3.Dot(payloadPosition - spawnTransform.position, forward);
+            float ahead = Mathf.Max(HaulerDepotFrontMeters, payloadAhead + HaulerBeyondPayloadMeters);
+            localPosition = spawnTransform.position + forward * ahead;
+            rotation = Quaternion.Euler(0f, spawnTransform.eulerAngles.y, 0f);
+            return;
+        }
+
+        Vector3 side = Quaternion.Euler(0f, 0f, 0f) * Vector3.right;
+        localPosition = payloadPosition + side * HaulerDepotFrontMeters;
+        rotation = Quaternion.Euler(0f, 0f, 0f);
     }
 
     /// <summary>A point beside the payload and clear of the depot, so a plain dispense does not leave the pair parked.</summary>

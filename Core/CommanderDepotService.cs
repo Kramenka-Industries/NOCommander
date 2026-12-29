@@ -418,7 +418,8 @@ internal static class CommanderDepotService
                 bool paired = CommanderPairedSpawnService.TryPairSpawnedUnit(
                     request.Hq,
                     spawned,
-                    request.HasDestination ? request.Destination : (GlobalPosition?)null);
+                    request.HasDestination ? request.Destination : (GlobalPosition?)null,
+                    request.Depot);
 
                 if (request.HasDestination && !paired)
                 {

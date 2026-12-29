@@ -1135,6 +1135,20 @@ container were spawned without a hauler. Two causes, both fixed:
   RELOCATE cell (the manual LOAD cell keeps its 300 m reach), so a payload that exists without a hauler - a
   mission-placed one, or one just unloaded - can always be moved again.
 
+**Second revision after the play-test (the spawned tractor could not be ordered and was flung away):**
+
+- **The hauler is the player's unit from the start.** It was already Commander-owned, but `ShouldAllowCommanderMove`
+  filtered a *reserved* hauler out, so any order on it was refused while the paired-spawn carry job drove it (and
+  the destination patch blocked its `SetDestination`). Now a reserved hauler is commandable: a player order takes it
+  over - `CommanderOrderQueueService.TryQueueOrders` calls `CommanderMobileEmplacementService.ReleaseForPlayerOrder`,
+  which drops the haul, sets the payload down where the hauler stands and releases the hold, then the order is
+  queued like any other. A hauler merely waiting with a payload (the manual `LOAD`'s `Carried` stage) keeps its
+  payload and is driven normally.
+- **The hauler spawns in front of the depot**, not beside the payload: `ComputeHaulerSpawn` uses the depot's own gate
+  transform, `36 m` along the exit rail (past the 25 m the depot pushes a fresh spawn out to) or further out when the
+  payload already sits that far, yawed the way the depot ejects vehicles and snapped to the ground. Spawning it next
+  to the payload put it in the same spot as the trailer, so physics flung it away and flipped it.
+
 **Deviation from the plan:** the payload's road/direct-path handling while carried was not changed (the payload is
 removed while carried, so only the hauler travels), and the reserve panel does not add a class label beyond the
 selection card's `Trailer` / `Container` category.

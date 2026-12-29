@@ -790,8 +790,10 @@ Consequences:
   gained an optional destination and a `Carried` stage behind the `LOAD` / `UNLOAD` contextual cell. No protocol
   change. **Revision after the play-test:** a paired spawn puts the payload on its hauler at once (towed / carried
   from the moment it exists, not after a load cycle on the apron), the hauler definition falls back to every loaded
-  `VehicleDefinition` when the faction roster has none, and RELOCATE brings in the nearest matching hauler from
-  anywhere (the manual LOAD keeps its 300 m reach).
+  `VehicleDefinition` when the faction roster has none, RELOCATE brings in the nearest matching hauler from
+  anywhere (the manual LOAD keeps its 300 m reach), the hauler spawns **in front of the depot** (not beside the
+  payload, where physics flung it away and flipped it) and it is commandable: a player order releases the haul and
+  sets the payload down.
 
 ### D54 - REVERSE is a real backing drive
 

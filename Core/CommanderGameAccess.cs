@@ -702,9 +702,11 @@ internal static class CommanderGameAccess
     /// </summary>
     internal static bool ShouldAllowCommanderMove(Unit? unit, FactionHQ? hq)
     {
+        // A hauler the towing service is driving (a paired spawn carry, a RELOCATE) is still the player's unit: a
+        // player order takes it over and the haul is released (M15 revision, owner report: the spawned tractor could
+        // not be ordered anywhere).
         return IsFriendlyUnit(unit, hq)
-            && (unit is GroundVehicle || unit is Ship)
-            && !CommanderMobileEmplacementService.IsReservedHauler(unit);
+            && (unit is GroundVehicle || unit is Ship);
     }
 
     internal static bool IsFriendlyDepot(VehicleDepot? depot)

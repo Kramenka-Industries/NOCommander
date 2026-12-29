@@ -183,6 +183,10 @@ internal static class CommanderOrderQueueService
             // the disband service sees a retasked unit and drops its entry as well.
             CommanderDisbandService.CancelDisband(unitId);
 
+            // A hauler the towing service is driving takes the player's order instead (M15 revision): the haul is
+            // released and the payload set down where the hauler is, so the hauler answers the order like any unit.
+            CommanderMobileEmplacementService.Instance?.ReleaseForPlayerOrder(unitId);
+
             if (!unitScratch.Contains(unit))
             {
                 unitScratch.Add(unit);

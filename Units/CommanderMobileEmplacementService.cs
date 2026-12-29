@@ -180,6 +180,53 @@ internal sealed class CommanderMobileEmplacementService
         return hauler is GroundVehicle vehicle && IsWaitingWithPayload(vehicle);
     }
 
+    /// <summary>
+    /// A player order was given to a hauler the towing service is driving (M15 revision, owner report: the tractor a
+    /// paired spawn brought in could not be ordered anywhere): the haul is released and the payload, if it was being
+    /// carried, is set down where the hauler stands. A hauler that merely waits with a payload (the manual LOAD's
+    /// `Carried` stage) is already the player's to drive and keeps its payload. Returns true when a haul was
+    /// released.
+    /// </summary>
+    internal bool ReleaseForPlayerOrder(uint unitId)
+    {
+        if (unitId == 0u)
+        {
+            return false;
+        }
+
+        for (int i = jobs.Count - 1; i >= 0; i--)
+        {
+            RelocationJob job = jobs[i];
+            if (job.Tractor == null || job.Tractor.persistentID.Id != unitId)
+            {
+                continue;
+            }
+
+            if (job.Stage == RelocationStage.Carried)
+            {
+                // Loaded by hand and waiting for the player: the order just drives it, payload and all.
+                return false;
+            }
+
+            if (job.TrailerRemoved)
+            {
+                RestoreTrailer(job, job.GetSafeRestorePosition());
+            }
+
+            if (job.Tractor != null && !job.Tractor.disabled)
+            {
+                CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
+            }
+
+            reservedHaulers.Remove(job.Tractor!);
+            jobs.RemoveAt(i);
+            SetStatus("The haul was cancelled; the payload was set down where the hauler stood.");
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>True when a matching payload stands within the hauler's reach and can be loaded right now.</summary>
     internal bool HasMatchingPayloadInReach(Unit? hauler)
     {
