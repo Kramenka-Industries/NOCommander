@@ -71,6 +71,8 @@ mission factory's `TASK FACTORY` / `RELEASE` switch (O27).
 - **Right click with a builder on a damaged friendly structure** = repair it: the builder drives there and the base
   game's own repair tick (one pass every five seconds) repairs it slowly (O31, O34). Any friendly structure that still
   stands counts, whether or not the base game marks its prefab repairable.
+- **Right click with a builder on a wreckage** = recycle it: the builder drives to the wreck, removes it and
+  returns 20% of that unit's price to the Commander (planned M13, O44, D51).
 - **Right-drag** = set facing ; units pivot around the drag origin.
 - **Hovering an enemy** with the cursor shows the **line of fire**:
   - Red targeting icon = you *cannot* shoot (invalid target / out of range / no line of sight / ineffective penetration), with text explaining why.

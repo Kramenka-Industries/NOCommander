@@ -54,6 +54,7 @@ synced state model and its transport come first, because every later service is 
 | M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | planned | Docs promise a global `B` and the row drops a fourth cell | D41 |
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
+| M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | planned | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -554,6 +555,43 @@ schema, because the alert jump is the more valuable use and there is no alert mo
   lines, the U15 wheel-follow bullet, the U16 reinforce click discipline);
 - play-test check for O43: middle button in the world and over the HUD opens nothing, the base game's own map key and
   hold bindings do not react to it.
+
+## M13 planned - builder wreckage recycling (O44)
+
+The owner asked for a salvage sink: "builder units can recycle and remove wreckage and return 20% of the unit price
+to the commander by doing so." It is the same right-click-on-the-thing builder order as the M11-U/M11-V rebuild and
+repair right-clicks, with a wallet payout instead of a build or repair.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Wreck registry | `Core/CommanderWreckService.cs` (new), `Core/CommanderGameAccess.cs` | the base game keeps every wreck in `MissionManager.listWrecks` and answers `BattlefieldGrid.GetWrecksInRangeEnumerable`; a `Wreckage` carries only its `mass` and `debrisRB`, no unit id or price. A postfix on `GroundVehicle.SpawnWreckage` (and the building collapse path if it spawns the same `Wreckage`) records the destroyed unit's definition and price against the new wreck, and the entry is pruned when the wreck decays or is removed |
+| Salvage order | `Core/CommanderWreckService.cs`, `Core/CommanderInputController.cs`, `Core/CommanderStateService.cs`, `Net/CommanderMessages.cs` | right click with a builder on a wreck sends that builder to it, a `SalvageWreck` intent carrying the builder id and the mod-assigned synced wreck id (server-authoritative, D2). The builder drives like the repair order, one stable approach point, and any other order or a new right-click cancels it. Wrecks need a mod-side id mapped to the local `Wreckage`, because the base object has no network identity |
+| Recycle and refund | `Core/CommanderWreckService.cs`, `Core/CommanderEconomyService.cs`, `Core/CommanderStateService.cs` | on arrival the server calls `Wreckage.Disintegrate()` (destroys the colliders, removes the `BattlefieldGrid` obstacle, drops the wreck from `MissionManager.listWrecks` and leaves the base game's debris puff) and credits `WreckSalvageRefundPercent` (default 0.20) of the wreck's unit price to the Commander wallet through the one credit door, so the cash-flow feed line (D21) and the recycle log line are emitted. The price is the recorded price paid for a Commander-owned unit (D35), otherwise the definition's `value`. One payout per wreck, no payout if the wreck is already gone or priced at 0 |
+| Base-game collector | `Core/CommanderWreckService.cs`, `Units/CommanderWreckPatches.cs` (new) | the base game's `WreckCollector` component auto-searches wrecks within 1000 m and rewards faction score at a depot; for a Commander-owned builder it is parked the same way the artillery AI was parked in M11-J, so a builder never drives off on its own and a wreck is not silently collected before the player's order |
+| Settings | `Core/CommanderSettings.cs` | `[Balance.Caps] WreckSalvageRefundPercent` (default 0.20, 0 or less disables) and `[Balance.Construction] WreckSalvageRangeMeters` (interaction range, default 60 m) |
+| Feedback and schema | `Core/CommanderOrderMarkerService.cs`, `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs`, `docs/ui/wargame-commands.md` | a SALVAGE marker on the wreck, the selection card status line, and the builder right-click list in the schema gains "on a wreck = recycle it" |
+
+Decisions and risks:
+
+- **Scope**: player and enemy vehicle wrecks first; building wreckage follows if it is the same `Wreckage` object,
+  otherwise the registry has no price for it and it is only removed. Ordinary scenery is never a target.
+- **The price is remembered, not guessed from the wreck mesh**: a Commander unit uses the price paid recorded under
+  D35/D16; anything else falls back to the unit definition's `value`.
+- **It is not a kill**: salvaging a wreck does not touch the kill-reward hook, caps, ownership or score; the
+  destroyed unit left those when it died.
+- **No double salvage**: the registry entry is consumed when the order starts or the wreck disappears, and only the
+  server pays.
+- **A builder right-click on a wreck is not a move**: it must win over the move order exactly as the ruin/repair
+  right-clicks do, while a normal right-click elsewhere still moves.
+- **Protocol**: a new `SalvageWreck` intent and a synced wreck list; protocol **15**.
+- **Risks to watch**: the wreck has no stable id in the base game (match by the mod's registry id, not transform
+  equality alone); a wreck can decay through `MissionManager.wrecksDecayTime` or be collected by a base-game
+  collector mid-drive; a client can see a wreck the server has already removed.
+
+Acceptance (in game): select a CEV, right-click a vehicle wreck: it drives there, the wreck is removed and the
+wallet gains 20% of the wreck's price with a `salvage` feed line and log line; a second click on the same spot pays
+nothing; the obstacle is gone from the path afterwards; a new move order cancels the salvage; host and client agree.
+A base-game `WreckCollector` no longer sends a Commander builder off on its own.
 
 ## M11-T..M11-W delivered - the artillery arc, the builder right-clicks and the mouse contract (O29-O32)
 

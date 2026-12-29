@@ -35,6 +35,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (the first click waits 0.8 s for a second one; double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
 | D49 | Own factories are clickable, reinforcements travel by FAST ATTACK | A Commander-controlled factory (own or tasked) is selectable and marked so its `PAUSE` / `RESUME` switch is reachable; a unit dispensed by the reinforce menu is sent to its point with a FAST ATTACK order, a plain destination only as the fallback |
 | D50 | The mouse contract | Left selects, deselects and works the menus; right issues orders to units on the map; the middle button is camera only (drag rotates, double click resets to the birds-eye view) and never selects or opens a menu; the wheel scrolls, and with the tilt modifier tilts the camera - it never selects a unit. Builder right-clicks: a ruin rebuilds it, a damaged structure repairs it. Artillery lobs 45 degrees or more on ATTACK too |
+| D51 | Wreckage salvage | Builder units can recycle a wreck they are ordered to, removing it and returning 20% of the unit's price to the Commander |
 
 ## Decisions in detail
 
@@ -701,6 +702,26 @@ Consequences:
   turret's elevation limit is raised to 89 degrees and its firing cones are widened (exclusion cones kept) so the
   arc is actually laid and the piece still fires; a piece that arrives at the end of an ATTACK keeps engaging from
   where it stands instead of silently holding fire.
+
+### D51 - Builder wreckage recycling returns 20% of the price
+
+> "builder units can recycle and remove wreckage and return 20% of the unit price to the commander by doing so."
+
+Consequences:
+
+- **A builder right-click on a wreck is a salvage order**: the builder drives there, recycles the wreck on arrival
+  and the wreck is removed with the base game's own `Wreckage.Disintegrate()`, so its obstacle leaves the
+  `BattlefieldGrid` and no wreck remains.
+- **The refund is 20%** of the unit price, `[Balance.Caps] WreckSalvageRefundPercent` (default 0.20): the
+  recorded price paid for a Commander-owned unit where known (D35), otherwise the definition's `value`. The payout
+  goes through the Commander wallet's credit door, so the cash-flow feed records it (D21) and it emits a log line.
+  One payout per wreck, nothing if the wreck is already gone; destruction itself still refunds nothing (D16).
+- **Only builders salvage**: CEV/jackknife, the same units the build and repair right-clicks accept (D28); the
+  base-game `WreckCollector` is parked for Commander-owned builders so it does not take them off their orders or
+  consume a wreck first.
+- **Not a kill, not a cap event**: the destroyed unit already left the ownership registry; salvaging its wreck does
+  not touch kill rewards, caps or score.
+- Planned as milestone **M13** (O44).
 
 ## Deletion policy
 

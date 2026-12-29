@@ -188,6 +188,21 @@ Verified in the 0.35.4 assemblies and asset data:
 - **Earthworks**: the assets contain `Emplacement1_23mm`-style emplacements and a `HullDown2` / `hullDown`-style
   hull-down object, which is the Jackknife's build role under D15.
 
+## Wreckage and wreck collection
+
+- **`Wreckage`** (`MonoBehaviour`) is a wrecked vehicle: it adds itself to `MissionManager.listWrecks` in `Start` and
+  is indexed by `BattlefieldGrid.GetWrecksInRangeEnumerable(pos, range)`. It carries only `mass` and `debrisRB` (no
+  unit id or price). `Wreckage.Disintegrate()` destroys its colliders, removes its `BattlefieldGrid` obstacle and its
+  `MissionManager.listWrecks` entry, spawns the `GameAssets.vehicleWreckDestroyed` puff for 10 s and destroys the
+  object after 1 s. `MissionManager.wrecksDecayTime` / `wrecksMaxNumber` can also despawn wrecks over time.
+- **Spawning**: `GroundVehicle.SpawnWreckage()` instantiates the vehicle's `wreckage` prefab at its position and
+  registers a grid `Obstacle`; `GroundVehicle.WreckAndRemove` calls it 5 s after the unit is disabled. Building
+  collapses also spawn wreckage.
+- **`WreckCollector`** is the base game's automatic collector component: it searches within 1000 m (`FindWreck`),
+  drives the attached unit to a wreck, collects it (`CollectWreck`, +1000 kg on the carrier) and disintegrates it,
+  then returns to the nearest `VehicleDepot` and calls `RewardWreckCollection` - 0.1 per wreck of **faction score**
+  via `FactionHQ.AddScore`, not money. It is a per-unit component, started in `WreckCollector_OnInitialize`.
+
 ## Warheads and nuclear launchers
 
 - A faction's warhead total is `FactionHQ.GetWarheadStockpile()` / `AddWarheadStockpile(n)` with

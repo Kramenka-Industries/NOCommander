@@ -128,6 +128,13 @@ factories, and nothing if the unit dies on the way.
 
 The amount paid is stored per produced unit (D35), so the refund is exact even when multipliers change later.
 
+### 5. Wreckage salvage (planned M13, D51)
+
+A builder ordered onto a wreck recycles and removes it, crediting the Commander with **20% of the unit's price**
+(`WreckSalvageRefundPercent`, default 0.20). The price is the recorded price paid when the wreck belonged to a
+Commander unit, otherwise the unit definition's `value`. One payout per wreck; the credit emits a cash-flow feed
+line like every other wallet change.
+
 ## Spending
 
 | Sink | Charged when | Notes |
@@ -142,7 +149,7 @@ The amount paid is stored per produced unit (D35), so the refund is exact even w
 Rules:
 
 - Nothing may be purchased **without** a prior production order: no instant spawns, no "buy and place".
-- Refunds happen only for disband (50%) and for game-side spawn failures (100%).
+- Refunds happen only for disband (50%), wreckage salvage (20%, planned M13) and game-side spawn failures (100%).
 - Destroyed factories do not refund; that is the point of building them.
 
 ## Caps (D12)
@@ -204,6 +211,7 @@ StartingForce             = HLT-E,Truck2-L,6x6_1_AA,6x6_1_AT   # D30
 ProductionCostMultiplier  = 1.0
 ProductionTimeMultiplier  = 1.0
 DisbandRefundPercent      = 0.5        # D16 (M4)
+WreckSalvageRefundPercent = 0.20       # D51 (M13)
 ReserveCap                = 20         # D12 (M3)
 ActiveUnitCap             = 150        # D12 (M3)
 BuildingCap               = 100        # D12 (M3)

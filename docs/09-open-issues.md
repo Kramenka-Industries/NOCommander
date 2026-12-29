@@ -54,6 +54,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O41 | `README.md` still advertises Air Command, Supply Heli, SAM sites, pinning, the road toggle and AI hand-back - all deleted in M6/M11 | docs | **OPEN** (plan M12-F) |
 | O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **OPEN** (plan M12-F) |
 | O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
+| O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **OPEN** (plan M13) |
 
 ---
 
@@ -953,6 +954,36 @@ to base-selected units) was still live.
 
 ---
 
+## O44 - Builder wreckage recycling (planned M13)
+
+**Owner request:** "builder units can recycle and remove wreckage and return 20% of the unit price to the commander
+by doing so."
+
+**Expected:** a builder ordered onto a wreck drives there, removes it and credits the Commander with 20% of that
+unit's price; nothing is paid twice and no wreck or obstacle is left behind.
+
+**Today:** no mod code touches wreckage. The base game already has the pieces (verified in the 0.35.4 assembly):
+
+- `Wreckage` (`MonoBehaviour`) adds itself to `MissionManager.listWrecks` in `Start` and is indexed by
+  `BattlefieldGrid.GetWrecksInRangeEnumerable`; `Wreckage.Disintegrate()` destroys its colliders, clears its
+  `BattlefieldGrid` obstacle and its `listWrecks` entry, and destroys the object after the `vehicleWreckDestroyed`
+  visual.
+- `GroundVehicle.SpawnWreckage()` instantiates the `GroundVehicle.wreckage` prefab and registers the grid obstacle;
+  `Wreckage` carries only `mass`/`debrisRB`, so the destroyed unit's definition and price must be captured when the
+  wreck is spawned.
+- `WreckCollector` is the base game's automatic collector: it searches within 1000 m, drives to a wreck, collects
+  it, returns to a `VehicleDepot` and calls `RewardWreckCollection` (0.1 per wreck of faction score, not cash). It
+  must not take a Commander builder off its orders or consume a wreck the player wants to salvage.
+- `MissionManager.wrecksDecayTime` / `wrecksMaxNumber` can remove wrecks independently, and building collapses spawn
+  wreckage too.
+
+**Work (M13):** the `SalvageWreck` order and synced wreck id, the refund at `[Balance.Caps] WreckSalvageRefundPercent`
+(default 0.20), removal through `Wreckage.Disintegrate()`, the feed/log line, parking the base collector for
+Commander builders, and the schema update. The full plan is in
+[08-implementation-plan.md](08-implementation-plan.md#m13-planned---builder-wreckage-recycling-o44).
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -1006,4 +1037,5 @@ Every schema item and every owner report (O1-O32) is delivered: M11 is complete,
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
 camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35, O36 fixed; O37-O43 planned as
-M12-C..M12-F) followed the play-tests after M11-J/M11-K.
+M12-C..M12-F) followed the play-tests after M11-J/M11-K. The builder wreckage recycling request (O44) is planned as
+M13.

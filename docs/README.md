@@ -62,6 +62,7 @@ after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK
 attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click,
 the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered
 in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
+**M13 is planned**: builder units recycle and remove wreckage for 20% of the wrecked unit's price (O44, D51).
 
 | Document | Purpose |
 | --- | --- |

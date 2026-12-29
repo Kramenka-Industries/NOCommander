@@ -207,6 +207,15 @@ way, nothing is paid.
   vehicle makes it leave a wreck plus a `BattlefieldGrid` obstacle after 5 s, which would block the depot. A
   recycle leaves nothing behind.
 
+### Wreckage salvage (planned M13, D51)
+
+Wreckage left by destroyed units can be recycled by a builder (CEV or jackknife): right-click a wreck with the
+builder selected, it drives there and recycles it, the wreck is removed through the base game's
+`Wreckage.Disintegrate()` (which also clears its `BattlefieldGrid` obstacle) and the Commander receives **20% of
+that unit's price** (the recorded price paid for a Commander-owned unit, otherwise the definition's `value`). The
+base game's automatic `WreckCollector` is parked for Commander builders so it does not send them off or consume a
+wreck first. One payout per wreck. See O44 and M13.
+
 ## Preconditions: nuclear launchers (D31)
 
 A nuclear-capable launcher is produced like any other unit, with one extra condition:
