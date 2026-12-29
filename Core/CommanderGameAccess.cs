@@ -452,9 +452,11 @@ internal static class CommanderGameAccess
 
     /// <summary>
     /// The damaged friendly structure under a screen point (M11-V, right-click a builder on a friendly unit): the
-    /// nearest collider whose unit is friendly to <paramref name="hq"/> and implements <see cref="IRepairable"/>
-    /// with a repair outstanding. Independent of the selection rules, so any friendly building can be ordered
-    /// repaired, not only the ones the Commander may select.
+    /// nearest collider whose unit is friendly to <paramref name="hq"/>, is something the base game can repair
+    /// (<see cref="IRepairable"/>) and is damaged by the mod's own part-health test
+    /// (<see cref="CommanderRepairOrderService.IsDamagedStructure"/>) - so a building that still stands but whose
+    /// prefab never flagged itself repairable counts too. Independent of the selection rules, so any friendly
+    /// building can be ordered repaired, not only the ones the Commander may select.
     /// </summary>
     internal static bool TryRaycastFriendlyRepairable(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
     {
@@ -485,8 +487,7 @@ internal static class CommanderGameAccess
             if (hitUnit == null
                 || hitUnit.disabled
                 || !IsFriendlyUnit(hitUnit, hq)
-                || hitUnit is not IRepairable repairable
-                || !repairable.NeedsRepair())
+                || !CommanderRepairOrderService.IsDamagedStructure(hitUnit))
             {
                 continue;
             }

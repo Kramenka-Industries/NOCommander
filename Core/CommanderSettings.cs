@@ -38,6 +38,10 @@ internal static class CommanderSettings
     // "hover a unit + wheel enters the follow camera" is gone (the map FOLLOW cell and Space still enter it).
     internal static KeyboardShortcut CameraTiltModifier { get => GetShortcut("CameraTiltModifier", KeyCode.LeftAlt, "Hold with the mouse wheel to tilt the Commander camera."); set => Set("Keybinds", "CameraTiltModifier", value); }
     internal static float CameraTiltStepDegrees { get => Get("Controls", "CameraTiltStepDegrees", 2.5f); set => Set("Controls", "CameraTiltStepDegrees", value); }
+
+    // Repair pace of a structure the base game's own prefab never marked repairable (M11-V revision, O34): the base
+    // game heals repairRate / repairTime health per 5 s pass, so 1 is 5 health per pass at the default rate.
+    internal static float StructureRepairTimeSeconds { get => Get("Balance.Construction", "StructureRepairTimeSeconds", 1f); set => Set("Balance.Construction", "StructureRepairTimeSeconds", value); }
     internal static float CameraMinAltitude { get => Get("Controls", "CameraMinAltitude", 120f); set => Set("Controls", "CameraMinAltitude", value); }
     internal static float CameraMaxAltitude { get => Get("Controls", "CameraMaxAltitude", 4500f); set => Set("Controls", "CameraMaxAltitude", value); }
 

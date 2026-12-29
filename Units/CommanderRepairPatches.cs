@@ -47,12 +47,17 @@ internal static class CommanderRepairPatches
         // A structure the player ordered this builder to repair wins over everything else (M11-V): the pin holds
         // while the structure still needs repair, so the base game's own search cannot take the builder off it.
         uint repairerUnitId = repairerUnit.persistentID.Id;
-        if (CommanderRepairOrderService.TryGetTarget(repairerUnitId, out Unit pinned)
-            && pinned is IRepairable pinnedRepairable
-            && pinnedRepairable.NeedsRepair())
+        if (CommanderRepairOrderService.TryGetTarget(repairerUnitId, out Unit pinned))
         {
-            UnitToRepairField.SetValue(__instance, pinned);
-            return false;
+            // The mod's own damage test: an operational building the base game never flagged as needing repair is
+            // still repairable by hand (M11-V revision, O34).
+            if (CommanderRepairOrderService.IsDamagedStructure(pinned))
+            {
+                UnitToRepairField.SetValue(__instance, pinned);
+                return false;
+            }
+
+            CommanderRepairOrderService.Cancel(repairerUnitId);
         }
 
         // REPAIR: OFF - the unit never repairs (owner report: a builder should only build). Dropping the target is
@@ -101,6 +106,12 @@ internal static class CommanderRepairPatches
 
         Unit? previous = UnitToRepairField.GetValue(__instance) as Unit;
         Unit? nearest = FindNearestRepairTarget(repairerUnit);
+        if (nearest != null)
+        {
+            // An operational building the base game never marked repairable is repaired in this mode too (O34).
+            CommanderRepairOrderService.EnableBaseRepair(nearest);
+        }
+
         UnitToRepairField.SetValue(__instance, nearest);
         if (nearest != null && !ReferenceEquals(previous, nearest) && repairerUnit is ICommandable commandable)
         {
@@ -187,8 +198,12 @@ internal static class CommanderRepairPatches
         {
             if (!id.TryGetUnit(out Unit candidate)
                 || candidate == null
-                || candidate is not IRepairable repairable
-                || !repairable.NeedsRepair())
+                || !CommanderRepairOrderService.IsDamagedStructure(candidate))
+            {
+                continue;
+            }
+
+            if (candidate is not IRepairable repairable)
             {
                 continue;
             }

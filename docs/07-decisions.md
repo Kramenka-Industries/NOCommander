@@ -689,7 +689,10 @@ Consequences:
   same spot and yaw for its full price again; on a damaged friendly structure it pins that structure as the
   builder's repair target, drives it there and lets the base game's own repair tick (one pass per five seconds)
   heal it. Any other right-click stays a move order, and a builder ordered to repair or rebuild drops what it was
-  doing (a build order, a move, a disband drive).
+  doing (a build order, a move, a disband drive). **A structure that still stands is repairable whatever its prefab
+  says** (O34): the mod detects damage from the parts' own health and, for a prefab the game never marked
+  repairable, turns the base game's repair on at `[Balance.Construction] StructureRepairTimeSeconds` while the order
+  runs.
 - **Artillery prefers the steep arc on every engage order** - ATTACK and FAST ATTACK as well as FIRE POS. The lob
   elevation is solved with the base game's own trajectory simulation over [45 degrees, the turret's ceiling], the
   turret's elevation limit is raised to 89 degrees and its firing cones are widened (exclusion cones kept) so the

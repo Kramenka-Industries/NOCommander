@@ -44,6 +44,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O31 | Right-click with a builder on a friendly unit should repair it slowly | input, repair | **FIXED** (M11-V: the damaged structure becomes the builder's pinned repair target and the base game's 5 s repair tick heals it) |
 | O32 | The mouse schema: middle button never selects or opens menus, the wheel only scrolls and tilts with a modifier, a middle double click resets the camera to the birds-eye view, left selects, right orders | input, camera, docs | **FIXED** (M11-W: the tilt + birds-eye camera, the wheel no longer selects a unit, the base radial menu is kept shut, and the schema is documented in [ui/wargame-commands.md](ui/wargame-commands.md)) |
 | O33 | The Commander camera should be more top-down, a higher angle | camera | **FIXED** (M11-W revision: the standard command perspective is 78 degrees, the tilt still goes down to 20) |
+| O34 | A builder should be able to repair still-operational buildings too, like units | repair | **FIXED** (M11-V revision: the mod's own damage test decides, and the base game's repair is turned on for a prefab that never flagged itself repairable) |
 
 ---
 
@@ -861,6 +862,33 @@ flatter look is still one modifier + wheel away, and the birds-eye reset stays a
 
 ---
 
+## O34 - A builder should repair still-operational buildings too
+
+**Owner request:** "Make a builder be able to repair still operational buildings too just like units."
+
+**Cause:** the M11-V repair order trusted the base game's own <c>Building.needsRepair</c> flag (and its 30 s
+`IsRepairable()` gate). That flag is only ever set by `Building_OnPartDamage`, which the game subscribes **only
+when the prefab's `repairTime` is below its non-repairable sentinel** (1,000,000 - the class default). A building
+whose prefab leaves that sentinel alone therefore never flagged itself, `Building.Repair` returned at its first
+line, and a still-operational factory, depot or emplacement was not repairable at all - while a repairable prefab
+was.
+
+**Fixed (M11-V revision)** (`Core/CommanderRepairOrderService.cs`, `Units/CommanderRepairPatches.cs`,
+`Core/CommanderGameAccess.cs`, `Core/CommanderSettings.cs`):
+- `IsDamagedStructure` is now the mod's own damage test - the unit is an `IRepairable` and either the base game's
+  flag is set or any `UnitPart` is below full health. The right-click raycast, the pinned order, the repair
+  patch's pin branch and the `REPAIR: NEAREST` search all read it, so an operational damaged building counts;
+- `EnableBaseRepair` turns the base game's own repair able to heal the structure: `needsRepair` is set, and a
+  prefab at the non-repairable sentinel is given `[Balance.Construction] StructureRepairTimeSeconds` (default 1,
+  i.e. `repairRate` health per 5 s repair pass) while the order runs - restored to the prefab's value when the order
+  ends (in `REPAIR: NEAREST` mode it stays for the session);
+- the hand-issued order no longer refuses a structure hit in the last 30 seconds (that gate belongs to the base
+  game's automatic search, and the player asked for this repair);
+- the drive waypoint is clamped to the repairer's own reach, so a large structure whose two radii exceed it no
+  longer leaves the builder parked out of range.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -887,4 +915,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
-camera-angle revision (O33) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.
+camera-angle revision (O33) plus the M11-V revision (O34) followed the play-tests after M11-J/M11-K, and the
+open-issue list is closed.

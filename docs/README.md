@@ -73,7 +73,7 @@ in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](u
 | [06-code-impact-map.md](06-code-impact-map.md) | Which mod files are deleted, rewritten, added or kept. |
 | [07-decisions.md](07-decisions.md) | Decision log D1-D39 with the owner's answers and their consequences. |
 | [08-implementation-plan.md](08-implementation-plan.md) | Milestones, what M1 delivered, and the remaining work. |
-| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O33, all fixed). |
+| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O34, all fixed). |
 | [ui/wargame-commands.md](ui/wargame-commands.md) | Authoritative wargame command schema (supersedes earlier control/hotkey decisions where they conflict). |
 
 Status markers used across the documents:
