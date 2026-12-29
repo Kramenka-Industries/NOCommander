@@ -33,6 +33,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O20 | A builder sometimes gets confused, spins in place inside the building zone and does not drive out and start building | build orders, steering | **FIXED** (M11-N: direct travel, stable exit point, hull turned toward the target) |
 | O21 | Add the Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structures; the munitions stores should start with max ammo when built | build menu, construction | **FIXED** (M11-O: `ammoDump`, `ammunitionBunker`, `VehicleDepot1`; stores filled on spawn) |
 | O22 | Add a "front" indicator for the building to aid placing things with exits like the vehicle depot | placement ghost | **FIXED** (M11-P: FRONT / FRONT EXIT arrow on the footprint) |
+| O23 | In the mission "Cold Front" the GUI shows no command panel and no bottom panel | feature gate | **FIXED** (M11-Q: the mission-name allowlist is gone, every mission gets the full HUD) |
 
 ---
 
@@ -646,6 +647,25 @@ colour (green legal, red illegal, cyan selected/amber pending).
 
 ---
 
+## O23 - No command panel or bottom panel in the mission "Cold Front"
+
+**Owner report:** "The gui does not show the command panel and bottom panel when in the mission 'Cold front', why?"
+
+**Cause:** the mod's mission-name allowlist. `CommanderFeatureGate` enabled the advanced features only when the
+mission name contained `Altercation`, `Confrontation`, `Domination`, `Escalation` or `Terminal Control`; every other
+mission - the single-player campaign missions such as **Cold Front**, or a savegame of one - fell back to "core
+mode". In core mode `CommanderOverlayUi.Draw` drew the `CORE MODE | <mission>` top bar with a SETTINGS button and
+returned before the docked HUD, so there was no command card, no selection card, no bottom group strip, no tactical
+map, no build menu, no radar/spawn/naval service and no CMD launcher showing seat state. The log line proves it:
+`Commander mode enabled: mission=Cold Front, features=core.` (BepInEx `LogOutput.log`, 2026-12-29).
+
+**Fixed in M11-Q:** the allowlist is deleted (`Core/CommanderFeatureGate.cs`): `AdvancedFeaturesEnabled` is now
+always true unless `[General] CoreModeOnly` (default `false`) is turned on in the config, which restores the old
+restriction for anyone who wants it. The unused `UnlockAdvancedFeatures` path in `CommanderModeController` went with
+it. `MissionName` is still read for the log line and the core-mode bar.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -669,6 +689,6 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O22) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
-M11-N (O20), M11-O (O21) and M11-P (O22) followed the play-tests after M11-J/M11-K, and the open-issue list is
-closed.
+Every schema item and every owner report (O1-O23) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+M11-N (O20), M11-O (O21), M11-P (O22) and M11-Q (O23) followed the play-tests after M11-J/M11-K, and the
+open-issue list is closed.

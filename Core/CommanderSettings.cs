@@ -15,6 +15,10 @@ internal static class CommanderSettings
     // Multiplier on top of the automatic resolution preset (CommanderUiScale.DisplayScale). 2 doubles the
     // whole HUD including its text, because everything is drawn through one GUI.matrix scale.
     internal static float HudScale { get => Get("UI", "HudScale", 2f); set => Set("UI", "HudScale", value); }
+    // Core mode (off by default): the pre-M11 gate that restricted the docked HUD, the tactical map, radar, spawn and
+    // naval features to a mission allowlist. Off means every mission - campaign missions included - gets the full
+    // set; turning it on brings the old behaviour back (only the top bar and the CMD launcher).
+    internal static bool CoreModeOnly { get => Get("General", "CoreModeOnly", false); set => Set("General", "CoreModeOnly", value); }
     internal static bool ShowTacticalMap { get => Get("UI", "ShowTacticalMap", true); set => Set("UI", "ShowTacticalMap", value); }
     internal static bool ShowNavalUi { get => Get("UI", "ShowNavalUi", true); set => Set("UI", "ShowNavalUi", value); }
     internal static bool ShowWorldMarkers { get => Get("UI", "ShowWorldMarkers", true); set => Set("UI", "ShowWorldMarkers", value); }
@@ -150,6 +154,7 @@ internal static class CommanderSettings
         _ = CameraLeftAlt;
         _ = CameraRightAlt;
         _ = CameraFreeLook;
+        _ = CoreModeOnly;
         _ = CameraBoost;
         _ = EdgeScrollEnabled;
         _ = CameraPanSpeedMultiplier;

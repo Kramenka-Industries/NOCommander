@@ -522,7 +522,8 @@ Consequences:
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
   M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
   the play-test of those two, M11-N (O20) the builder-steering pass after M11-M, M11-O (D44) the buildable supply
-  structures and M11-P (D45) the FRONT indicator on placement.
+  structures, M11-P (D45) the FRONT indicator on placement and M11-Q (D46) the removal of the mission-name feature
+  gate.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -604,6 +605,13 @@ Consequences:
   base game pushes a spawned vehicle along) draws the arrow at that transform's position and direction, tagged
   `FRONT  EXIT`, so the player orients a depot by where its units will actually come out.
 - **No wire change**: the marker is local drawing from the definition's prefab, so the protocol stays at **14**.
+
+### D46 - Every mission gets the full Commander feature set
+
+The old mission-name allowlist (Escalation, Terminal Control, Altercation, Confrontation, Domination) is dropped:
+the campaign missions such as "Cold Front" were silently running in core mode with no command panel and no bottom
+panel. The full HUD and the advanced services (tactical map, radar, mobile emplacements, naval purchase, spawn) are
+now on in every mission; `[General] CoreModeOnly` (default `false`) brings the old restriction back by hand.
 
 ## Deletion policy
 

@@ -287,26 +287,6 @@ internal sealed class CommanderModeController : MonoBehaviour
         return cameraController != null && cameraController.FocusOn(depotPosition);
     }
 
-    private void UnlockAdvancedFeatures()
-    {
-        if (CommanderFeatureGate.AdvancedFeaturesEnabled)
-        {
-            return;
-        }
-
-        CommanderFeatureGate.UnlockAdvancedFeatures();
-        if (IsActive)
-        {
-            ActivateAdvancedServices();
-            if (overlayUi?.ShowTacticalMapUi == true)
-            {
-                tacticalMapService?.Open();
-            }
-        }
-        CommanderPlugin.Log.LogWarning(
-            $"Advanced Commander features manually unlocked for mission '{CommanderFeatureGate.MissionName}'.");
-    }
-
     private void ActivateAdvancedServices()
     {
         radarService?.Activate();

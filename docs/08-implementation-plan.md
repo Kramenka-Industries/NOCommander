@@ -40,6 +40,7 @@ synced state model and its transport come first, because every later service is 
 | M11-N | Builder steering: straight at the site on the mod's direct route, one stable exit point while inside the footprint, turn the hull toward a destination behind it, wider outline touch tolerance (O20) | **done** | The play-test after M11-M reported a builder spinning inside the building zone | D43 |
 | M11-O | Buildable supply structures: munitions depot (`ammoDump`), munitions bunker (`ammunitionBunker`) and vehicle depot (`VehicleDepot1`); the munitions stores arrive fully stocked (O21) | **done** | The owner asked for the base game's supply buildings to be constructible | D44 |
 | M11-P | A FRONT / FRONT EXIT arrow on the placement ghost and the pending-order footprints, following the prefab's own exit transform for a vehicle depot (O22) | **done** | The owner asked for a front indicator to place buildings with exits | D45 |
+| M11-Q | Drop the mission-name feature gate: every mission (campaign missions such as Cold Front included) gets the full HUD and the advanced services; `[General] CoreModeOnly` restores the old restriction by hand (O23) | **done** | "Cold Front" showed no command panel and no bottom panel because the allowlist demoted it to core mode | D46 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -409,6 +410,25 @@ targets.
 
 **Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
 logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M11-Q delivered - the mission-name feature gate is gone (O23)
+
+The owner reported that the mission "Cold Front" showed no command panel and no bottom panel. The cause was not a
+drawing bug: `CommanderFeatureGate` only enabled the advanced features when the mission name contained one of five
+names (Altercation, Confrontation, Domination, Escalation, Terminal Control). Any other mission - the single-player
+campaign missions, or a savegame of one - ran in **core mode**: `CommanderOverlayUi.Draw` drew the
+`CORE MODE | <mission>` bar and returned before the docked HUD, so there was no command card, selection card, group
+strip, tactical map, build menu, radar/spawn/naval service, and the CMD launcher did not show the seat state.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Gate simplified | `Core/CommanderFeatureGate.cs` | allowlist and the `initialized` / `manuallyUnlocked` state deleted; `AdvancedFeaturesEnabled` is `!CommanderSettings.CoreModeOnly`, i.e. true on every mission by default; `MissionName` is still read (log line, core-mode bar) |
+| Opt-out setting | `Core/CommanderSettings.cs` | `[General] CoreModeOnly` (default `false`) restores the old restriction: only the top bar and the CMD launcher |
+| Dead path removed | `Core/CommanderModeController.cs` | `UnlockAdvancedFeatures` (the manual unlock of the old gate) and its log line are deleted (D33) |
+
+No protocol change (14). **Acceptance (in game).** Enter Commander mode in Cold Front: the top bar with cash, caps
+and the feed, the selection card and the command card (on a selection), the bottom group strip, the tactical map and
+the build menu all show as they do in Escalation.
 
 ## M11-P delivered - the FRONT indicator on placement (O22)
 
@@ -1020,9 +1040,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P follow-ups) -
-  see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done,
-  ship disband remains), then M8 logistics and M10 persistence.
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P/Q follow-ups)
+  - see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch
+  done, ship disband remains), then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys
