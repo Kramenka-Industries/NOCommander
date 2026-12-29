@@ -849,6 +849,49 @@ internal static class CommanderOrderQueueService
         return unitId != 0u && queues.TryGetValue(unitId, out UnitQueue? queue) && queue.Orders.Count > 0;
     }
 
+    /// <summary>
+    /// True when the unit's head order is one the base game's own target search may execute: ATTACK, FAST ATTACK or
+    /// an attack on a named unit. The artillery ownership rule reads it so a Commander-owned piece only acquires a
+    /// target while the player has ordered it to fight (M11-J); FIRE POS is deliberately not one of them, because it
+    /// assigns its own area target (M11-K).
+    /// </summary>
+    internal static bool HasEngageOrder(uint unitId)
+    {
+        if (unitId == 0u || !queues.TryGetValue(unitId, out UnitQueue? queue) || queue.Orders.Count == 0)
+        {
+            return false;
+        }
+
+        QueuedOrder head = queue.Orders[0];
+        return head.TargetUnitId != 0u
+            || head.Kind == (byte)CommanderOrderKind.Attack
+            || head.Kind == (byte)CommanderOrderKind.FastAttack;
+    }
+
+    /// <summary>
+    /// The order a unit is executing right now, read from the server's own queue rather than the synced copy the HUD
+    /// reads: services that react to the head order every tick (the artillery fire control, M11-K) need the live
+    /// entry with its area radius.
+    /// </summary>
+    internal static bool TryGetHeadOrder(uint unitId, out QueuedWaypoint head)
+    {
+        if (unitId != 0u && queues.TryGetValue(unitId, out UnitQueue? queue) && queue.Orders.Count > 0)
+        {
+            QueuedOrder order = queue.Orders[0];
+            head = new QueuedWaypoint
+            {
+                Position = order.Position,
+                Kind = order.Kind,
+                Radius = order.Radius,
+                TargetUnitId = order.TargetUnitId,
+            };
+            return true;
+        }
+
+        head = default;
+        return false;
+    }
+
     /// <summary>Drops a unit's queue outright, without a snapshot: the unit is gone (destroyed, M11-G).</summary>
     internal static void Forget(uint unitId)
     {

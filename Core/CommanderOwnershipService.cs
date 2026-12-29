@@ -252,6 +252,16 @@ internal static class CommanderOwnershipService
         return false;
     }
 
+    /// <summary>
+    /// Copies the ids of every unit the Commander owns on this server, for the services that have to police owned
+    /// units by type (the artillery ownership rule, M11-J). It reads the authoritative server registry, not the
+    /// synced snapshot.
+    /// </summary>
+    internal static void CopyOwnedUnitIds(List<uint> into)
+    {
+        into.AddRange(ownerByUnitId.Keys);
+    }
+
     /// <summary>Drops a unit from the registry. Returns false when it was not a Commander unit.</summary>
     internal static bool Unregister(uint unitId)
     {
