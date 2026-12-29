@@ -1686,6 +1686,7 @@ internal static class CommanderStateService
         CommanderBuildOrderService.ResetSession();
         CommanderNavalService.ResetSession();
         CommanderOrderQueueService.ResetSession();
+        CommanderResupplyService.ResetSession();
         CommanderArtilleryService.ResetSession();
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();

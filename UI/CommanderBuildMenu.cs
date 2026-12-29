@@ -468,14 +468,15 @@ internal sealed class CommanderBuildMenu
     }
 
     /// <summary>
-    /// The FRONT indicator on a footprint (M11-P, O22, owner: "Add a 'front' indicator for the building to aid the
-    /// player in placing things with exits like the vehicle depot"): an arrow from the centre out to the front
-    /// (or the prefab's own exit) with a FRONT / FRONT EXIT tag at the tip. Drawn with the same colour as the
-    /// footprint so an illegal spot reads red here too.
+    /// The front indicator on a footprint (M11-P, O22, owner: "Add a 'front' indicator for the building to aid the
+    /// player in placing things with exits like the vehicle depot"): an arrow from the centre out to the front (or
+    /// the prefab's own exit). The arrow alone carries it - no text tag (owner: "keep the arrow but remove the
+    /// FRONT-Text, the arrow itself is enough"). Drawn with the same colour as the footprint so an illegal spot reads
+    /// red here too.
     /// </summary>
     private static void DrawFrontMarker(Camera camera, Vector3 groundCentre, float yaw, Color color, string? buildingKey)
     {
-        CommanderConstructionService.GetFrontMarker(groundCentre, yaw, buildingKey, out Vector3 frontPoint, out bool isExit);
+        CommanderConstructionService.GetFrontMarker(groundCentre, yaw, buildingKey, out Vector3 frontPoint, out bool _);
         Vector3 lift = Vector3.up * 1.5f;
         Vector2 from = ToGui(camera, groundCentre + lift);
         Vector2 tip = ToGui(camera, frontPoint + lift);
@@ -498,14 +499,6 @@ internal sealed class CommanderBuildMenu
         DrawGuiLine(tip, tip - direction * 14f + perpendicular * 8f, 3f);
         DrawGuiLine(tip, tip - direction * 14f - perpendicular * 8f, 3f);
         GUI.color = previous;
-
-        string tag = isExit ? "FRONT  EXIT" : "FRONT";
-        GUIStyle style = CommanderUiTheme.MutedLabel;
-        Vector2 size = style.CalcSize(new GUIContent(tag));
-        Vector2 anchor = tip + direction * (size.x * 0.5f + 12f);
-        Rect label = new(anchor.x - size.x * 0.5f - 5f, anchor.y - size.y * 0.5f, size.x + 10f, size.y);
-        GUI.Box(label, string.Empty, CommanderUiTheme.Panel);
-        GUI.Label(label, tag, style);
     }
 
     private static Vector2 ToGui(Camera camera, Vector3 world)

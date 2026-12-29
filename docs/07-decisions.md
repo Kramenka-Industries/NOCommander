@@ -522,8 +522,8 @@ Consequences:
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
   M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
   the play-test of those two, M11-N (O20) the builder-steering pass after M11-M, M11-O (D44) the buildable supply
-  structures, M11-P (D45) the FRONT indicator on placement and M11-Q (D46) the removal of the mission-name feature
-  gate.
+  structures, M11-P (D45) the FRONT indicator on placement, M11-Q (D46) the removal of the mission-name feature
+  gate and D48 the M8 resupply policy.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -622,6 +622,24 @@ A ship has no land depot to drive to and the base game has no naval depot, so th
 paid, exactly like a ground unit at a depot apron (D16, D35). Its arrival/cancel tolerances are wider (400 m) than
 a ground unit's (60 m): ships steer in arcs and their steering snaps waypoints to navigable water. The merged
 DISBAND/DEL cell is enabled for ships too; no wire change (protocol stays at **14**).
+
+### D48 - Ground logistics resupply is a three-state policy, and seeded reserve units carry a price
+
+> "For M8 the resupply probably should have a switch like the repair (All units, only commanders units, off [manual
+> only])." / "The shard class corvette gave me no cash back on disband, check if that is a bug and fix it if it is."
+
+Consequences:
+
+- **The resupply switch is a faction-wide three-state policy**, cycled from a command-card cell on a logistics
+  unit (any unit carrying a base-game `Rearmer`): `RESUPPLY: ALL` (base game - any friendly ground unit asking for
+  rearm gets an ammo truck), `RESUPPLY: COMMANDER` (only Commander-owned units), `RESUPPLY: OFF` (manual only - no
+  automatic dispatch). The default is ALL.
+- **Only the automatic ammo-truck dispatch is gated.** The base-game proximity rearm (drive an ammo truck next to a
+  unit, or park a unit by an ammo dump, a munitions bunker or a truck) is a separate path and keeps working in
+  every mode - that is the manual supply. Ships and aircraft keep the base-game behaviour in all modes (the
+  Commander's remit is ground, D8).
+- **A seeded debug reserve unit carries its normal production price** (not 0), so disbanding it refunds half its
+  price like a produced one (D35); the Shard Class Corvette "no cash back" report was the seed's price of 0.
 
 ## Deletion policy
 

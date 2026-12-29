@@ -34,6 +34,9 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O21 | Add the Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structures; the munitions stores should start with max ammo when built | build menu, construction | **FIXED** (M11-O: `ammoDump`, `ammunitionBunker`, `VehicleDepot1`; stores filled on spawn) |
 | O22 | Add a "front" indicator for the building to aid placing things with exits like the vehicle depot | placement ghost | **FIXED** (M11-P: FRONT / FRONT EXIT arrow on the footprint) |
 | O23 | In the mission "Cold Front" the GUI shows no command panel and no bottom panel | feature gate | **FIXED** (M11-Q: the mission-name allowlist is gone, every mission gets the full HUD) |
+| O24 | M8 resupply should have a switch like the repair: all units / only the Commander's units / off (manual only) | resupply, command card | **FIXED** (M8: `RESUPPLY: ALL / COMMANDER / OFF` cell on a logistics unit, gates the auto-dispatch) |
+| O25 | The Shard Class Corvette gave no cash back on disband | disband refund | **FIXED** (M8: the debug `StartingReserve` seed priced units at 0, so the refund was 0; seeded units now carry their normal production price, plus a recycle log line) |
+| O26 | The FRONT placement indicator should keep the arrow but drop the FRONT text | placement ghost | **FIXED** (M11-P revision: text tag removed, arrow only) |
 
 ---
 
@@ -666,6 +669,55 @@ it. `MissionName` is still read for the log line and the core-mode bar.
 
 ---
 
+## O24 - Ground logistics resupply policy switch (M8)
+
+**Owner request:** "For M8 the resupply probably should have a switch like the repair (All units, only commanders
+units, off [manual only])."
+
+**Built in M8** (`Core/CommanderResupplyService.cs`, `Units/CommanderResupplyPatches.cs`,
+`UI/CommanderCommandCard.cs`): a faction-wide three-state policy, cycled from a contextual command-card cell shown
+on any unit that carries a base-game `Rearmer` (ammo truck, ammo dump, munitions bunker):
+
+- `RESUPPLY: ALL` - base game: any friendly ground unit that calls for rearm gets an ammo truck (default);
+- `RESUPPLY: COMMANDER` - only Commander-owned ground units do; others are left to manual supply;
+- `RESUPPLY: OFF` - nothing is dispatched automatically (manual only).
+
+The gate is a Harmony prefix on `RearmMissionController.RegisterNeedsRearm` (no mission created for a unit the
+policy does not serve) plus one on `RearmMissionController.ManageRearmMissions` that prunes missions created before
+the switch got stricter. The base game's proximity rearm (a unit parked within `Rearmer.Range` of a truck, dump or
+bunker refills itself) is a separate code path and keeps working in all three modes - that is the manual supply.
+Ships and aircraft keep the base-game behaviour in every mode (the Commander's remit is ground, D8). See D48.
+
+---
+
+## O25 - The Shard Class Corvette gave no cash back on disband
+
+**Owner report:** "The shard class corvette gave me no cash back on disband, check if that is a bug and fix it if
+it is."
+
+**Cause:** the debug `[Debug] StartingReserve = Corvette1:2,MBT1:2` seed added its reserve entries with a **paid
+price of 0**. D35 refunds 50% of the price actually paid, so launching a seeded ship and disbanding it credited
+`0 * 50% = 0` - the recycle itself worked (the ship sailed to the sea spawn point and was despawned). The log
+confirmed the two launched Corvettes came from the seeded reserve right after Commander mode enabled in the
+Escalation mission.
+
+**Fixed in M8:** `CommanderEconomyService.SeedStartingReserve` now adds the seeded units at their normal production
+price (`CommanderProductionRules.GetCost`), so a seeded ship refunds half its price exactly like a produced one.
+A log line per recycle was added as well (`Commander disband: <label> recycled for <x> (paid <y>)`) so a refund
+question is answerable from the log.
+
+---
+
+## O26 - The FRONT placement indicator shows an extra text tag
+
+**Owner request:** "For the front indication of the buildings, keep the arrow but remove the FRONT-Text, the arrow
+itself is enough."
+
+**Fixed (M11-P revision):** `CommanderBuildMenu.DrawFrontMarker` draws only the arrow (shaft + head) in the
+footprint's colour; the `FRONT` / `FRONT  EXIT` label panel is gone.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -689,6 +741,6 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O23) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
-M11-N (O20), M11-O (O21), M11-P (O22) and M11-Q (O23) followed the play-tests after M11-J/M11-K, and the
-open-issue list is closed.
+Every schema item and every owner report (O1-O26) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25) and the M11-P revision (O26) followed the
+play-tests after M11-J/M11-K, and the open-issue list is closed.

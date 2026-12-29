@@ -93,8 +93,10 @@ internal static class CommanderEconomyService
                 continue;
             }
 
-            CommanderReserveService.TryAdd(hq, state, key, count, 0f, out string error);
-            if (!string.IsNullOrEmpty(error))
+            // Seeded units carry their normal production price as the paid amount: a disband then refunds half its
+            // price like a produced unit (owner report: a seeded Shard Class Corvette gave no cash back on disband,
+            // because the seed used to record a paid price of 0 - D35 refunds based on what was paid).
+            if (!CommanderReserveService.TryAdd(hq, state, key, count, out string error))
             {
                 CommanderPlugin.Log.LogWarning($"StartingReserve '{key} x{count}' not added: {error}");
             }

@@ -21,7 +21,7 @@ synced state model and its transport come first, because every later service is 
 | UI-3 | Feedback + command ergonomics: under-attack ping, unit-lost alert, order markers, select-type, Tab cycle, group jump, quick-reinforce panel, **planned-build selection (cancel / build here / right-click reassign)** | **done** | U8, U14 | - |
 | UI-4 | Camera + order hotkeys (WASD pan, wheel zoom, edge scroll, drag pan, rotation; Q/E/R/T/F/G orders, R reserved retreat) | **done** | U8 | - |
 | M7 | Naval production and launch | **done** | Shipyard production, naval reserve, launch intent and panel are in, and ships disband/recycle by sailing back to the faction's sea spawn point (M7 remainder) | D9, D26, D29, D47 |
-| M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
+| M8 | Ground logistics resupply | **done** | The resupply policy switch (ALL units / COMMANDER's units only / OFF = manual only) gates the base game's automatic ammo-truck dispatch; the proximity rearm (drive a truck next to a unit, an ammo dump or a bunker) stays (see M8 delivered) | D8, D48 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
 | M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **done** | Every schema feature is delivered (M11-A, B, C, D, E, F, G, H, L) plus the two owner reports outside the schema: artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41, D42 |
@@ -408,8 +408,29 @@ the game intends. FIRE POS sends the piece into its circle and it shells the nea
 stops when the circle is empty or the order ends); STOP or a MOVE ends the fire. A client sees the same turret
 targets.
 
-**Next.** With M11 and M7 closed, the milestone table resumes at M8 ground logistics (D8) and then M10 persistence
-(D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+**Next.** With M11, M7 and M8 closed, the milestone table resumes at M10 persistence (D20, D34). The temporary
+F6-F11 debug harness stays until the last cleanup.
+
+## M8 delivered - ground logistics resupply policy
+
+Ground logistics (D8) uses the base game's own truck families: ammo trucks carry a `Rearmer` + `RearmVehicleAI` and
+are dispatched by `FactionHQ.RearmMissionController` to requesting units. The owner asked for a switch like the repair
+one: **ALL units / only the Commander's units / OFF (manual only)**.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Policy state + switch | `Core/CommanderResupplyService.cs` | `CommanderResupplyMode` AllUnits / CommanderUnits / Off, one session-wide policy (reset to AllUnits on a scene change) with `CycleMode`, `IsLogisticsUnit` (a unit carrying a base-game `Rearmer`: ammo truck, ammo dump, munitions bunker) and `AllowsAutomaticResupply(requester)` |
+| Dispatch gate | `Units/CommanderResupplyPatches.cs` | `RearmMissionController.RegisterNeedsRearm` prefix: a ground vehicle that the policy does not serve never creates a rearm mission (so no ammo truck is dispatched). `RearmMissionController.ManageRearmMissions` prefix prunes missions created before the switch got stricter, so the change takes effect within the 10 s mission tick. Ships and aircraft are left to the base game in every mode (ground remit, D8) |
+| Manual supply stays | base game | the proximity rearm (`Unit.SearchForRearm` -> `RearmMissionController.TryGetRearmer` within `Rearmer.Range`, `Rearmer.ProcessRearmRequest`) is a separate path and works in all three modes: with OFF the player drives an ammo truck next to a unit, or parks a unit by an ammo dump / munitions bunker / truck |
+| Command card cell | `UI/CommanderCommandCard.cs` | `RESUPPLY: ALL` / `RESUPPLY: COMMANDER` / `RESUPPLY: OFF` contextual cell (the third slot, after REPAIR, before RELOCATE), shown when the focused unit carries a `Rearmer` - the same pattern as the repair cell |
+| Seed price fix (O25) | `Core/CommanderEconomyService.cs` | the debug `[Debug] StartingReserve` seed now adds its units at their normal production price instead of `0f` (`CommanderProductionRules.GetCost`), so a disbanded seeded ship refunds half its price like a produced one (owner report: a seeded Shard Class Corvette gave no cash back on disband) |
+| Recycle log | `Core/CommanderDisbandService.cs` | one log line per recycle (`Commander disband: <label> recycled for <x> (paid <y>)`) so a refund question is answerable from the log |
+
+No protocol change (14). **Acceptance (in game).** Select an ammo truck (or an ammo dump / munitions bunker): the
+command card shows `RESUPPLY: ALL`; click it to cycle to `RESUPPLY: COMMANDER` and `RESUPPLY: OFF`. With COMMANDER
+only the Commander's units get an ammo truck automatically; with OFF nothing is dispatched automatically and a unit
+is refilled only when it is parked by an ammo source. Flip the switch back to ALL and an eligible unit's request is
+served again.
 
 ## M7 remainder delivered - ship disband/recycle (M7 complete)
 
@@ -460,11 +481,11 @@ like the vehicle depot.
 | Piece | Where | Note |
 | --- | --- | --- |
 | Front marker geometry | `Core/CommanderConstructionService.cs` | `GetFrontMarker(groundCentre, yaw, buildingKey, out frontPoint, out isExit)`: the footprint's forward edge (6 m outside) by default; when the prefab carries a `VehicleDepot` with a `spawnTransform`, that transform's position and direction relative to the prefab root are used, so the marker follows the real exit rail and the placement yaw turns it exactly as the spawn rotation turns the building |
-| Drawing | `UI/CommanderBuildMenu.cs` | `DrawFrontMarker` draws an arrow (shaft + two head strokes) from the footprint centre to the tip in the footprint's own colour (green legal, red illegal, cyan selected, amber pending) with a `FRONT` (or `FRONT  EXIT`) tag; it is called from `DrawFootprint`, so the placement ghost and the amber pending-order footprints both show it and the wheel rotation turns it with the building |
+| Drawing | `UI/CommanderBuildMenu.cs` | `DrawFrontMarker` draws an arrow (shaft + two head strokes) from the footprint centre to the tip in the footprint's own colour (green legal, red illegal, cyan selected, amber pending); it is called from `DrawFootprint`, so the placement ghost and the amber pending-order footprints both show it and the wheel rotation turns it with the building. **The text tag was removed on the owner's request**: the arrow alone is enough |
 
-No protocol change (14). **Acceptance (in game).** Pick Vehicle Depot in BUILD: the footprint shows an arrow with
-`FRONT  EXIT` at the side the vehicles will spawn from; scroll the wheel - the arrow turns with the footprint.
-Pick a factory: the arrow reads `FRONT` at the forward edge. After placing, the amber footprint keeps its arrow.
+No protocol change (14). **Acceptance (in game).** Pick Vehicle Depot in BUILD: the footprint shows the front arrow
+pointing at the side the vehicles will spawn from; scroll the wheel - the arrow turns with the footprint.
+Pick a factory: the arrow sits at the forward edge. After placing, the amber footprint keeps its arrow.
 
 ## M11-O delivered - buildable supply structures (O21)
 
@@ -1062,9 +1083,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P/Q follow-ups)
-  and **M7 is complete** (the ship disband/recycle remainder is delivered) - see the sections at the top of this
-  document; M9 is closed, then M8 logistics and M10 persistence.
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P/Q follow-ups),
+  **M7 is complete** (the ship disband/recycle remainder is delivered) and **M8 is delivered** (the ground resupply
+  policy switch) - see the sections at the top of this document; M9 is closed, then M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys

@@ -509,6 +509,8 @@ internal static class CommanderDisbandService
             unit.DisableUnit();
         }
 
+        CommanderPlugin.Log.LogInfo(
+            $"Commander disband: {order.Label} recycled for {refund:0.#} (paid {order.Paid:0.#}).");
         CommanderDepotService.SetStatus($"{order.Label} recycled for {refund:0.#}.");
     }
 

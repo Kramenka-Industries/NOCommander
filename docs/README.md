@@ -47,7 +47,9 @@ spinning in place. **M11-O** adds the base game's supply buildings to the build 
 bunker, vehicle depot); the munitions stores arrive fully stocked. **M11-P** draws a FRONT / FRONT EXIT arrow on the
 placement footprint, so a building with an exit can be turned the right way. **M11-Q** drops the mission-name
 feature gate: every mission, campaign missions such as Cold Front included, gets the full HUD (the old restriction
-is an opt-in `[General] CoreModeOnly` setting). Owner reports collected
+is an opt-in `[General] CoreModeOnly` setting). **M7 and M8 are delivered** too: ships disband/recycle by sailing
+back to the faction's sea spawn point, and the ground resupply policy switch (`RESUPPLY: ALL / COMMANDER / OFF` on
+a logistics unit) gates the base game's automatic ammo-truck dispatch. Owner reports collected
 after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click
 attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click,
 the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered

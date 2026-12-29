@@ -657,6 +657,26 @@ internal sealed class CommanderCommandCard
                 selected: repairMode != CommanderRepairMode.Priority);
         }
 
+        if (focused != null && CommanderResupplyService.IsLogisticsUnit(focused))
+        {
+            // Ground logistics resupply switch (M8, D8): a faction-wide three-state policy like the repair cell, shown
+            // on any unit that carries a base-game Rearmer (ammo truck, ammo dump, munitions bunker).
+            CommanderResupplyMode resupplyMode = CommanderResupplyService.Mode;
+            AddContext(
+                resupplyMode switch
+                {
+                    CommanderResupplyMode.CommanderUnits => "RESUPPLY: COMMANDER",
+                    CommanderResupplyMode.Off => "RESUPPLY: OFF",
+                    _ => "RESUPPLY: ALL",
+                },
+                string.Empty,
+                "Cycles automatic ammunition resupply (ammo-truck dispatch): all units (base game), only the Commander's "
+                + "units, or off (manual only - drive an ammo truck next to a unit or park it by an ammo depot, bunker "
+                + "or truck).",
+                CommanderResupplyService.CycleMode,
+                selected: resupplyMode != CommanderResupplyMode.AllUnits);
+        }
+
         if (focused != null && mobileEmplacementService.IsMoveableTrailer(focused))
         {
             bool relocating = mobileEmplacementService.IsRelocating(focused);
