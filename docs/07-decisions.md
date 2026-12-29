@@ -613,6 +613,16 @@ the campaign missions such as "Cold Front" were silently running in core mode wi
 panel. The full HUD and the advanced services (tactical map, radar, mobile emplacements, naval purchase, spawn) are
 now on in every mission; `[General] CoreModeOnly` (default `false`) brings the old restriction back by hand.
 
+### D47 - A disbanded ship sails back to the sea spawn point
+
+> Ship disband (the M7 remainder).
+
+A ship has no land depot to drive to and the base game has no naval depot, so the mod's own **sea spawn point**
+(D9, D29) is the naval depot: a disbanded ship sails back there and is recycled on arrival for 50% of the price
+paid, exactly like a ground unit at a depot apron (D16, D35). Its arrival/cancel tolerances are wider (400 m) than
+a ground unit's (60 m): ships steer in arcs and their steering snaps waypoints to navigable water. The merged
+DISBAND/DEL cell is enabled for ships too; no wire change (protocol stays at **14**).
+
 ## Deletion policy
 
 ### D33 - Lean slate: delete aggressively

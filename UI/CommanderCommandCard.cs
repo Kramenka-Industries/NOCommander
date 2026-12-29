@@ -682,8 +682,9 @@ internal sealed class CommanderCommandCard
     private void AddDisbandCell(Unit? focused)
     {
         bool owned = focused != null && CommanderOwnershipService.TryGetOwner(focused.persistentID.Id, out _);
-        bool ground = focused is GroundVehicle;
-        bool canAct = owned && ground && focused != null;
+        // Ground vehicles drive back to a depot, ships sail back to the faction's sea spawn point (M7 remainder).
+        bool mobile = focused is GroundVehicle || focused is Ship;
+        bool canAct = owned && mobile && focused != null;
         uint unitId = canAct ? focused!.persistentID.Id : 0u;
 
         byte removalKind = canAct ? CommanderStateService.PendingRemoval(unitId, out _) : (byte)0;
@@ -693,15 +694,20 @@ internal sealed class CommanderCommandCard
         bool waiting = canAct && !cancelling && pendingDisbandUnitId == unitId;
 
         string label = cancelling ? "CANCEL" : "DISBAND / 2x DEL";
+        bool ship = focused is Ship;
         string tip = !canAct
-            ? "Only a ground unit the Commander produced can be disbanded or deleted."
+            ? "Only a unit the Commander produced can be disbanded or deleted."
             : pendingDestroy
                 ? "This unit is about to be destroyed. Click CANCEL, or give it any other order, to stop it."
                 : disbanding
-                    ? "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it."
+                    ? (ship
+                        ? "This ship is sailing back to the sea spawn point to be recycled. Click CANCEL, or give it any other order, to stop it."
+                        : "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it.")
                     : waiting
                         ? "Click again now to destroy this unit instead (5 s grace period), or wait a moment and it disbands."
-                        : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
+                        : (ship
+                            ? "Click once: send this ship back to the sea spawn point to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels."
+                            : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.");
 
         AddContext(
             label,

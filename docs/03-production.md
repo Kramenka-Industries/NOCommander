@@ -180,11 +180,15 @@ towards a friendly airbase and towards the border.
   `EncyclopediaBrowser.SpawnUnit`, and the depth `Ship.CheckShipBuoyancy` treats as afloat. Spawning at `y = 0`
   puts the hull under water and buoyancy throws the ship into the air.
 - The shipyard is a `factory_large` with mod-owned production (D26), since the base game has no ship factory.
-- **As built (M7 partial):** `factory_large` offers the ship list in the build menu, ship production completes into
+- **As built (M7):** `factory_large` offers the ship list in the build menu, ship production completes into
   the same reserve (`CommanderReserveEntry`), and the naval panel lists those reserve ships and sends the synced
   `LaunchShip` intent. The server resolves the sea spawn point, spawns with `Spawner.SpawnShip` at the float
-  height, registers ownership and drives to the selected water rally. No faction funds are touched; ship
-  disband/recycle is still open.
+  height, registers ownership and drives to the selected water rally. No faction funds are touched.
+- **Ship disband/recycle (M7 remainder):** a disbanded ship sails back to the faction's **sea spawn point** - the
+  naval mirror of the depot apron, since ships have no land depot to reach - and is recycled there for 50% of the
+  price paid on arrival (D16, D47). The recycle marker sits on the sea spawn point; a new order cancels the drive.
+  The ship's arrival and cancel tolerances are wider (400 m) than a ground unit's (60 m) because ships steer in
+  arcs and their steering snaps waypoints to navigable water.
 
 ### Disband and recycle (D16, D35, D36) - built in M4
 

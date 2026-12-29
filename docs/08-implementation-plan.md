@@ -20,7 +20,7 @@ synced state model and its transport come first, because every later service is 
 | UI-2 | Build flow + production panel (build menu, ghost placement, progress/pause) | **done** | U3, U4 | D7, D11 |
 | UI-3 | Feedback + command ergonomics: under-attack ping, unit-lost alert, order markers, select-type, Tab cycle, group jump, quick-reinforce panel, **planned-build selection (cancel / build here / right-click reassign)** | **done** | U8, U14 | - |
 | UI-4 | Camera + order hotkeys (WASD pan, wheel zoom, edge scroll, drag pan, rotation; Q/E/R/T/F/G orders, R reserved retreat) | **done** | U8 | - |
-| M7 | Naval production and launch | **partial** | Shipyard production, naval reserve, launch intent and panel are in; ship disband/recycle remains | D9, D26, D29 |
+| M7 | Naval production and launch | **done** | Shipyard production, naval reserve, launch intent and panel are in, and ships disband/recycle by sailing back to the faction's sea spawn point (M7 remainder) | D9, D26, D29, D47 |
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
@@ -408,8 +408,30 @@ the game intends. FIRE POS sends the piece into its circle and it shells the nea
 stops when the circle is empty or the order ends); STOP or a MOVE ends the fire. A client sees the same turret
 targets.
 
-**Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
-logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+**Next.** With M11 and M7 closed, the milestone table resumes at M8 ground logistics (D8) and then M10 persistence
+(D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M7 remainder delivered - ship disband/recycle (M7 complete)
+
+The last open piece of M7: a Commander-owned ship can be disbanded like a ground unit. There is no land depot a
+ship can drive to and the base game has no naval depot either, so the mod's own **sea spawn point** (the point a
+launched ship enters the map from, D9/D29) is the naval depot.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Ship disband drive | `Core/CommanderDisbandService.cs` | `TryOrder` now hands a `Ship` to `TryOrderShip`: it resolves the faction's sea spawn point (`CommanderNavalService.EnsureSeaSpawnPoint`), releases the ship's hold (a holding ship ignores a bare destination) and orders it there at sea level. The order carries `ArrivalTolerance` / `CancelTolerance` per order: 60 m for a depot apron, 400 m for a ship (ships steer in arcs and their steering snaps waypoints to navigable water) |
+| Arrival and cancel | same | the arrival point of an order is the depot (ground) or the sea spawn point (ship); the cancel test (a new order replaced the destination) uses the order's own tolerance |
+| Command card | `UI/CommanderCommandCard.cs` | the merged DISBAND/DEL cell is enabled for a ship too (it was ground vehicles only); tips explain that a ship sails to the sea spawn point instead of driving to a depot |
+| Recycle marker | `Core/CommanderStateService.cs` | the local RECYCLE marker is placed at the sea spawn point for a ship, at the depot gate for a ground unit; the status line says "Ship is sailing back to the sea spawn point to be recycled." |
+
+The recycle itself is unchanged (D16, D35): the ship is despawned on arrival, its field-cap slot is freed and the
+Commander wallet receives 50% of what was paid for it; dying on the way pays nothing. Destroy (the DEL half of the
+cell) already worked for any owned unit. No protocol change (14).
+
+**Acceptance (in game).** Select a Commander ship, click DISBAND/DEL once: it turns and sails for the map edge
+(the faction's sea spawn point, marked RECYCLE), and on arrival it disappears and the wallet gains half its price.
+A right-click move order or STOP before it arrives cancels the disband. Double-click destroys it after 5 s with no
+refund. A ground unit still drives to the nearest depot as before.
 
 ## M11-Q delivered - the mission-name feature gate is gone (O23)
 
@@ -1041,8 +1063,8 @@ Decisions taken while building:
 ### Still after UI-3
 
 - `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P/Q follow-ups)
-  - see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch
-  done, ship disband remains), then M8 logistics and M10 persistence.
+  and **M7 is complete** (the ship disband/recycle remainder is delivered) - see the sections at the top of this
+  document; M9 is closed, then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys

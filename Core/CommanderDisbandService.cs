@@ -27,10 +27,24 @@ internal static class CommanderDisbandService
     /// <summary>How close to the depot a unit has to get to be recycled: a wide apron, not the depot interior.</summary>
     private const float ArrivalToleranceMeters = 60f;
 
+    /// <summary>
+    /// How close a ship has to get to the sea spawn point to be recycled (M7 remainder): ships steer in arcs and
+    /// come to a stop inside <c>ship.maxRadius + 100</c> m of their destination, so the ship apron is much wider
+    /// than a depot's (60 m).
+    /// </summary>
+    private const float ShipArrivalToleranceMeters = 400f;
+
     /// <summary>How far in front of the gate the destination sits (the base game clears a depot past 25 m).</summary>
     private const float GateOffsetMeters = 30f;
 
     private const float CancelToleranceMeters = 60f;
+
+    /// <summary>
+    /// How far from the ordered point the unit's command may drift before the disband is read as cancelled by a new
+    /// order. Ships get the wider window because their steering snaps waypoints to navigable water
+    /// (<c>ShipAI.SetDestination</c> -> <c>PathfindingAgent.GetWaterPosition</c>).
+    /// </summary>
+    private const float ShipCancelToleranceMeters = 400f;
 
     /// <summary>Grace period of the outright destroy (M11-G, D41): the window in which another order cancels it.</summary>
     private const float DestroyGraceSeconds = 5f;
@@ -39,8 +53,15 @@ internal static class CommanderDisbandService
     {
         internal FactionHQ? Hq;
         internal uint UnitId;
+
+        /// <summary>The land depot the unit is driving to; null for a ship (it sails to the sea spawn point).</summary>
         internal VehicleDepot? Depot;
         internal GlobalPosition Destination;
+
+        /// <summary>How close to the arrival point counts as arrived (a depot apron, or the sea spawn point).</summary>
+        internal float ArrivalTolerance = ArrivalToleranceMeters;
+
+        internal float CancelTolerance = CancelToleranceMeters;
         internal float Paid;
         internal string Label = string.Empty;
     }
@@ -80,10 +101,17 @@ internal static class CommanderDisbandService
             return false;
         }
 
+        if (unit is Ship)
+        {
+            // Ships have no land depot to reach: the naval mirror of the depot apron is the faction's sea spawn
+            // point, the water point launches enter the map from (D9, D29). The ship sails back there and is
+            // recycled on arrival for the same 50% of what was paid for it (M7 remainder, D16).
+            return TryOrderShip(hq, unitId, unit, out error);
+        }
+
         if (unit is not GroundVehicle || CommanderGameAccess.GetUnitCommand(unit) == null)
         {
-            // Ships are recycled through the naval pipeline (M7); there is no land depot they can reach.
-            error = "Only ground vehicles can be driven back to a depot.";
+            error = "Only ground vehicles and ships can be sent back to be recycled.";
             return false;
         }
 
@@ -125,6 +153,60 @@ internal static class CommanderDisbandService
     }
 
     /// <summary>
+    /// Server: order a Commander-owned ship to sail back to the faction's sea spawn point and be recycled there
+    /// (M7 remainder). There is no land depot a ship can drive to and the base game has no naval depot either, so
+    /// the mod's own sea spawn point (where launches enter the map, D9/D29) is the naval depot: the ship sails back
+    /// to it and is recycled on arrival for the same 50% of the price paid (D16, D35).
+    /// </summary>
+    private static bool TryOrderShip(FactionHQ hq, uint unitId, Unit unit, out string error)
+    {
+        if (CommanderGameAccess.GetUnitCommand(unit) == null)
+        {
+            error = "The ship cannot be ordered to sail.";
+            return false;
+        }
+
+        if (!CommanderNavalService.EnsureSeaSpawnPoint(hq, out GlobalPosition spawnPoint))
+        {
+            error = "No sea spawn point on this map to recycle the ship at.";
+            return false;
+        }
+
+        // The ship's steering works on the sea surface (y = 0, D29 float height notes), so the destination is
+        // flattened to it exactly as the naval launch's move order is.
+        var destination = new GlobalPosition(spawnPoint.x, 0f, spawnPoint.z);
+
+        // A holding ship (STOP / HOLD sets ship.holdPosition) ignores a bare destination, so the hold is released
+        // first - the order queue does the same when it applies a head order.
+        CommanderGameAccess.SetUnitHoldPosition(unit, false);
+        if (!CommanderGameAccess.TrySetDestination(unit, destination))
+        {
+            error = "The ship cannot be ordered there.";
+            return false;
+        }
+
+        CancelDestroy(unitId);
+
+        float paid = PaidFor(hq, unitId);
+        orders.RemoveAll(order => order.UnitId == unitId);
+        orders.Add(new Order
+        {
+            Hq = hq,
+            UnitId = unitId,
+            Depot = null,
+            Destination = destination,
+            ArrivalTolerance = ShipArrivalToleranceMeters,
+            CancelTolerance = ShipCancelToleranceMeters,
+            Paid = paid,
+            Label = CommanderGameAccess.GetUnitLabel(unit),
+        });
+
+        SyncState(hq);
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>
     /// Server: pull a unit back out of its disband drive (the card's CANCEL while it is disbanding, or any other
     /// order the player gives it - owner report after M11-G: "a unit in disband command should allow other commands
     /// to override the disband"). The unit stops where it is and nothing is refunded because nothing was.
@@ -134,7 +216,7 @@ internal static class CommanderDisbandService
         bool had = CancelDisband(unitId);
         if (!had)
         {
-            error = "That unit is not on its way to a depot.";
+            error = "That unit is not on its way to be recycled.";
             return false;
         }
 
@@ -264,7 +346,7 @@ internal static class CommanderDisbandService
         for (int i = orders.Count - 1; i >= 0; i--)
         {
             Order order = orders[i];
-            if (order.Hq == null || order.Depot == null)
+            if (order.Hq == null)
             {
                 orders.RemoveAt(i);
                 continue;
@@ -278,8 +360,12 @@ internal static class CommanderDisbandService
                 continue;
             }
 
-            Vector3 depotPosition = CommanderGameAccess.GetDepotSpawnPosition(order.Depot);
-            if (CommanderGameAccess.HorizontalDistance(unit.transform.position, depotPosition) <= ArrivalToleranceMeters)
+            // The ground arrival point is the depot itself (the wide apron around it); a ship's is the sea spawn
+            // point it was ordered to.
+            Vector3 arrivalPoint = order.Depot != null
+                ? CommanderGameAccess.GetDepotSpawnPosition(order.Depot)
+                : order.Destination.ToLocalPosition();
+            if (CommanderGameAccess.HorizontalDistance(unit.transform.position, arrivalPoint) <= order.ArrivalTolerance)
             {
                 Recycle(order, unit);
                 orders.RemoveAt(i);
@@ -289,7 +375,7 @@ internal static class CommanderDisbandService
 
             // A new order (or the AI taking it back) cancels the disband instead of silently dragging the unit on.
             if (CommanderGameAccess.TryGetCurrentCommandPosition(unit, out GlobalPosition current)
-                && !CommanderGameAccess.ApproximatelyEqual(current, order.Destination, CancelToleranceMeters))
+                && !CommanderGameAccess.ApproximatelyEqual(current, order.Destination, order.CancelTolerance))
             {
                 orders.RemoveAt(i);
                 SyncState(order.Hq);

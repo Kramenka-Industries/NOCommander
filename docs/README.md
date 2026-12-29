@@ -12,8 +12,9 @@ SAM-site stacks and their UI are deleted: -40 files, -16.8k lines) are built, wi
 (Shift for the second action on each key; F12 is avoided because Steam uses it for screenshots). The UI pass is built: **UI-1** (fixed docked HUD - top bar with alerts, selection card, contextual
 command card, group strip), **UI-2** (build flow with ghost placement and the production readout), **UI-3**
 (feedback, quick reinforce, planned-build selection and command ergonomics) and **UI-4** (fixed-perspective RTS
-camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is partial**: shipyard ship
-production and naval reserve launch are in (ship disband/recycle remains). **M9 is delivered**: builders construct
+camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is delivered**: shipyard ship
+production, naval reserve launch and ship disband/recycle (a ship sails back to the faction's sea spawn point to be
+recycled, D47). **M9 is delivered**: builders construct
 factories and the base game's emplacements over a build time proportional to the cost, at their own `Repairer` rate,
 and a free builder is only sent to a site within 5 km (closest site first). **M11-A is delivered**: the order queue
 foundation and the input cleanup for the wargame command schema (queued waypoints with Shift-append, STOP clears the

@@ -895,7 +895,10 @@ internal static class CommanderStateService
             return false;
         }
 
-        CommanderDepotService.SetStatus("Unit is heading back to the depot to be recycled.");
+        bool ship = new PersistentID { Id = unitId }.TryGetUnit(out Unit disbandingUnit) && disbandingUnit is Ship;
+        CommanderDepotService.SetStatus(ship
+            ? "Ship is sailing back to the sea spawn point to be recycled."
+            : "Unit is heading back to the depot to be recycled.");
         return true;
     }
 
@@ -1333,11 +1336,24 @@ internal static class CommanderStateService
         return 0;
     }
 
-    /// <summary>Local order confirmation marker at the depot gate a disbanding unit is heading to (UI-3).</summary>
+    /// <summary>
+    /// Local order confirmation marker at the point a disbanding unit is heading to (UI-3): the depot gate for a
+    /// ground vehicle, the faction's sea spawn point for a ship (M7 remainder).
+    /// </summary>
     private static void AddRecycleMarker(FactionHQ? hq, uint unitId)
     {
         if (hq == null || !new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) || unit == null)
         {
+            return;
+        }
+
+        if (unit is Ship)
+        {
+            if (CommanderNavalService.EnsureSeaSpawnPoint(hq, out GlobalPosition spawnPoint))
+            {
+                CommanderOrderMarkerService.Add("RECYCLE", spawnPoint, new Color(0.95f, 0.75f, 0.25f, 0.95f), 3f, unit);
+            }
+
             return;
         }
 
