@@ -64,7 +64,8 @@ cells (BUILD for a builder, RADAR ON/OFF, the merged DISBAND/DEL), hotkeys drawn
 
 **PIN is gone.** The pinned-unit list was dead code: control groups (Ctrl+1-9 assign, 1-9 recall) are the
 selection persistence, and the new group strip (U11) shows them. Since M11-G the delete and disband cells are one
-button: a click disbands, a fast double click destroys after a 5 s grace period (D41).
+button: a click disbands, a fast double click destroys after a 5 s grace period, and while either runs the cell
+reads `CANCEL` - another order given to the unit cancels it too (D41).
 
 | Selection | Buttons |
 | --- | --- |

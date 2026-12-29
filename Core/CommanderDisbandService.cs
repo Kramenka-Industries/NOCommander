@@ -15,8 +15,9 @@ namespace NuclearOptionCommander;
 /// <para>Since M11-G the same button also destroys: a fast second click marks the unit for destruction, which is
 /// applied after a <see cref="DestroyGraceSeconds"/> grace period with no refund. Any other order given to the unit
 /// (or a click that cancels it) drops the pending destruction, so the hard-delete half of the button cannot be a
-/// misclick. The pending destruction is mirrored into <see cref="CommanderState.PendingDestroys"/> so the card can
-/// show the remaining grace on host and client alike.</para>
+/// misclick. Both the disband drive and the pending destruction are mirrored into
+/// <see cref="CommanderState.PendingRemovals"/> so the card shows `CANCEL` for either (and the destroy countdown) on
+/// host and client alike.</para>
 /// Server only.
 /// </summary>
 internal static class CommanderDisbandService
@@ -57,20 +58,6 @@ internal static class CommanderDisbandService
     private static float nextTickAt;
 
     internal static int PendingCount => orders.Count;
-
-    /// <summary>True when this unit is already driving to a depot to be recycled; a queued move would fight it.</summary>
-    internal static bool IsDisbanding(uint unitId)
-    {
-        for (int i = 0; i < orders.Count; i++)
-        {
-            if (orders[i].UnitId == unitId)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Server: order a Commander-owned unit to drive to a friendly depot and be recycled there.</summary>
     internal static bool TryOrder(FactionHQ hq, uint unitId, out string error)
@@ -132,8 +119,57 @@ internal static class CommanderDisbandService
             Label = CommanderGameAccess.GetUnitLabel(unit),
         });
 
+        SyncState(hq);
         error = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// Server: pull a unit back out of its disband drive (the card's CANCEL while it is disbanding, or any other
+    /// order the player gives it - owner report after M11-G: "a unit in disband command should allow other commands
+    /// to override the disband"). The unit stops where it is and nothing is refunded because nothing was.
+    /// </summary>
+    internal static bool TryCancelDisband(FactionHQ hq, uint unitId, out string error)
+    {
+        bool had = CancelDisband(unitId);
+        if (!had)
+        {
+            error = "That unit is not on its way to a depot.";
+            return false;
+        }
+
+        if (new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null && !unit.disabled)
+        {
+            CommanderGameAccess.SetUnitHoldPosition(unit, false);
+            CommanderGameAccess.GetUnitCommand(unit)?.SetDestination(unit.transform.GlobalPosition(), false);
+        }
+
+        SyncState(hq);
+        CommanderDepotService.SetStatus("Disband cancelled.");
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>
+    /// Drops a unit's disband drive without touching it: the order queue calls this so a new player order takes
+    /// over instead of being refused (owner report after M11-G). Returns true when there was one.
+    /// </summary>
+    internal static bool CancelDisband(uint unitId)
+    {
+        for (int i = 0; i < orders.Count; i++)
+        {
+            if (orders[i].UnitId != unitId)
+            {
+                continue;
+            }
+
+            FactionHQ? hq = orders[i].Hq;
+            orders.RemoveAt(i);
+            SyncState(hq);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -238,6 +274,7 @@ internal static class CommanderDisbandService
             {
                 // It died or was removed on the way: nothing is refunded (D16).
                 orders.RemoveAt(i);
+                SyncState(order.Hq);
                 continue;
             }
 
@@ -246,6 +283,7 @@ internal static class CommanderDisbandService
             {
                 Recycle(order, unit);
                 orders.RemoveAt(i);
+                SyncState(order.Hq);
                 continue;
             }
 
@@ -254,6 +292,7 @@ internal static class CommanderDisbandService
                 && !CommanderGameAccess.ApproximatelyEqual(current, order.Destination, CancelToleranceMeters))
             {
                 orders.RemoveAt(i);
+                SyncState(order.Hq);
             }
         }
     }
@@ -305,7 +344,10 @@ internal static class CommanderDisbandService
         SyncState(pending.Hq);
     }
 
-    /// <summary>Mirrors the pending destructions of one faction into the synced state, with the grace left to run.</summary>
+    /// <summary>
+    /// Mirrors the units on their way out of one faction into the synced state: the disband drives and the pending
+    /// destructions, the latter with the grace left to run (M11-G).
+    /// </summary>
     private static void SyncState(FactionHQ? hq)
     {
         if (hq == null || !CommanderStateService.TryGetState(hq, out CommanderState state))
@@ -313,18 +355,40 @@ internal static class CommanderDisbandService
             return;
         }
 
-        state.PendingDestroys.Clear();
-        for (int i = 0; i < destroys.Count; i++)
+        state.PendingRemovals.Clear();
+        for (int i = 0; i < orders.Count; i++)
         {
-            PendingDestroy pending = destroys[i];
-            if (!ReferenceEquals(pending.Hq, hq))
+            Order order = orders[i];
+            if (!ReferenceEquals(order.Hq, hq))
             {
                 continue;
             }
 
-            state.PendingDestroys.Add(new CommanderPendingDestroyEntry
+            if (state.PendingRemovals.Count >= CommanderState.MaxPendingRemovals)
+            {
+                break;
+            }
+
+            state.PendingRemovals.Add(new CommanderPendingRemovalEntry
+            {
+                UnitId = order.UnitId,
+                Kind = CommanderPendingRemovalKind.Disband,
+                SecondsRemaining = 0f,
+            });
+        }
+
+        for (int i = 0; i < destroys.Count; i++)
+        {
+            PendingDestroy pending = destroys[i];
+            if (!ReferenceEquals(pending.Hq, hq) || state.PendingRemovals.Count >= CommanderState.MaxPendingRemovals)
+            {
+                continue;
+            }
+
+            state.PendingRemovals.Add(new CommanderPendingRemovalEntry
             {
                 UnitId = pending.UnitId,
+                Kind = CommanderPendingRemovalKind.Destroy,
                 SecondsRemaining = Mathf.Max(0f, pending.DestroyAt - Time.unscaledTime),
             });
         }

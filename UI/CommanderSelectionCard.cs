@@ -296,9 +296,11 @@ internal sealed class CommanderSelectionCard
         return unit is GroundVehicle vehicle && vehicle.NetworkholdPosition;
     }
 
-    /// <summary>How the head order travels (O1, M11-F): MOVE FAST takes the road network, everything else crosses country.</summary>
+    /// <summary>How the head order travels (O1, M11-F): MOVE FAST and FAST ATTACK take the road network, everything else crosses country.</summary>
     private static string TransportModeLabel(byte headKind)
     {
-        return headKind == (byte)CommanderOrderKind.MoveFast ? "roads" : "cross-country";
+        return headKind == (byte)CommanderOrderKind.MoveFast || headKind == (byte)CommanderOrderKind.FastAttack
+            ? "roads"
+            : "cross-country";
     }
 }

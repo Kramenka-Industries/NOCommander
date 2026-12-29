@@ -114,7 +114,7 @@ internal sealed class CommanderWorldMarkerRenderer
         }
     }
 
-    /// <summary>The colour an order kind is drawn in, so ATTACK, FIRE POS and MOVE FAST read differently.</summary>
+    /// <summary>The colour an order kind is drawn in, so ATTACK, FIRE POS, MOVE FAST, FAST ATTACK and REVERSE read differently.</summary>
     private static Color OrderColor(byte kind, float alpha)
     {
         return kind switch
@@ -122,6 +122,8 @@ internal sealed class CommanderWorldMarkerRenderer
             (byte)CommanderOrderKind.Attack => new Color(0.95f, 0.45f, 0.25f, alpha),
             (byte)CommanderOrderKind.FirePos => new Color(0.95f, 0.8f, 0.25f, alpha),
             (byte)CommanderOrderKind.MoveFast => new Color(0.45f, 0.9f, 0.5f, alpha),
+            (byte)CommanderOrderKind.FastAttack => new Color(0.85f, 0.75f, 0.3f, alpha),
+            (byte)CommanderOrderKind.Reverse => new Color(0.5f, 0.65f, 0.95f, alpha),
             _ => new Color(0.2f, 0.85f, 0.82f, alpha),
         };
     }

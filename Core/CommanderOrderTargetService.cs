@@ -181,6 +181,8 @@ internal sealed class CommanderOrderTargetService
         {
             CommanderOrderKind.Attack => new Color(0.95f, 0.45f, 0.25f, 0.95f),
             CommanderOrderKind.FirePos => new Color(0.95f, 0.8f, 0.25f, 0.95f),
+            CommanderOrderKind.FastAttack => new Color(0.85f, 0.75f, 0.3f, 0.95f),
+            CommanderOrderKind.Reverse => new Color(0.5f, 0.65f, 0.95f, 0.95f),
             _ => new Color(0.45f, 0.9f, 0.5f, 0.95f),
         };
 

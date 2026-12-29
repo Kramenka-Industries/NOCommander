@@ -12,13 +12,13 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | # | Report | Area | Status |
 | --- | --- | --- | --- |
 | O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **FIXED** (M11-F) |
-| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **FIXED** (M11-G) |
+| O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **FIXED** (M11-G; revised after play-testing: a disbanding unit takes orders, the cell reads `CANCEL`) |
 | O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - the wheel, label and fixed radius are **FIXED** (M11-F), the firing is M11-K |
-| O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **OPEN** - M11-H (decided: `R`, added to the schema) |
+| O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **FIXED** (M11-H, `R`) |
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** - M11-C |
 | O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
-| O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) - M11-H |
+| O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **SPIKE ANSWERED** (M11-H): no reverse steering exists in the base game, so REVERSE drives to the point with a documented limitation |
 | O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
 | O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** - M11-C |
 | O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** - M11-C, the `Space` jump in M11-E |
@@ -69,8 +69,10 @@ them.
 (`CommandCardGrid` + `CommandCardContextRow` in `CommanderHudLayout`); the row holds three cells in the order BUILD,
 RADAR ON/OFF, DISBAND/DEL, then REPAIR: NEAREST and RELOCATE. `B` and `C` still work from the row (the grid is
 checked first). The merged cell disbands on one click, destroys after a 5 s grace on a double click, and reads
-`CANCEL DEL  n` while that grace runs - the countdown is synced (protocol 11), and the old client-side `DEL` path
-(`DeleteSelectedUnits`) is deleted.
+`CANCEL` while the disband drive or the destroy grace runs (the cell reads `DISBAND / 2x DEL` when idle, and the
+synced pending-removal entry tells the two apart; protocol 12), and the old client-side `DEL` path
+(`DeleteSelectedUnits`) is deleted. **Revision after play-testing:** a disbanding unit now takes any new order (the
+disband is cancelled instead of the order being refused) and STOP cancels a disband drive too.
 
 **Today:** `UI/CommanderHudLayout.cs` computes one `CommandCard` rect (`CommandCardHeight = 150`), the group strip is
 placed above it (`GroupCard`) and `ContainsScreenPoint` blocks the HUD. `UI/CommanderCommandCard.cs` draws exactly
@@ -142,6 +144,10 @@ overrides (MOVE FAST) and arrival holds (ATTACK, FIRE POS).
 **Work:** add `FastAttack = 5` (state enum + intent kind byte, no new wire field), add the console cell with a
 hotkey (`R` is the natural free letter - the schema reserves `G` for REVERSE), give it MOVE FAST's road override
 plus ATTACK's stop-and-engage behaviour (O5 is the shared mechanism), draw its marker colour/label.
+
+**Fixed in M11-H:** `CommanderOrderKind.FastAttack = 5`, cell `FAST ATTACK` on `R`, road travel in
+`ApplyTransportMode` and stop-and-engage through `IsEngagementOrder` (the M11-F mechanism), olive-gold marker and
+the `FAST ATTACK  |  roads` card line; the schema table now lists it (D41).
 
 ## O5 - ATTACK must stop while engaging, then resume
 
@@ -275,6 +281,16 @@ there is **no reverse entry point** found in `GroundVehicle`/`GroundVehicleField
 turning) from the mod, or whether the honest fallback is a facing waypoint plus a documented limitation (the unit
 turns and drives, and the hull ends up facing the direction of travel).
 
+**Spike answered in M11-H - the fallback is what shipped.** The 0.35.4 assembly has no reverse entry point:
+`GroundVehicleFields.reverseTimer` is a stuck-recovery manoeuvre (the Burst job forces `inputs.throttle = -1` and
+wiggles the steering while it runs - see `GroundVehicleJob_Math1.Inputs`), steering always aims the hull at the next
+waypoint (`PathfindingAgent.GetSteerpoint` called from `GroundVehicle.UpdateJobFields_Pathfinder`), and
+`UnitCommand.SetDestination` carries only a point and a `playerCommand` flag. `CommanderOrderKind.Reverse = 6` is
+therefore a retreat point: the cell `REVERSE` on `G` (still the depot rally key on a depot selection), a pale blue
+marker, cross-country travel and a plain stop - and the tooltip, this entry and
+[ui/wargame-commands.md](ui/wargame-commands.md) say that the hull ends up facing the direction of travel. It turns
+into a real reverse once a facing order exists (right-drag facing, M11-C).
+
 **Work:** `CommanderOrderKind.Reverse = 6`, console cell on `G` (and decide the D40 collision question for the depot
 rally key - different selection context, so double-binding across contexts is likely acceptable, but it has to be a
 recorded decision), marker label/colour, arrival = facing the original direction.
@@ -393,15 +409,17 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 1. ~~**M11-F**~~ - **delivered**: O5 (the stop-and-engage pause/resume every later order reuses) and O1 (the road
    toggle and its cell deleted, transport mode per order), plus the O3 wheel/label removal.
 2. ~~**M11-G**~~ - **delivered**: O2 (the 3x4 card with its contextual row and the merged DISBAND/DEL) and O9 (the
-   hotkey corner badge); protocol **11** for the destroy intents and their synced grace countdown.
-3. **M11-H** - O4 (FAST ATTACK `R`) and O8 (REVERSE `G`, spike first); the order kinds ride on protocol **11**.
+   hotkey corner badge); protocol **11** for the destroy intents, **12** for the pending-removal `Kind` and the
+   `CancelDisband` intent.
+3. ~~**M11-H**~~ - **delivered**: O4 (FAST ATTACK `R`) and the O8 spike (no reverse entry point; REVERSE ships as
+   the documented fallback), protocol **12**.
 4. **M11-C** - O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target unit id
-   (protocol **12**); the O11 camera contract lands here too.
+   (protocol **13**); the O11 camera contract lands here too.
 5. **M11-D** - O12 (the `I` unit panel, game data only).
-6. **M11-E** - O13 (flares, protocol **13**) and the `Space` jump of O11.
+6. **M11-E** - O13 (flares, protocol **14**) and the `Space` jump of O11.
 7. **M11-J** - O7 (artillery AI suppression, spike first).
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
 9. **M11-L** - O14 (a player order releases a builder from its build order, plus the stuck-builder timeout). Small
-   and independent, so it lands right after M11-G rather than at the end of the list.
+   and independent, and the owner is blocked in play by it, so it is next.
 
-The M9 remainder, M11-F and M11-G are delivered, so M11-H (FAST ATTACK `R`, REVERSE `G`) is the next slice.
+The M9 remainder, M11-F, M11-G and M11-H are delivered, so M11-L (the builder release, O14) is the next slice.

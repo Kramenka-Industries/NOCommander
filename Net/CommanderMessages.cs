@@ -79,6 +79,9 @@ internal enum CommanderIntentKind : byte
 
     /// <summary>Cancel a pending destruction (M11-G, D41): UnitId names the unit.</summary>
     CancelDestroy = 20,
+
+    /// <summary>Pull a unit back out of its disband drive (M11-G, D41): UnitId names the unit.</summary>
+    CancelDisband = 21,
 }
 
 /// <summary>Bit flags carried by <see cref="CommanderIntentMessage.Flags"/>.</summary>

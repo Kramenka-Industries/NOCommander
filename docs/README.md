@@ -24,7 +24,9 @@ unbound so `Q`, `T` and `F` are free). **M11-B is delivered** too: the basic con
 clear, and the transport mode is part of the order (MOVE crosses country, MOVE FAST uses the roads) so the ROAD
 toggle is gone. **M11-G is delivered**: the command card is 3 wide by 4 tall with a contextual row (BUILD, RADAR
 ON/OFF, one merged DISBAND/DEL cell that disbands on a click and destroys after a 5 s grace on a double click) and
-hotkeys drawn in corner badges. **Next**: the M11 remaining slices M11-H to M11-L. Owner reports collected after M11-B (the road button, the second
+hotkeys drawn in corner badges. **M11-H is delivered**: FAST ATTACK `R` (road travel + stop-and-engage) and
+REVERSE `G` (a retreat point - the base game has no reverse steering, documented), so the whole console order set is
+in. **Next**: M11-L (a player order releases a builder from its build order), then the M11-C/D/E/J/K slices. Owner reports collected after M11-B (the road button, the second
 command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
 cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
 flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions

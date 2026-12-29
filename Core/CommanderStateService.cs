@@ -460,6 +460,14 @@ internal static class CommanderStateService
 
                 break;
 
+            case CommanderIntentKind.CancelDisband:
+                if (!TryCancelDisband(hq, player, unitId, out string cancelDisbandError))
+                {
+                    CommanderDepotService.SetStatus(cancelDisbandError);
+                }
+
+                break;
+
             case CommanderIntentKind.BuildFactory:
                 if (!TryBuildFactory(hq, player, text, intent.Text2 ?? string.Empty, intent.X, intent.Y, intent.Z, intent.Yaw, out string buildError))
                 {
@@ -839,6 +847,19 @@ internal static class CommanderStateService
         return CommanderDisbandService.TryCancelDestroy(hq, unitId, out error);
     }
 
+    /// <summary>Server: pull a unit back out of its disband drive (M11-G, D41).</summary>
+    internal static bool TryCancelDisband(FactionHQ hq, Player player, uint unitId, out string error)
+    {
+        CommanderState state = StateFor(hq);
+        if (!state.IsOwner((uint)player.PlayerIndex))
+        {
+            error = "Claim the Commander role first.";
+            return false;
+        }
+
+        return CommanderDisbandService.TryCancelDisband(hq, unitId, out error);
+    }
+
     /// <summary>Server: send a newly announced peer the state of its own faction.</summary>
     internal static void SendCurrentTo(INetworkPlayer player)
     {
@@ -1186,24 +1207,52 @@ internal static class CommanderStateService
         CommanderNet.SendIntent(CommanderIntentKind.CancelDestroy, 0f, null, unitId);
     }
 
-    /// <summary>Grace period left for a unit's pending destruction, or -1 when nothing is pending (M11-G readout).</summary>
-    internal static float PendingDestroySeconds(uint unitId)
+    /// <summary>Pull a unit back out of its disband drive (M11-G, D41 - the card's CANCEL while it is disbanding).</summary>
+    internal static void RequestCancelDisband(uint unitId)
     {
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            if (!TryCancelDisband(hq, player, unitId, out string error))
+            {
+                CommanderDepotService.SetStatus(error);
+            }
+
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.CancelDisband, 0f, null, unitId);
+    }
+
+    /// <summary>
+    /// The synced pending removal of a unit (M11-G, D41): 0 when it is not on its way out, otherwise the
+    /// <see cref="CommanderPendingRemovalKind"/>; <paramref name="secondsRemaining"/> is the destroy grace left.
+    /// </summary>
+    internal static byte PendingRemoval(uint unitId, out float secondsRemaining)
+    {
+        secondsRemaining = 0f;
         CommanderState? state = LocalState;
         if (state == null)
         {
-            return -1f;
+            return 0;
         }
 
-        for (int i = 0; i < state.PendingDestroys.Count; i++)
+        for (int i = 0; i < state.PendingRemovals.Count; i++)
         {
-            if (state.PendingDestroys[i].UnitId == unitId)
+            if (state.PendingRemovals[i].UnitId == unitId)
             {
-                return state.PendingDestroys[i].SecondsRemaining;
+                secondsRemaining = state.PendingRemovals[i].SecondsRemaining;
+                return state.PendingRemovals[i].Kind;
             }
         }
 
-        return -1f;
+        return 0;
     }
 
     /// <summary>Local order confirmation marker at the depot gate a disbanding unit is heading to (UI-3).</summary>

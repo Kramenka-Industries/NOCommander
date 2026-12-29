@@ -54,7 +54,7 @@ Orders fall into two tiers.
 | Order | Key | Behavior |
 |---|---|---|
 | **MOVE FAST** | F | Road-based fast movement to the clicked point. A normal move will move across terrain. |
-| **REVERSE** | G | Back toward the point while keeping the hull/front facing forward (crucial for retreating tanks, avoids slow turning) |
+| **REVERSE** | G | Back toward the point while keeping the hull/front facing forward (crucial for retreating tanks, avoids slow turning). The base game has no reverse steering, so for now the unit drives there and ends up facing its direction of travel (O8, M11-H) |
 | **FAST ATTACK** | R | Fast move that prefers roads; stops and engages when an enemy is detected, then resumes (owner addition, D41) |
 
 ### Queueing and other input

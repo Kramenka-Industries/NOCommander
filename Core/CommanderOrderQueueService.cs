@@ -131,11 +131,16 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
-            if (CommanderBuildOrderService.IsBuilderAssigned(unit) || CommanderDisbandService.IsDisbanding(unitId))
+            if (CommanderBuildOrderService.IsBuilderAssigned(unit))
             {
-                // A builder on a site or a unit driving to a depot keeps that order; a queued order would fight it.
+                // A builder on a site keeps that order; a queued order would fight it (O14, M11-L).
                 continue;
             }
+
+            // A unit driving to a depot to be disbanded takes any new order instead: the drive is cancelled and the
+            // order proceeds (owner report after M11-G). The destination written below replaces the gate point, so
+            // the disband service sees a retasked unit and drops its entry as well.
+            CommanderDisbandService.CancelDisband(unitId);
 
             if (!unitScratch.Contains(unit))
             {
@@ -194,7 +199,7 @@ internal static class CommanderOrderQueueService
         {
             CommanderOrderKind.Move => unit is Ship ? hasWater : hasGround,
             CommanderOrderKind.Attack or CommanderOrderKind.FirePos => unit is GroundVehicle && hasGround,
-            CommanderOrderKind.MoveFast => unit is GroundVehicle && hasGround,
+            CommanderOrderKind.MoveFast or CommanderOrderKind.FastAttack or CommanderOrderKind.Reverse => unit is GroundVehicle && hasGround,
             _ => false,
         };
     }
@@ -214,8 +219,9 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
-            // STOP is a command like any other: it cancels a pending destruction (M11-G, D41).
+            // STOP is a command like any other: it cancels a pending destruction and a disband drive (M11-G, D41).
             CommanderDisbandService.CancelDestroy(unitId);
+            CommanderDisbandService.CancelDisband(unitId);
 
             if (queues.Remove(unitId))
             {
@@ -455,10 +461,10 @@ internal static class CommanderOrderQueueService
         return true;
     }
 
-    /// <summary>True for the orders that stop and fight when they meet an enemy: ATTACK today, FAST ATTACK later.</summary>
+    /// <summary>True for the orders that stop and fight when they meet an enemy: ATTACK and FAST ATTACK (M11-F, M11-H).</summary>
     private static bool IsEngagementOrder(byte kind)
     {
-        return kind == (byte)CommanderOrderKind.Attack;
+        return kind == (byte)CommanderOrderKind.Attack || kind == (byte)CommanderOrderKind.FastAttack;
     }
 
     /// <summary>
@@ -554,6 +560,8 @@ internal static class CommanderOrderQueueService
             (byte)CommanderOrderKind.Attack => "ATTACK",
             (byte)CommanderOrderKind.FirePos => "FIRE POS",
             (byte)CommanderOrderKind.MoveFast => "MOVE FAST",
+            (byte)CommanderOrderKind.FastAttack => "FAST ATTACK",
+            (byte)CommanderOrderKind.Reverse => "REVERSE",
             _ => "MOVE",
         };
     }
@@ -637,13 +645,13 @@ internal static class CommanderOrderQueueService
     }
 
     /// <summary>
-    /// The transport mode is part of the order (O1, D41): MOVE FAST travels by the base game's road network, every
-    /// other ground order drives across country. There is no persistent per-unit setting any more - the mode is set
-    /// when the head is handed to the unit and cleared when the entry ends.
+    /// The transport mode is part of the order (O1, D41): MOVE FAST and FAST ATTACK travel by the base game's road
+    /// network, every other ground order drives across country. There is no persistent per-unit setting any more -
+    /// the mode is set when the head is handed to the unit and cleared when the entry ends.
     /// </summary>
     private static void ApplyTransportMode(Unit unit, QueuedOrder order)
     {
-        bool useRoads = order.Kind == (byte)CommanderOrderKind.MoveFast;
+        bool useRoads = order.Kind == (byte)CommanderOrderKind.MoveFast || order.Kind == (byte)CommanderOrderKind.FastAttack;
         CommanderDirectPathService.TrySetCrossCountry(unit, !useRoads);
     }
 

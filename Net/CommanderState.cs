@@ -143,17 +143,30 @@ internal struct CommanderDispenseQueueEntry
     internal int Count;
 }
 
-/// <summary>
-/// A unit waiting out the destroy grace period of the merged DISBAND/DEL cell (M11-G, D41): it dies when the
-/// seconds run out unless another order or a click cancels it first. Mirrored into the synced state so the card on
-/// host and client shows the same countdown.
-/// </summary>
-internal struct CommanderPendingDestroyEntry
+/// <summary>What a pending removal of a unit is (M11-G, D41): a disband drive or the destroy grace period.</summary>
+internal static class CommanderPendingRemovalKind
 {
-    /// <summary><c>PersistentID.Id</c> of the unit about to be destroyed.</summary>
+    /// <summary>The unit is driving to a depot to be recycled (D16); another order or a cancel stops it.</summary>
+    internal const byte Disband = 1;
+
+    /// <summary>The unit dies when <c>SecondsRemaining</c> runs out unless something cancels it (D41).</summary>
+    internal const byte Destroy = 2;
+}
+
+/// <summary>
+/// A unit that is on its way out but can still be pulled back (M11-G, D41): a disband drive to a depot, or the
+/// grace period of an outright destroy. Mirrored into the synced state so the card on host and client shows the
+/// same state - `CANCEL` while either runs, and the destroy countdown.
+/// </summary>
+internal struct CommanderPendingRemovalEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the unit being removed.</summary>
     internal uint UnitId;
 
-    /// <summary>Grace period left to run, in seconds.</summary>
+    /// <summary>See <see cref="CommanderPendingRemovalKind"/>.</summary>
+    internal byte Kind;
+
+    /// <summary>Grace left to run for <see cref="CommanderPendingRemovalKind.Destroy"/>; 0 for a disband drive.</summary>
     internal float SecondsRemaining;
 }
 
@@ -201,6 +214,16 @@ internal enum CommanderOrderKind : byte
 
     /// <summary>Road-based move: travel by the road network, restoring the unit's own road setting afterwards.</summary>
     MoveFast = 4,
+
+    /// <summary>Road-based attack-move (M11-H, D41): MOVE FAST's travel with ATTACK's stop-and-engage (O4).</summary>
+    FastAttack = 5,
+
+    /// <summary>
+    /// Back toward the point keeping the hull forward (M11-H, D41 - schema `G`). The base game has no reverse
+    /// steering, so the unit drives there and ends up facing its direction of travel: the documented limitation,
+    /// to be lifted when a facing order exists (O8, M11-C).
+    /// </summary>
+    Reverse = 6,
 }
 
 /// <summary>
@@ -236,7 +259,9 @@ internal sealed class CommanderState
     /// <summary>Wire protocol version. A peer on a different version is ignored instead of misread.</summary>
     // 10: queued orders carry their kind and an area radius (M11-B).
     // 11: pending-destroy entries for the DISBAND/DEL grace period (M11-G) and the new order kinds (M11-H).
-    internal const byte CurrentProtocol = 11;
+    // 12: those entries carry a Kind (disband drive or destroy grace) so the card can show CANCEL for both (M11-G),
+    //     and the order kinds FAST ATTACK 5 and REVERSE 6 (M11-H).
+    internal const byte CurrentProtocol = 12;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -252,7 +277,7 @@ internal sealed class CommanderState
     internal const int MaxPendingBuilds = 32;
     internal const int MaxDispenseQueues = 32;
     internal const int MaxAlerts = 8;
-    internal const int MaxPendingDestroys = 32;
+    internal const int MaxPendingRemovals = 32;
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
     internal const int MaxOrdersPerUnit = 16;
@@ -312,8 +337,8 @@ internal sealed class CommanderState
     /// <summary>Queued unit orders (M11-A): the plan the player gave, synced so a client draws the same markers.</summary>
     internal List<CommanderOrderQueueEntry> OrderQueues = new();
 
-    /// <summary>Units waiting out the destroy grace period (M11-G, D41).</summary>
-    internal List<CommanderPendingDestroyEntry> PendingDestroys = new();
+    /// <summary>Units being disbanded or waiting out a destroy grace period (M11-G, D41).</summary>
+    internal List<CommanderPendingRemovalEntry> PendingRemovals = new();
 
     /// <summary>How many orders are queued for one unit (0 when it has none).</summary>
     internal int QueuedOrderCount(uint unitId)
@@ -389,18 +414,20 @@ internal sealed class CommanderState
             || DispenseQueues.Count > MaxDispenseQueues
             || Alerts.Count > MaxAlerts
             || OrderQueues.Count > MaxOrderQueueEntries
-            || PendingDestroys.Count > MaxPendingDestroys)
+            || PendingRemovals.Count > MaxPendingRemovals)
         {
-            reason = "a pending-build, dispense-queue, alert, order-queue or pending-destroy list exceeds its ceiling";
+            reason = "a pending-build, dispense-queue, alert, order-queue or pending-removal list exceeds its ceiling";
             return false;
         }
 
-        for (int i = 0; i < PendingDestroys.Count; i++)
+        for (int i = 0; i < PendingRemovals.Count; i++)
         {
-            CommanderPendingDestroyEntry destroy = PendingDestroys[i];
-            if (destroy.UnitId == 0u || !IsFinite(destroy.SecondsRemaining) || destroy.SecondsRemaining < 0f)
+            CommanderPendingRemovalEntry removal = PendingRemovals[i];
+            if (removal.UnitId == 0u
+                || (removal.Kind != CommanderPendingRemovalKind.Disband && removal.Kind != CommanderPendingRemovalKind.Destroy)
+                || !IsFinite(removal.SecondsRemaining) || removal.SecondsRemaining < 0f)
             {
-                reason = "a pending-destroy entry has no unit or a bad grace countdown";
+                reason = "a pending-removal entry has no unit, an unknown kind or a bad grace countdown";
                 return false;
             }
         }

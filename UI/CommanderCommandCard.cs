@@ -504,10 +504,9 @@ internal sealed class CommanderCommandCard
     private void BuildUnitCells(Unit? focused)
     {
         bool hasCommandable = moveService.HasCommandableSelection;
-        // Wargame console hotkeys (D40, U15). STOP is E and clears the whole order queue; ATTACK, FIRE POS,
-        // MOVE FAST and REVERSE take Q, T, F and G in M11-B, so HOLD and AI are mouse-only until then and the
-        // earlier UI-4 bindings are unbound rather than doubled. Contextual cells (TASK on a factory, RALLY on a
-        // depot, RADAR, BUILD) keep their own keys because they are not unit-selection commands.
+        // Wargame console hotkeys (D40, U15, D41): STOP E, ATTACK Q, FIRE POS T, MOVE FAST F, FAST ATTACK R (the
+        // owner's addition) and REVERSE G. HOLD and AI stay mouse-only; the earlier UI-4 bindings are unbound
+        // rather than doubled. Contextual cells live in the row below the grid (M11-G).
         Add(
             "STOP",
             "E",
@@ -539,6 +538,20 @@ internal sealed class CommanderCommandCard
             () => orderTargetService.Begin(CommanderOrderKind.MoveFast),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.MoveFast);
+        Add(
+            "FAST ATTACK",
+            "R",
+            "Fast attack-move: travel by the road network like MOVE FAST, and stop and engage anything spotted on the way, resuming when clear (R). Shift sends it as the next queued order.",
+            () => orderTargetService.Begin(CommanderOrderKind.FastAttack),
+            enabled: hasGround,
+            selected: orderTargetService.PendingKind == CommanderOrderKind.FastAttack);
+        Add(
+            "REVERSE",
+            "G",
+            "Back toward the point keeping the hull forward (G). The game has no reverse steering, so the unit drives there and ends up facing its direction of travel (documented limitation). Shift sends it as the next queued order.",
+            () => orderTargetService.Begin(CommanderOrderKind.Reverse),
+            enabled: hasGround,
+            selected: orderTargetService.PendingKind == CommanderOrderKind.Reverse);
 
         Add(
             "HOLD",
@@ -613,8 +626,9 @@ internal sealed class CommanderCommandCard
     /// <summary>
     /// The merged DISBAND/DEL cell (M11-G, D41; replaces the separate DEL and DISBAND cells): one click sends the
     /// unit back to the nearest depot to be recycled for half its price, a fast second click destroys it outright
-    /// after the server's 5 s grace period. While that grace runs the cell reads CANCEL DEL and a click cancels it;
-    /// any other order given to the unit cancels it too (server side).
+    /// after the server's 5 s grace period. While either is running - the drive to the depot or the destroy grace -
+    /// the cell reads `CANCEL` and a click cancels that, and any other order given to the unit cancels it too
+    /// (owner report after M11-G: a disbanding unit must not swallow move orders).
     /// </summary>
     private void AddDisbandCell(Unit? focused)
     {
@@ -623,17 +637,19 @@ internal sealed class CommanderCommandCard
         bool canAct = owned && ground && focused != null;
         uint unitId = canAct ? focused!.persistentID.Id : 0u;
 
-        float remaining = canAct
-            ? CommanderStateService.PendingDestroySeconds(unitId)
-            : -1f;
-        bool pendingDestroy = remaining > 0f;
+        byte removalKind = canAct ? CommanderStateService.PendingRemoval(unitId, out _) : (byte)0;
+        bool disbanding = removalKind == CommanderPendingRemovalKind.Disband;
+        bool pendingDestroy = removalKind == CommanderPendingRemovalKind.Destroy;
+        bool cancelling = disbanding || pendingDestroy;
 
-        string label = pendingDestroy ? $"CANCEL DEL  {remaining:0}" : "DISBAND / DEL";
+        string label = cancelling ? "CANCEL" : "DISBAND / 2x DEL";
         string tip = !canAct
             ? "Only a ground unit the Commander produced can be disbanded or deleted."
             : pendingDestroy
-                ? "This unit is about to be destroyed. Click to cancel, or give it any other order."
-                : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
+                ? "This unit is about to be destroyed. Click CANCEL, or give it any other order, to stop it."
+                : disbanding
+                    ? "This unit is driving to a depot to be recycled. Click CANCEL, or give it any other order, to stop it."
+                    : "Click once: send this unit back to the nearest depot to be recycled for half its price. Double click: destroy it outright after a 5 s grace period - another order or another click cancels.";
 
         AddContext(
             label,
@@ -641,20 +657,28 @@ internal sealed class CommanderCommandCard
             tip,
             canAct ? () => OnDisbandCellClicked(unitId) : null,
             enabled: canAct,
-            selected: pendingDestroy,
-            danger: !pendingDestroy);
+            selected: cancelling,
+            danger: !cancelling);
     }
 
     /// <summary>
-    /// The DISBAND/DEL click state machine (M11-G, D41): a pending destroy cancels; two clicks inside
-    /// <see cref="DestroyDoubleClickSeconds"/> destroy; a single click disbands.
+    /// The DISBAND/DEL click state machine (M11-G, D41): a running disband drive or destroy grace is cancelled;
+    /// two clicks inside <see cref="DestroyDoubleClickSeconds"/> destroy; a single click disbands.
     /// </summary>
     private void OnDisbandCellClicked(uint unitId)
     {
-        if (CommanderStateService.PendingDestroySeconds(unitId) > 0f)
+        byte removalKind = CommanderStateService.PendingRemoval(unitId, out _);
+        if (removalKind == CommanderPendingRemovalKind.Destroy)
         {
             disbandClickUnitId = 0u;
             CommanderStateService.RequestCancelDestroy(unitId);
+            return;
+        }
+
+        if (removalKind == CommanderPendingRemovalKind.Disband)
+        {
+            disbandClickUnitId = 0u;
+            CommanderStateService.RequestCancelDisband(unitId);
             return;
         }
 

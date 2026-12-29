@@ -506,12 +506,13 @@ internal static class CommanderNet
             writer.WriteSingle(entry.Radius);
         }
 
-        int destroyCount = Mathf.Min(state.PendingDestroys.Count, CommanderState.MaxPendingDestroys);
-        writer.WriteByte((byte)destroyCount);
-        for (int i = 0; i < destroyCount; i++)
+        int removalCount = Mathf.Min(state.PendingRemovals.Count, CommanderState.MaxPendingRemovals);
+        writer.WriteByte((byte)removalCount);
+        for (int i = 0; i < removalCount; i++)
         {
-            CommanderPendingDestroyEntry entry = state.PendingDestroys[i];
+            CommanderPendingRemovalEntry entry = state.PendingRemovals[i];
             writer.WriteUInt32(entry.UnitId);
+            writer.WriteByte(entry.Kind);
             writer.WriteSingle(entry.SecondsRemaining);
         }
     }
@@ -660,12 +661,13 @@ internal static class CommanderNet
             });
         }
 
-        int destroyCount = Mathf.Min((int)reader.ReadByte(), CommanderState.MaxPendingDestroys);
-        for (int i = 0; i < destroyCount; i++)
+        int removalCount = Mathf.Min((int)reader.ReadByte(), CommanderState.MaxPendingRemovals);
+        for (int i = 0; i < removalCount; i++)
         {
-            state.PendingDestroys.Add(new CommanderPendingDestroyEntry
+            state.PendingRemovals.Add(new CommanderPendingRemovalEntry
             {
                 UnitId = reader.ReadUInt32(),
+                Kind = reader.ReadByte(),
                 SecondsRemaining = reader.ReadSingle(),
             });
         }

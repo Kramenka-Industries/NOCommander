@@ -32,7 +32,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D21 | Cash-flow HUD | Yes, styled like the base game's credit/kill feed |
 | D22 | Infrastructure-scaled limits | Considered, deferred |
 | D40 | Wargame command schema | [ui/wargame-commands.md](ui/wargame-commands.md) supersedes earlier controls, hotkeys and order decisions where they conflict; conflicting existing hotkeys are unbound |
-| D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (double click destroys after 5 s); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13 |
+| D41 | M11 open-issue rulings | FAST ATTACK `R` added to the schema; the unit panel shows only game data; the card is 3 wide by 4 tall with three contextual commands and one merged DISBAND/DEL button (double click destroys after 5 s, the cell reads `CANCEL` while a disband drive or destroy grace runs); WASD and arrows both pan, middle-drag rotates, drag-pan deleted; protocol 11/12/13/14 |
 
 ## Decisions in detail
 
@@ -509,9 +509,9 @@ Consequences:
 - **Camera per the schema**: WASD **and** the arrows pan - both bound, because the owner wants the arrows live and
   `KeyboardShortcut` carries one main key per binding. Middle-drag **rotates**. Drag-pan is deleted rather than
   re-bound: keys and the screen border already pan. Alt+middle free look does not conflict, so it stays.
-- **Wire protocol**: **11** = the `DestroyUnit` / `CancelDestroy` intents and the synced destroy grace countdown
-  (M11-G, D41) together with the new order kinds (`FastAttack 5`, `Reverse 6`, no new wire field), **12** = the order
-  target unit id (O6/O10), **13** = the flare events (O13).
+- **Wire protocol**: **11** = the `DestroyUnit` / `CancelDestroy` intents (M11-G), **12** = the synced
+  pending-removal entry with its `Kind`, the `CancelDisband` intent and the `FastAttack 5` / `Reverse 6` order kinds
+  (M11-G revision, M11-H), **13** = the order target unit id (O6/O10), **14** = the flare events (O13).
 - **`G` stays double-bound across contexts**: `G` is REVERSE on a unit selection and the depot rally key on a depot
   selection. D40 unbinds colliding hotkeys *within one context*; the two selections never show both cells.
 - **The open issues are scheduled as the M11 remaining slices** in
