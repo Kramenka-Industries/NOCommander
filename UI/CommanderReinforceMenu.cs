@@ -72,7 +72,7 @@ internal sealed class CommanderReinforceMenu
             return;
         }
 
-        const string hint = "Pick a unit, then right-click a ground point (or water for a ship) - it drives there under a FAST ATTACK order. ESC cancels.";
+        const string hint = "Pick a unit, then right-click a ground point (or water for a ship) - it drives there under a FAST ATTACK order. Hold Shift to keep the unit picked for the next point. ESC cancels.";
         GUI.Label(new Rect(x, y, width, 30f), hint, CommanderUiTheme.MutedLabel);
         y += 32f;
 
@@ -140,7 +140,7 @@ internal sealed class CommanderReinforceMenu
             ? CommanderGameAccess.TryRaycastWaterPosition(Input.mousePosition, out _)
             : CommanderGameAccess.TryResolveOrderPoint(Input.mousePosition, out _);
         string text = onGround
-            ? $"{(isShip ? "LAUNCH" : "REINFORCE")} {label}  |  RMB send  ESC cancel"
+            ? $"{(isShip ? "LAUNCH" : "REINFORCE")} {label}  |  RMB send  SHIFT keeps  ESC cancel"
             : (isShip ? "AIM AT WATER TO LAUNCH THE SHIP" : "AIM AT GROUND TO SEND THE REINFORCEMENT");
         Color color = onGround ? new Color(0.4f, 0.9f, 0.55f, 0.95f) : new Color(0.9f, 0.4f, 0.35f, 0.95f);
 

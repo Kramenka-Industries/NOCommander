@@ -105,7 +105,8 @@ Orders fall into two tiers.
 
 - **Shift** while issuing an order queues it behind current orders (e.g., move → fire pos → move again); STOP clears the whole queue.
 - **Shift** while placing a reinforcement point (or ship launch point) keeps the picked unit armed, so a second right
-  click places another reinforcement on a new point (planned M14, O45).
+  click places another reinforcement on a new point (M14, O45); the pick ends by itself when the reserve runs out of
+  that unit, and ESC cancels it at any time.
 - **Order target**: pick the order on the console (cell or hotkey), then **right click** the point; Shift+right click
   queues it behind the current orders; ESC or the same cell/hotkey again takes the pick back (M12-A).
 - **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a global binding, see below), `C` RADAR ON/OFF

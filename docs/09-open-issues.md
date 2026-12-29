@@ -57,7 +57,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O49 | The middle-button double click does not reset the view (pan and rotation stay) | camera, input | **FIXED** (M12-B revision: the double click was swallowed by the rotate-drag block; it now resets yaw and pitch to the standard perspective around the centre ground point) |
 | O50 | Remove selecting units on the tactical map again: it interferes with moving the camera quickly | map, selection | **FIXED** (M12-C removed: a map left click only moves the camera again; selection stays in the world and on the world markers) |
 | O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **FIXED** (M13: a builder right-clicked on a wreck drives there and recycles it through the game's own `Wreckage.Disintegrate()` for 20% of the unit price) |
-| O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **OPEN** (plan M14) |
+| O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **FIXED** (M14: Shift+right click keeps the picked unit armed - ship launch points too - and the pick ends by itself when the reserve runs out) |
 | O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
 | O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
 | O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **OPEN** (plan M15) |
@@ -999,23 +999,32 @@ salvage entries rather than a wreck id.
 
 ---
 
-## O45 - Rapid reinforcement placement (planned M14)
+## O45 - Rapid reinforcement placement (M14)
 
 **Owner request:** "holding shift while placing a reinforcement point keeps the current reinforcement selected and
 allows placing another one on a new point with a new click, this allows rapid placement of multiple reinforcements."
 
-**Expected:** with a reserve unit picked, Shift+right click places one reinforcement and keeps that unit armed, so
-the next Shift+right click on a new point places another; releasing Shift (or ESC) ends the mode.
+**Fixed in M14** (`Core/CommanderReinforceService.cs`, `UI/CommanderReinforceMenu.cs`):
 
-**Today:** `CommanderReinforceService.TryConfirmFromScreen` clears `unitKey` on the first confirm, so every
-reinforcement needs a fresh pick in `UI/CommanderReinforceMenu.cs`; the ghost reads `RMB send  ESC cancel` and the
-panel hint does not mention a repeat. Shift is already the queue modifier (`CommanderSettings.AddToSelection`), used
-by `CommanderOrderTargetService` for order queueing.
+- in `TryConfirmFromScreen` the Shift key (`CommanderSettings.AddToSelection`, the same modifier console orders use
+  to queue, D40) keeps the picked unit armed after a placement instead of clearing it; without Shift the mode ends
+  after the one placement, as before. The ship launch point follows the same rule, so ships can be launched on
+  separate water points with Shift held;
+- the confirm still disarms the press (`clickArmed` resets), so one held right button can never place twice and the
+  click that picked the panel row cannot confirm;
+- ESC cancels the repeat mode at any time (the input controller cancels on the Cancel binding), and the pick is
+  dropped by the overlay when Commander mode deactivates;
+- **the reserve has the last word**: a kept pick only stays armed while `HasReserveLeft` finds stock beyond what is
+  already queued for dispense (`CommanderState.DispenseQueues`); once the last unit is sent the pick ends by itself
+  with the status line "The reserve has no more of that unit; pick another in the reinforce panel." A server refusal
+  (U17) is still shown in the status line;
+- the ghost reads `RMB send  SHIFT keeps  ESC cancel` and the panel hint mentions Shift, so the repeat is
+  discoverable.
 
-**Work (M14):** keep the pick and reset `clickArmed` when Shift is held at confirm (ground and ship targets), update
-the ghost/hint text, end the mode when the reserve runs out, and document it in
-[ui/wargame-commands.md](ui/wargame-commands.md) and U16. Plan in
-[08-implementation-plan.md](08-implementation-plan.md#m14-planned---rapid-reinforcement-placement-o45).
+No protocol change (client-side target-mode state only). **Acceptance (in game).** Open QUICK REINFORCE, pick a unit,
+hold Shift and right-click a point: the unit is dispensed and drives there, the ghost still names the unit, a second
+Shift+right click sends another to a new point; releasing Shift and right-clicking ends the mode; ESC cancels;
+the same works for a ship on water; an empty reserve ends the mode with the status message.
 
 ---
 
@@ -1172,6 +1181,6 @@ Every schema item and every owner report (O1-O32) is delivered: M11 is complete,
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
 camera-angle revision (O33), the M11-V revision (O34), the schema audit M12 (O35, O36 fixed; O37 reverted as O50, O38,
-O39 fixed, O40 fixed) and the builder wreckage recycling M13 (O44, delivered) followed the play-tests after M11-J/M11-K.
-The rapid reinforcement placement request (O45) is planned as M14, the trailer/container towing feature (O48) as M15,
-and the REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.
+O39 fixed, O40 fixed), the builder wreckage recycling M13 (O44) and the rapid reinforcement placement M14 (O45)
+followed the play-tests after M11-J/M11-K. The trailer/container towing feature (O48) is planned as M15 and the
+REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.

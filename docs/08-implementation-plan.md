@@ -55,7 +55,7 @@ synced state model and its transport come first, because every later service is 
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | **done** | Code and schema text disagreed; the code behaviour (alert jump first) is kept and documented | D41, D50 |
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | **done** | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
-| M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | planned | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
+| M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | **done** | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 | M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | planned | The RELOCATE/trailer flow exists; it only knows the `manpower == 0` trailer heuristic and accepts either hauler | D8, D28, D53 |
 | M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | planned | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
 
@@ -610,7 +610,7 @@ wallet gains 20% of the wreck's price with a `salvage` feed line and log line; a
 nothing; the obstacle is gone from the path afterwards; a new move order cancels the salvage; host and client agree.
 A base-game `WreckCollector` no longer sends a Commander builder off on its own.
 
-## M14 planned - rapid reinforcement placement (O45)
+## M14 delivered - rapid reinforcement placement (O45)
 
 The owner asked for a repeat placement: "holding shift while placing a reinforcement point keeps the current
 reinforcement selected and allows placing another one on a new point with a new click, this allows rapid placement of
@@ -619,10 +619,10 @@ reinforcement needs a fresh pick in the panel.
 
 | Piece | Where | Note |
 | --- | --- | --- |
-| Shift keeps the pick | `Core/CommanderReinforceService.cs` | in `TryConfirmFromScreen`, read `CommanderSettings.AddToSelection.IsPressed()` (the same Shift the order queue uses to append, D40): with Shift held the intent is sent as usual but `unitKey` is **kept** and `clickArmed` reset to `false`, so the mode stays armed for the next point and the same press can never place twice; without Shift the mode ends as it does now |
-| Ships too | same | a ship launch point follows the same rule - Shift keeps the ship picked so several ships can be launched on separate water points |
-| Ghost and hint text | `UI/CommanderReinforceMenu.cs`, `Core/CommanderReinforceService.cs` | the ghost reads `RMB send  ESC cancel  SHIFT keeps <unit>` (it currently says `RMB send  ESC cancel`) and the panel hint mentions Shift for repeat placement, so the repeat is discoverable |
-| Out of stock | `Core/CommanderReinforceService.cs`, `Core/CommanderDepotService.cs` | the server decides whether the reserve still has a unit (U17 queueing); when a kept pick has nothing left to dispense the refusal is shown in the status line and target mode ends rather than staying armed for a unit that no longer exists |
+| Shift keeps the pick | `Core/CommanderReinforceService.cs` | `TryConfirmFromScreen` reads `CommanderSettings.AddToSelection.IsPressed()` (the same Shift the order queue uses, D40): with Shift held the intent is sent and `unitKey` is kept (only `clickArmed` resets, so a held button never places twice); without Shift the mode ends after the placement |
+| Ships too | same | the ship launch point follows the same rule, so several ships can be launched on separate water points |
+| Ghost and hint text | `UI/CommanderReinforceMenu.cs`, `Core/CommanderReinforceService.cs` | the ghost reads `RMB send  SHIFT keeps  ESC cancel` and the panel hint and the targeting status mention Shift |
+| Out of stock | `Core/CommanderReinforceService.cs` (`HasReserveLeft`) | the kept pick stays armed only while the reserve holds stock beyond the queued dispenses (`CommanderState.DispenseQueues`); `Tick` ends the mode with a status line once it runs out, so it never sits armed on a unit that cannot come. The server still decides (U17) |
 
 Decisions and risks:
 

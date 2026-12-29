@@ -754,7 +754,9 @@ Consequences:
 - **The reserve still decides**: each placement dispenses or launches one unit from the reserve, so an empty reserve
   ends the mode with the server's refusal in the status line (U17).
 - **No new binding, no protocol change**: client-side target-mode state only.
-- Planned as milestone **M14** (O45).
+- **As built (M14):** `CommanderReinforceService.TryConfirmFromScreen` keeps `unitKey` when Shift is held and only
+  resets `clickArmed`; `HasReserveLeft` ends a kept pick once the reserve has no stock beyond queued dispenses. The
+  ghost reads `RMB send  SHIFT keeps  ESC cancel`. No protocol change.
 
 ### D53 - Trailer towing and container transport are class lists with paired spawns
 

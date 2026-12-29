@@ -9,6 +9,12 @@ namespace NuclearOptionCommander;
 /// the friendly depot nearest the target plus a FAST ATTACK order to the point, sent as one <c>QuickReinforce</c>
 /// intent and finished on the server when the unit actually spawns
 /// (<see cref="CommanderDepotService.TryQuickReinforce"/>). Client-side targeting state only.
+///
+/// <para>Rapid placement (M14, D52, O45): holding Shift (the same queue modifier the console orders use, D40) while
+/// confirming keeps the picked unit armed, so the next right click places another one on a new point - the whole
+/// point of picking a unit once. Without Shift the mode ends after the one placement, as before. A kept pick still
+/// needs a fresh right press per placement, ends with ESC, and ends by itself when the reserve runs out of that
+/// unit (the server refuses and the status line says so).</para>
 /// </summary>
 internal sealed class CommanderReinforceService
 {
@@ -45,8 +51,8 @@ internal sealed class CommanderReinforceService
             ? CommanderGameAccess.GetUnitDefinitionLabel(definition)
             : key;
         CommanderDepotService.SetStatus(isShip
-            ? $"Right-click a water rally point for the {label}. It enters at our sea spawn point on the map edge farthest from the enemy. ESC cancels."
-            : $"Right-click a world point for the {label}. ESC cancels.");
+            ? $"Right-click a water rally point for the {label}. It enters at our sea spawn point on the map edge farthest from the enemy. Shift+right click keeps it picked for more. ESC cancels."
+            : $"Right-click a world point for the {label}. Shift+right click keeps it picked for more. ESC cancels.");
     }
 
     internal void Cancel()
@@ -64,6 +70,15 @@ internal sealed class CommanderReinforceService
         if (!IsAwaitingTarget)
         {
             clickArmed = false;
+            return;
+        }
+
+        // A kept Shift pick ends by itself once the reserve has no more of that unit (M14, D52): the last placement
+        // (or a queued dispense) consumed the stock, so the mode must not sit armed on a unit that cannot come.
+        if (!HasReserveLeft(unitKey))
+        {
+            Cancel();
+            CommanderDepotService.SetStatus("The reserve has no more of that unit; pick another in the reinforce panel.");
             return;
         }
 
@@ -91,6 +106,8 @@ internal sealed class CommanderReinforceService
         CommanderTacticalMapService? map = CommanderTacticalMapService.Instance;
         GlobalPosition mapPoint = default;
         bool onMap = map != null && map.TryGetMapCursorPoint(screenPosition, out mapPoint);
+        bool keepPick = CommanderSettings.AddToSelection.IsPressed() && HasReserveLeft(key);
+
         if (CommanderGameAccess.TryResolveShipDefinition(key, out _))
         {
             if (!onMap && !CommanderGameAccess.TryRaycastWaterPosition(screenPosition, out mapPoint))
@@ -99,7 +116,11 @@ internal sealed class CommanderReinforceService
                 return false;
             }
 
-            unitKey = string.Empty;
+            if (!keepPick)
+            {
+                unitKey = string.Empty;
+            }
+
             CommanderStateService.RequestLaunchShip(key, mapPoint);
             return true;
         }
@@ -110,8 +131,37 @@ internal sealed class CommanderReinforceService
             return false;
         }
 
-        unitKey = string.Empty;
+        if (!keepPick)
+        {
+            unitKey = string.Empty;
+        }
+
         CommanderStateService.RequestQuickReinforce(key, mapPoint);
         return true;
+    }
+
+    /// <summary>
+    /// True when the reserve still holds one of the picked unit beyond what is already queued to come out (M14,
+    /// D52): a kept Shift pick stays armed only while another reinforcement can actually be sent, so the mode never
+    /// sits armed on a unit the reserve no longer has. The server still has the last word (U17).
+    /// </summary>
+    private static bool HasReserveLeft(string key)
+    {
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state == null || string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        int available = CommanderReserveService.CountOf(state, key);
+        for (int i = 0; i < state.DispenseQueues.Count; i++)
+        {
+            if (string.Equals(state.DispenseQueues[i].Definition, key, System.StringComparison.Ordinal))
+            {
+                available -= state.DispenseQueues[i].Count;
+            }
+        }
+
+        return available > 0;
     }
 }

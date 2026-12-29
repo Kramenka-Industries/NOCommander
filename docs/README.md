@@ -67,7 +67,8 @@ selection, shipped and was removed again at the owner's request, O50). **M13 is 
 a wreck drives there, recycles and removes it (base game's own `Disintegrate`, obstacle included) and returns 20% of
 that unit's price to the Commander; the base game's automatic `WreckCollector` is parked for Commander builders
 (O44, D51, protocol 16).
-**M14 is planned**: holding Shift while placing a reinforcement point keeps that unit selected for rapid placement of several (O45, D52).
+**M14 is delivered**: holding Shift while placing a reinforcement point keeps that unit selected for rapid placement of
+several (O45, D52).
 **M15 is planned**: a tractor pulls a listed trailer and a flatbed carries a listed container from an editable YAML list, payloads spawn with their hauler and a tractor/trailer gets a contextual `LOAD` / `UNLOAD` cell (O48, D53). **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
 
 | Document | Purpose |
