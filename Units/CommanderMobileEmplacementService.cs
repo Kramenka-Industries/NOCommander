@@ -170,25 +170,14 @@ internal sealed class CommanderMobileEmplacementService
             : CommanderUnitClass.Trailer;
     }
 
-    /// <summary>True while this hauler is carrying a payload (loaded or driving it somewhere).</summary>
+    /// <summary>
+    /// True while this hauler holds a payload and waits for the player (the `Carried` stage the manual LOAD leaves
+    /// it in): the UNLOAD cell shows then. While a job is driving a payload somewhere (a paired spawn, RELOCATE) the
+    /// hauler is busy and the cell stays hidden (M15).
+    /// </summary>
     internal bool IsCarrying(Unit? hauler)
     {
-        if (hauler == null)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < jobs.Count; i++)
-        {
-            RelocationJob job = jobs[i];
-            if (ReferenceEquals(job.Tractor, hauler) && job.TrailerRemoved
-                && (job.Stage == RelocationStage.Carried || job.Stage == RelocationStage.Transporting))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return hauler is GroundVehicle vehicle && IsWaitingWithPayload(vehicle);
     }
 
     /// <summary>True when a matching payload stands within the hauler's reach and can be loaded right now.</summary>

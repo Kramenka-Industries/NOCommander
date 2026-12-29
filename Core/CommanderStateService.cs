@@ -1892,6 +1892,7 @@ internal static class CommanderStateService
         CommanderRuinService.ResetSession();
         CommanderWreckService.ResetSession();
         CommanderUnitClassCatalog.ResetCache();
+        CommanderPairedSpawnService.ResetCache();
         CommanderArtilleryService.ResetSession();
         CommanderReverseService.ResetSession();
         CommanderFacingService.ResetSession();
