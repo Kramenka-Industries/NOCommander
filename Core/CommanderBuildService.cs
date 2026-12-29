@@ -3,7 +3,7 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The build flow's placement step (U3): the player picked a factory + product or a fortification in the build
+/// The build flow's placement step (U3): the player picked a factory + product, a fortification or a supply structure in the build
 /// menu, and now moves a ghost over the ground. The ghost position comes from the cursor, the mouse wheel turns it,
 /// left click confirms (which sends the same <c>BuildFactory</c> intent the debug key used) and right click cancels.
 /// All placement legality is the construction service's own check, so the tint is exactly what the order will

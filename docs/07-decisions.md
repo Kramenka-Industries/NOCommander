@@ -521,7 +521,8 @@ Consequences:
   M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
   M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
-  the play-test of those two, and M11-N (O20) the builder-steering pass after M11-M.
+  the play-test of those two, M11-N (O20) the builder-steering pass after M11-M, and M11-O (D44) the buildable supply
+  structures.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -572,6 +573,24 @@ Consequences:
   on the mod's direct route, turns the hull toward the destination when it is behind, and keeps one exit point while
   the builder is inside the footprint instead of recomputing it every tick (O20).
 - **No wire change**: all of it is local aiming and server-side bookkeeping, so the protocol stays at **14**.
+
+### D44 - Munitions depot, munitions bunker and vehicle depot are buildable supply structures
+
+> "Also add Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structure. The munitions depots/bunkers
+> should start with max ammo when built."
+
+Consequences:
+
+- **Three supply structures join the build menu** (`SUPPLY` section, built by the same CEV/jackknife flow as a
+  fortification): the munitions depot (`ammoDump` - the base game's "Ammo Dump", an open stockpile that resupplies
+  within 300 m), the munitions bunker (`ammunitionBunker` - ammunition and nuclear warheads, reinforced) and the
+  vehicle depot (`VehicleDepot1`). Costs: 60 / 90 / 150 cash; build time follows the cost as for every building.
+- **Munitions stores arrive fully stocked**: after the spawn every `Rearmer` is set to its own maximum capacity
+  (broadcast with the game's `RpcUpdateRearmerCapacity`) and every `WarheadStorage` to the prefab's saved warhead
+  count, so neither the host nor a client ever sees a half-empty store the mod just paid for.
+- **A built vehicle depot is a real depot**: the base game's `VehicleDepot` registers with the faction on spawn, so
+  the Commander's depot dispensing, quick reinforce and disband flows treat it like any other friendly depot.
+- No wire change: the filling uses the base game's own synced fields and RPC, so the protocol stays at **14**.
 
 ## Deletion policy
 

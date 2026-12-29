@@ -373,10 +373,11 @@ internal sealed class CommanderCommandCard
             ? CommanderGameAccess.GetUnitDefinitionLabel(definition)
             : entry.ProductKey;
         string phase = entry.Progress >= 0f ? $"{entry.Progress:P0}" : "PLANNED";
+        string kindName = isFactory ? "factory" : CommanderFactoryCatalog.IsSupplyKey(entry.BuildingKey) ? "supply structure" : "fortification";
         Add(
             isFactory ? $"{buildingLabel}\n{phase} {productLabel}" : $"{buildingLabel}\n{phase}",
             string.Empty,
-            $"{(isFactory ? "Planned factory." : "Planned fortification.")} {entry.Cost:0} cash was paid; CANCEL refunds all of it, BUILD HERE sends a CEV/jackknife.",
+            $"Planned {kindName}. {entry.Cost:0} cash was paid; CANCEL refunds all of it, BUILD HERE sends a CEV/jackknife.",
             null,
             enabled: false);
         Add(
@@ -618,7 +619,7 @@ internal sealed class CommanderCommandCard
                 buildMenu.IsOpen ? "BUILD  <" : "BUILD  [B]",
                 canBuild ? "B" : string.Empty,
                 canBuild
-                    ? "Build a factory or an emplacement (key B). Pick the building (and a product for a factory), place it, and a CEV or jackknife drives there and constructs it."
+                    ? "Build a factory, a fortification or a supply structure (key B). Pick the building (and a product for a factory), place it, and a CEV or jackknife drives there and constructs it."
                     : "Select a CEV or jackknife to build.",
                 ToggleBuildMenu,
                 enabled: canBuild,

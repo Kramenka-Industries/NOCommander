@@ -38,6 +38,7 @@ synced state model and its transport come first, because every later service is 
 | M11-K | FIRE POS as a real barrage (O3) | **done** | Built with M11-J: the area assigns the nearest observed enemy inside the circle as the station target | D40, D41, D42 |
 | M11-M | Fix pass after M11-K: the builder-tick and map-icon exceptions, the builder take-over (right-click a planned footprint, repairer no longer steals a builder), REPAIR: OFF, and the 45-degree lobbed FIRE POS shot (O15-O19) | **done** | The play-test after M11-J/M11-K reported errors and a builder that would not build | D42, D43 |
 | M11-N | Builder steering: straight at the site on the mod's direct route, one stable exit point while inside the footprint, turn the hull toward a destination behind it, wider outline touch tolerance (O20) | **done** | The play-test after M11-M reported a builder spinning inside the building zone | D43 |
+| M11-O | Buildable supply structures: munitions depot (`ammoDump`), munitions bunker (`ammunitionBunker`) and vehicle depot (`VehicleDepot1`); the munitions stores arrive fully stocked (O21) | **done** | The owner asked for the base game's supply buildings to be constructible | D44 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -407,6 +408,30 @@ targets.
 
 **Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
 logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M11-O delivered - buildable supply structures (O21)
+
+The owner asked for the base game's supply buildings to be constructible: "Munitions Depot, Munitions Bunker and
+Vehicle Depot", with the munitions stores starting full.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Catalog | `Core/CommanderFactoryCatalog.cs` | `SupplyKeys` (`ammoDump`, `ammunitionBunker`, `VehicleDepot1`), `IsSupplyKey`, `GetAvailableSupplyKeys`, `IsAllowedBuildable` accepts them as `Building` prefabs (same spawn path as a factory: destructible, repairable, counted against the building cap), `GetBuildCost` cases |
+| Costs | `Core/CommanderSettings.cs` | `StructureCostAmmoDump` 60, `StructureCostMunitionsBunker` 90, `StructureCostVehicleDepot` 150 (build time follows the cost through `ConstructionSecondsPerCash`, 30 / 45 / 75 s) |
+| Stocking | `Core/CommanderSupplyService.cs`, `Core/CommanderConstructionService.cs` | right after `Spawner.SpawnBuilding` a supply structure is filled: every `Rearmer` set to `GetMaxCapacity()` and broadcast with `Unit.RpcUpdateRearmerCapacity`; every `WarheadStorage` set to the prefab's saved warhead count through its synced `Networknumber` |
+| Build menu | `UI/CommanderBuildMenu.cs` | a SUPPLY section under FORTIFICATIONS with the same cost + build-seconds rows; the pending-build cards read "supply structure" instead of "fortification" |
+
+**Base game names:** `ammoDump` is the game's "Ammo Dump" (an open stockpile that resupplies units within 300 m -
+the owner's "Munitions Depot"), `ammunitionBunker` the "Munitions Bunker" (ammunition and nuclear warheads, 300 m)
+and `VehicleDepot1` the "Vehicle Depot". A built vehicle depot registers itself with the faction through the base
+game's own `VehicleDepot.OnStartServer`, so depot dispensing, reinforce and disband pick it up without any extra
+bookkeeping. No protocol change (14).
+
+**Acceptance (in game).** Open BUILD: the SUPPLY section lists Ammo Dump, Munitions Bunker and Vehicle Depot with
+cost and build seconds; placing one sends a CEV, which drives there and raises it; the munitions stores come up with
+a full ammo capacity (the log prints `Commander supply: <name> stocked - <ammo> ammo capacity, <n> warhead
+storage(s)`), units can resupply from them, and the built vehicle depot appears in the reserve/reinforce flow as a
+dispense point.
 
 ## M11-N delivered - the builder drives out of the footprint and builds (O20)
 
@@ -980,9 +1005,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/M11-N fix passes) - see
-  the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship
-  disband remains), then M8 logistics and M10 persistence.
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/M11-N/M11-O follow-ups)
+  - see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch
+  done, ship disband remains), then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys

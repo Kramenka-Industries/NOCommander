@@ -4,7 +4,7 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The build sidebar (U3): factories and fortifications in one list. Picking a factory opens the product step;
+/// The build sidebar (U3): factories, fortifications and supply structures in one list. Picking a factory opens the product step;
 /// picking an emplacement begins placement immediately. Cost and build time are on every row, taken
 /// from <see cref="CommanderFactoryCatalog"/> / <see cref="CommanderConstructionService"/> /
 /// <see cref="CommanderProductionRules"/>, so the number shown is the number charged and the time shown is the
@@ -97,15 +97,17 @@ internal sealed class CommanderBuildMenu
         float width = panel.width - Pad * 2f;
         List<string> factories = CommanderFactoryCatalog.GetAvailableFactoryKeys();
         List<string> structures = CommanderFactoryCatalog.GetAvailableStructureKeys();
-        if (factories.Count == 0 && structures.Count == 0)
+        List<string> supplies = CommanderFactoryCatalog.GetAvailableSupplyKeys();
+        if (factories.Count == 0 && structures.Count == 0 && supplies.Count == 0)
         {
             GUI.Label(new Rect(x, y, width, 40f), "No buildable building exists in this installation.", CommanderUiTheme.MutedLabel);
             return;
         }
 
-        int rowCount = factories.Count + structures.Count;
+        int rowCount = factories.Count + structures.Count + supplies.Count;
         float headerHeight = 22f;
-        float contentHeight = headerHeight * 2f + rowCount * (RowHeight + 4f) + 8f;
+        int headerCount = (factories.Count > 0 ? 1 : 0) + (structures.Count > 0 ? 1 : 0) + (supplies.Count > 0 ? 1 : 0);
+        float contentHeight = headerHeight * headerCount + rowCount * (RowHeight + 4f) + 8f;
         Rect view = new(x, y, width, Mathf.Max(40f, panel.yMax - y - Pad));
         Rect inner = new(0f, 0f, view.width - 18f, contentHeight);
         scroll = GUI.BeginScrollView(view, scroll, inner);
@@ -165,6 +167,36 @@ internal sealed class CommanderBuildMenu
                 if (row.Contains(Event.current.mousePosition))
                 {
                     ShowHint(panel, "A builder drives there and constructs the fortification. Emplacements arrive armed.");
+                }
+
+                rowY += RowHeight + 4f;
+            }
+        }
+
+        if (supplies.Count > 0)
+        {
+            GUI.Label(new Rect(2f, rowY, inner.width - 4f, headerHeight), "SUPPLY", CommanderUiTheme.MutedLabel);
+            rowY += headerHeight;
+            for (int i = 0; i < supplies.Count; i++)
+            {
+                string key = supplies[i];
+                float cost = CommanderFactoryCatalog.GetBuildCost(key);
+                float seconds = CommanderConstructionService.GetBuildSeconds(cost);
+                Rect row = new(2f, rowY, inner.width - 4f, RowHeight);
+                if (GUI.Button(
+                        row,
+                        $"{CommanderFactoryCatalog.GetBuildingLabel(key)}\n{cost:0} cash   {seconds:0}s build",
+                        CommanderUiTheme.PrimaryButton))
+                {
+                    buildService.BeginPlacement(key, string.Empty);
+                    Close();
+                    GUI.EndScrollView();
+                    return;
+                }
+
+                if (row.Contains(Event.current.mousePosition))
+                {
+                    ShowHint(panel, "A builder drives there and constructs it. Munitions stores arrive fully stocked; a vehicle depot dispenses reserve units.");
                 }
 
                 rowY += RowHeight + 4f;

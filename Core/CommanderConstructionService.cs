@@ -230,6 +230,13 @@ internal static class CommanderConstructionService
 
         CommanderOwnershipService.RegisterBuilding(hq, building, cost);
 
+        // Supply structures arrive stocked (M11-O, owner report): a built munitions depot or bunker starts with full
+        // ammunition (and its prefab warhead load), and a built vehicle depot is ready to dispense at once.
+        if (CommanderFactoryCatalog.IsSupplyKey(buildingKey))
+        {
+            CommanderSupplyService.FillOnBuild(building, definition);
+        }
+
         if (!isFactory)
         {
             CommanderProductionService.SetStatus($"{buildingLabel} built.");

@@ -83,6 +83,9 @@ internal static class CommanderSettings
     internal static float StructureCostEmplacement23mm { get => Get("Balance.Construction", "StructureCostEmplacement23mm", 35f); set => Set("Balance.Construction", "StructureCostEmplacement23mm", value); }
     internal static float StructureCostEmplacementAtgm { get => Get("Balance.Construction", "StructureCostEmplacementATGM", 50f); set => Set("Balance.Construction", "StructureCostEmplacementATGM", value); }
     internal static float StructureCostEmplacementManpads { get => Get("Balance.Construction", "StructureCostEmplacementManpads", 40f); set => Set("Balance.Construction", "StructureCostEmplacementManpads", value); }
+    internal static float StructureCostAmmoDump { get => Get("Balance.Construction", "StructureCostAmmoDump", 60f); set => Set("Balance.Construction", "StructureCostAmmoDump", value); }
+    internal static float StructureCostMunitionsBunker { get => Get("Balance.Construction", "StructureCostMunitionsBunker", 90f); set => Set("Balance.Construction", "StructureCostMunitionsBunker", value); }
+    internal static float StructureCostVehicleDepot { get => Get("Balance.Construction", "StructureCostVehicleDepot", 150f); set => Set("Balance.Construction", "StructureCostVehicleDepot", value); }
     internal static float ConstructionSecondsPerCash { get => Get("Balance.Construction", "ConstructionSecondsPerCash", 0.5f); set => Set("Balance.Construction", "ConstructionSecondsPerCash", value); }
     internal static float MinimumConstructionSeconds { get => Get("Balance.Construction", "MinimumConstructionSeconds", 4f); set => Set("Balance.Construction", "MinimumConstructionSeconds", value); }
 
@@ -168,6 +171,9 @@ internal static class CommanderSettings
         _ = StructureCostEmplacement23mm;
         _ = StructureCostEmplacementAtgm;
         _ = StructureCostEmplacementManpads;
+        _ = StructureCostAmmoDump;
+        _ = StructureCostMunitionsBunker;
+        _ = StructureCostVehicleDepot;
         _ = ConstructionSecondsPerCash;
         _ = MinimumConstructionSeconds;
         _ = BuilderAssignRangeMeters;

@@ -12,6 +12,10 @@ namespace NuclearOptionCommander;
 /// <item>fortifications: the four static emplacements (MG, 23mm, ATGM, MANPADS), built by a CEV or jackknife and
 /// owned as Commander buildings (D15). The aircraft revetment is a parking shelter, not a ground fortification,
 /// so it is not buildable; hull-downs, gabion walls and the pillbox are scenery and are not in the list yet;</item>
+/// <item>supply structures (M11-O, owner): the munitions depot (<c>ammoDump</c>, the base game's "Ammo Dump"), the
+/// munitions bunker (<c>ammunitionBunker</c>) and a vehicle depot (<c>VehicleDepot1</c>) - the buildings the base
+/// game uses to store ammunition and to dispense ground vehicles. The munitions structures arrive stocked (full
+/// <see cref="Rearmer"/> capacity and the prefab's warhead load), see <see cref="CommanderSupplyService"/>;</item>
 /// <item>products: the faction's own vehicle roster, ground vehicles only - the Commander never produces aircraft,
 /// missiles or warheads;</item>
 /// <item>nuclear launchers: recognised from the prefab's own weapon stations (<c>WeaponInfo.nuclear</c>), together
@@ -37,6 +41,20 @@ internal static class CommanderFactoryCatalog
         "Emplacement1_MANPADS",
     };
 
+    /// <summary>
+    /// Supply structures the builders may raise (M11-O, owner report): the two munitions stores and a vehicle depot.
+    /// <c>ammoDump</c> is the base game's open "Ammo Dump" (an open stockpile that resupplies units within 300 m),
+    /// <c>ammunitionBunker</c> the "Munitions Bunker" (ammunition and nuclear warheads, 300 m resupply) and
+    /// <c>VehicleDepot1</c> the "Vehicle Depot" that dispenses ground vehicles (the mod's own depot flow picks a
+    /// newly built one up because the base game's <c>VehicleDepot</c> registers itself with the faction on spawn).
+    /// </summary>
+    internal static readonly string[] SupplyKeys =
+    {
+        "ammoDump",
+        "ammunitionBunker",
+        "VehicleDepot1",
+    };
+
     private static readonly Dictionary<string, BuildingDefinition> BuildableByKey = new(System.StringComparer.Ordinal);
     private static bool buildableCacheBuilt;
 
@@ -47,7 +65,7 @@ internal static class CommanderFactoryCatalog
     internal static bool TryGetBuildableDefinition(string? key, out BuildingDefinition definition)
     {
         definition = null!;
-        if (string.IsNullOrEmpty(key) || (!IsFactoryKey(key) && !IsFortificationKey(key)))
+        if (string.IsNullOrEmpty(key) || (!IsFactoryKey(key) && !IsFortificationKey(key) && !IsSupplyKey(key)))
         {
             return false;
         }
@@ -112,7 +130,9 @@ internal static class CommanderFactoryCatalog
             return IsFactoryBuilding(definition);
         }
 
-        return IsFortificationKey(key) && definition.unitPrefab.GetComponent<Building>() != null;
+        // Fortifications and supply structures are both base game Building prefabs, so they spawn through the same
+        // Spawner path as a factory, are destructible, repairable and count against the building cap (D15).
+        return (IsFortificationKey(key) || IsSupplyKey(key)) && definition.unitPrefab.GetComponent<Building>() != null;
     }
 
     /// <summary>Resolves a factory definition by its <c>JsonKey</c>; false for fortifications and unknown keys.</summary>
@@ -135,6 +155,11 @@ internal static class CommanderFactoryCatalog
     internal static bool IsFortificationKey(string? key)
     {
         return key != null && System.Array.IndexOf(FortificationKeys, key) >= 0;
+    }
+
+    internal static bool IsSupplyKey(string? key)
+    {
+        return key != null && System.Array.IndexOf(SupplyKeys, key) >= 0;
     }
 
     /// <summary>Drops the cached building lookups (called when the scene changes).</summary>
@@ -174,12 +199,23 @@ internal static class CommanderFactoryCatalog
     /// <summary>The fortification keys that actually exist in this installation, in display order.</summary>
     internal static List<string> GetAvailableStructureKeys()
     {
+        return CollectAvailable(FortificationKeys);
+    }
+
+    /// <summary>The supply-structure keys that actually exist in this installation, in display order (M11-O).</summary>
+    internal static List<string> GetAvailableSupplyKeys()
+    {
+        return CollectAvailable(SupplyKeys);
+    }
+
+    private static List<string> CollectAvailable(string[] source)
+    {
         var keys = new List<string>();
-        for (int i = 0; i < FortificationKeys.Length; i++)
+        for (int i = 0; i < source.Length; i++)
         {
-            if (TryGetBuildableDefinition(FortificationKeys[i], out _))
+            if (TryGetBuildableDefinition(source[i], out _))
             {
-                keys.Add(FortificationKeys[i]);
+                keys.Add(source[i]);
             }
         }
 
@@ -203,6 +239,12 @@ internal static class CommanderFactoryCatalog
                 return Mathf.Max(0f, CommanderSettings.StructureCostEmplacementAtgm);
             case "Emplacement1_MANPADS":
                 return Mathf.Max(0f, CommanderSettings.StructureCostEmplacementManpads);
+            case "ammoDump":
+                return Mathf.Max(0f, CommanderSettings.StructureCostAmmoDump);
+            case "ammunitionBunker":
+                return Mathf.Max(0f, CommanderSettings.StructureCostMunitionsBunker);
+            case "VehicleDepot1":
+                return Mathf.Max(0f, CommanderSettings.StructureCostVehicleDepot);
             default:
                 return 0f;
         }

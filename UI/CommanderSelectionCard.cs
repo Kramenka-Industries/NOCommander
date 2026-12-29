@@ -88,7 +88,10 @@ internal sealed class CommanderSelectionCard
         string productLabel = CommanderGameAccess.TryResolveProducibleDefinition(entry.ProductKey, out UnitDefinition definition)
             ? CommanderGameAccess.GetUnitDefinitionLabel(definition)
             : entry.ProductKey;
-        GUI.Label(new Rect(x, y, width, 20f), isFactory ? $"Product: {productLabel}" : "Fortification", CommanderUiTheme.Label);
+        string kindLabel = isFactory
+            ? $"Product: {productLabel}"
+            : CommanderFactoryCatalog.IsSupplyKey(entry.BuildingKey) ? "Supply structure" : "Fortification";
+        GUI.Label(new Rect(x, y, width, 20f), kindLabel, CommanderUiTheme.Label);
         y += 20f;
 
         string builderLabel = constructing ? "under construction" : "builder en route";

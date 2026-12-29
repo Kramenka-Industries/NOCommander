@@ -108,7 +108,7 @@ internal struct CommanderPendingBuildEntry
     /// <summary>Definition key of the building that will be raised.</summary>
     internal string BuildingKey;
 
-    /// <summary>Definition key of the vehicle the finished factory will produce; empty for a fortification.</summary>
+    /// <summary>Definition key of the vehicle the finished factory will produce; empty for a fortification or supply structure.</summary>
     internal string ProductKey;
 
     /// <summary>Site ground position in global coordinates and the building's yaw.</summary>

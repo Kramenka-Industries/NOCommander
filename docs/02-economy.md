@@ -213,6 +213,9 @@ StructureCostEmplacementMG = 20        # M9 (D15)
 StructureCostEmplacement23mm = 35      # M9 (D15)
 StructureCostEmplacementATGM = 50      # M9 (D15)
 StructureCostEmplacementManpads = 40   # M9 (D15)
+StructureCostAmmoDump        = 60       # M11-O: munitions depot (supply)
+StructureCostMunitionsBunker = 90       # M11-O: munitions bunker (supply)
+StructureCostVehicleDepot    = 150      # M11-O: vehicle depot (supply)
 ConstructionSecondsPerCash = 0.5       # M9: build time = cost * this
 MinimumConstructionSeconds = 4.0       # M9: floor for very cheap buildings
 FactoryCostNaval          = 12000      # TBD (M7)

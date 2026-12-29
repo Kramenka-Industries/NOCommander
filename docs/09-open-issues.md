@@ -31,6 +31,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O18 | Repair should be switchable **off** for a builder so it only builds and never drives off to repair | command card, repair | **FIXED** (M11-M: `REPAIR: PRIORITY / NEAREST / OFF`) |
 | O19 | FIRE POS artillery keeps resolving a flat line of fire; artillery should lob the shell over terrain (45 degrees of gun elevation or more) when it can | artillery aim | **FIXED** (M11-M: lobbed `AimSolver` aim at 45 degrees or more) |
 | O20 | A builder sometimes gets confused, spins in place inside the building zone and does not drive out and start building | build orders, steering | **FIXED** (M11-N: direct travel, stable exit point, hull turned toward the target) |
+| O21 | Add the Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structures; the munitions stores should start with max ammo when built | build menu, construction | **FIXED** (M11-O: `ammoDump`, `ammunitionBunker`, `VehicleDepot1`; stores filled on spawn) |
 
 ---
 
@@ -607,6 +608,27 @@ out and starting building."
 
 ---
 
+## O21 - Munitions depot, munitions bunker and vehicle depot as buildable structures
+
+**Owner report:** "Also add Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structure. The
+munitions depots/bunkers should start with max ammo when built."
+
+**Game keys (from the mission data / definition strings in 0.35.4):** `ammoDump` ("Ammo Dump" - the open munitions
+depot, "An open stockpile for storing conventional ammunition. Can resupply units within 300m"), `ammunitionBunker`
+("Munitions Bunker" - "Reinforced bunker for storing ammunition and nuclear warheads. Can resupply units within
+300m") and `VehicleDepot1` ("Vehicle Depot").
+
+**Fixed in M11-O:** all three are in the catalog's `SupplyKeys`, in the build menu's `SUPPLY` section (cost 60 / 90 /
+150, build time from the cost) and go through the existing builder flow and `Spawner.SpawnBuilding`
+(`Core/CommanderFactoryCatalog.cs`, `UI/CommanderBuildMenu.cs`). Right after the spawn
+`CommanderSupplyService.FillOnBuild` sets every `Rearmer` to `GetMaxCapacity()` (broadcast through
+`Unit.RpcUpdateRearmerCapacity`) and every `WarheadStorage` to the prefab's saved warhead count through its synced
+`Networknumber`, so a munitions depot or bunker arrives fully stocked on host and client. A built vehicle depot
+registers with the faction through the base game's own `VehicleDepot.OnStartServer`, so the depot / reinforce /
+disband flows use it at once. No protocol change (14). See D44.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -630,5 +652,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O20) is delivered: M11 is complete, the M11-M fix pass (O15-O19) and
-M11-N (O20) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.
+Every schema item and every owner report (O1-O21) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+M11-N (O20) and M11-O (O21) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.

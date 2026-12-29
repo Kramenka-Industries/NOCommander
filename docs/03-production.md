@@ -63,6 +63,19 @@ the game's four static emplacements (`Emplacement1_MG`, `Emplacement1_23mm`, `Em
 not buildable. Hull-downs, gabion walls and the pillbox are scenery, not `Building` prefabs, and are not in the list
 yet.
 
+**Buildable supply structures (M11-O, D44):** the base game's two ammunition stores and a vehicle depot, all
+non-factory `Building` prefabs built by the same builder flow (in the build menu's SUPPLY section):
+
+| Key | Base game name | Cost | Note |
+| --- | --- | --- | --- |
+| `ammoDump` | Ammo Dump (the owner's "Munitions Depot") | 60 | open stockpile for conventional ammunition, resupplies units within 300 m |
+| `ammunitionBunker` | Munitions Bunker | 90 | reinforced store for ammunition and nuclear warheads, 300 m resupply |
+| `VehicleDepot1` | Vehicle Depot | 150 | dispenses ground vehicles; the mod's reserve/dispense flow picks a newly built one up automatically |
+
+The munitions structures arrive **fully stocked**: right after the spawn every `Rearmer` is set to its own maximum
+capacity (`Rearmer.GetMaxCapacity`, broadcast with the game's own `Unit.RpcUpdateRearmerCapacity`) and every
+`WarheadStorage` to the prefab's saved warhead count (`Core/CommanderSupplyService.cs`).
+
 The Commander must never create a factory that produces aircraft, missiles or nuclear warheads - only ground
 vehicles (`FactoryType.Vehicles`) and, in the mod-owned naval path below, ships.
 

@@ -42,7 +42,8 @@ build order from a right-click on the planned footprint and is no longer sent of
 piece lobs its FIRE POS shot at 45 degrees or more over terrain. **M11-N** is the builder-steering pass after that:
 a builder on a build order drives straight at its site on the mod's direct route, turns toward a destination that is
 behind it, and keeps one exit point while it is inside the footprint - so it drives out and builds instead of
-spinning in place. Owner reports collected
+spinning in place. **M11-O** adds the base game's supply buildings to the build menu (munitions depot, munitions
+bunker, vehicle depot); the munitions stores arrive fully stocked. Owner reports collected
 after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click
 attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click,
 the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered
