@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
 using NuclearOption.Networking;
 using UnityEngine;
 
@@ -23,6 +26,13 @@ internal static class CommanderConstructionService
     private const float FallbackFootprintWidth = 40f;
     private const float MinimumFootprintAxis = 12f;
     private const float MinimumStructureFootprintAxis = 6f;
+
+    /// <summary>Bounds on the per-builder speed factor, so a mis-read prefab rate cannot stall or finish a build at once.</summary>
+    private const float MinimumBuildSpeedFactor = 0.1f;
+    private const float MaximumBuildSpeedFactor = 10f;
+
+    /// <summary><c>Repairer.repairRate</c> is private in the game assembly; it is the D28 build-speed input.</summary>
+    private static readonly FieldInfo? RepairRateField = AccessTools.Field(typeof(Repairer), "repairRate");
 
     /// <summary>Seconds a builder takes to raise a building of this cost; proportional to cash with a floor.</summary>
     internal static float GetBuildSeconds(float cost)
@@ -318,8 +328,18 @@ internal static class CommanderConstructionService
     /// already tasked to another build order, or one with a repair job in hand, is not reassigned (owner); a
     /// builder that finished its build or is idling is free again. Building is only the builder's job, so without
     /// a free one the order is refused.
+    ///
+    /// <para>This is the <b>automatic</b> pick, so a builder further away than <paramref name="maxDistance"/>
+    /// (0 or less = no limit, default <see cref="CommanderSettings.BuilderAssignRangeMeters"/>) is not sent: the
+    /// paid order waits instead of dragging a unit across the map (owner report, U17). A builder the player assigns
+    /// by hand never goes through here.</para>
     /// </summary>
-    internal static bool TryFindNearestBuilder(FactionHQ? hq, Vector3 localPosition, out Unit builder, out float distance)
+    internal static bool TryFindNearestBuilder(
+        FactionHQ? hq,
+        Vector3 localPosition,
+        out Unit builder,
+        out float distance,
+        float maxDistance = -1f)
     {
         builder = null!;
         distance = float.MaxValue;
@@ -328,6 +348,7 @@ internal static class CommanderConstructionService
             return false;
         }
 
+        float limit = maxDistance < 0f ? CommanderSettings.BuilderAssignRangeMeters : maxDistance;
         Mirage.Collections.SyncList<PersistentID> unitIds = hq.factionUnits;
         for (int i = 0; i < unitIds.Count; i++)
         {
@@ -339,7 +360,7 @@ internal static class CommanderConstructionService
             }
 
             float candidate = CommanderGameAccess.HorizontalDistance(unit.transform.position, localPosition);
-            if (candidate < distance)
+            if (candidate < distance && (limit <= 0f || candidate <= limit))
             {
                 distance = candidate;
                 builder = unit;
@@ -347,6 +368,66 @@ internal static class CommanderConstructionService
         }
 
         return builder != null;
+    }
+
+    /// <summary>
+    /// Every free friendly builder of the faction, so a caller matching several sites can measure each builder
+    /// once instead of walking the faction per site (M9 assignment pass).
+    /// </summary>
+    internal static void CollectFreeBuilders(FactionHQ? hq, List<Unit> into)
+    {
+        if (hq?.factionUnits == null)
+        {
+            return;
+        }
+
+        Mirage.Collections.SyncList<PersistentID> unitIds = hq.factionUnits;
+        for (int i = 0; i < unitIds.Count; i++)
+        {
+            if (unitIds[i].TryGetUnit(out Unit unit)
+                && IsBuilder(unit)
+                && CommanderBuildOrderService.IsBuilderAvailable(unit))
+            {
+                into.Add(unit);
+            }
+        }
+    }
+
+    /// <summary>
+    /// How fast this builder raises a building relative to the tuned reference (D28): the builder's own
+    /// <c>Repairer.repairRate</c> - the base game's repair speed, read at runtime - divided by
+    /// <see cref="CommanderSettings.BuilderReferenceRepairRate"/>, so a CEV and a jackknife do not build at the same
+    /// rate. 1 (the tuned speed) when no rate can be read, clamped so a strange prefab value cannot stall or finish
+    /// a build instantly.
+    /// </summary>
+    internal static float GetBuildSpeedFactor(Unit? builder)
+    {
+        float rate = GetRepairRate(builder);
+        float reference = CommanderSettings.BuilderReferenceRepairRate;
+        if (rate <= 0f || reference <= 0f)
+        {
+            return 1f;
+        }
+
+        return Mathf.Clamp(rate / reference, MinimumBuildSpeedFactor, MaximumBuildSpeedFactor);
+    }
+
+    /// <summary>The private <c>repairRate</c> of the unit's <see cref="Repairer"/>, 0 when there is none.</summary>
+    private static float GetRepairRate(Unit? builder)
+    {
+        Repairer? repairer = builder?.GetComponentInChildren<Repairer>(true);
+        if (repairer == null)
+        {
+            return 0f;
+        }
+
+        if (RepairRateField == null)
+        {
+            return 0f;
+        }
+
+        object? value = RepairRateField.GetValue(repairer);
+        return value is float rate ? rate : 0f;
     }
 
     /// <summary>

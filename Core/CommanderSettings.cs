@@ -76,6 +76,15 @@ internal static class CommanderSettings
     internal static float ConstructionSecondsPerCash { get => Get("Balance.Construction", "ConstructionSecondsPerCash", 0.5f); set => Set("Balance.Construction", "ConstructionSecondsPerCash", value); }
     internal static float MinimumConstructionSeconds { get => Get("Balance.Construction", "MinimumConstructionSeconds", 4f); set => Set("Balance.Construction", "MinimumConstructionSeconds", value); }
 
+    // A free builder is only sent to a site this close (M9, D28); 0 or less means no limit. A builder the player
+    // assigns by hand is never distance-limited - the player chose that unit.
+    internal static float BuilderAssignRangeMeters { get => Get("Balance.Construction", "BuilderAssignRangeMeters", 5000f); set => Set("Balance.Construction", "BuilderAssignRangeMeters", value); }
+
+    // The Repairer rate that builds at the tuned ConstructionSecondsPerCash speed: a builder's own rate is read at
+    // runtime and compared to this, so a faster repair vehicle builds faster (D28). 5 is the base game's Repairer
+    // default, so a prefab that overrides it differs from it.
+    internal static float BuilderReferenceRepairRate { get => Get("Balance.Construction", "BuilderReferenceRepairRate", 5f); set => Set("Balance.Construction", "BuilderReferenceRepairRate", value); }
+
     // Disband (D16): a unit driven back to a depot is recycled for this share of the price paid for it.
     internal static float DisbandRefundPercent { get => Get("Balance.Caps", "DisbandRefundPercent", 0.5f); set => Set("Balance.Caps", "DisbandRefundPercent", value); }
 
@@ -142,6 +151,8 @@ internal static class CommanderSettings
         _ = StructureCostEmplacementManpads;
         _ = ConstructionSecondsPerCash;
         _ = MinimumConstructionSeconds;
+        _ = BuilderAssignRangeMeters;
+        _ = BuilderReferenceRepairRate;
         _ = DisbandRefundPercent;
         _ = ReserveCap;
         _ = ActiveUnitCap;

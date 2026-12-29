@@ -43,9 +43,24 @@ internal static class CommanderBuildOrderService
         internal float BuildDuration;
         internal float BuildElapsed;
         internal bool Constructing;
+
+        /// <summary>Set once the player has been told this order is waiting for a builder in range.</summary>
+        internal bool WaitingNotified;
+    }
+
+    /// <summary>One measured order/builder gap, so the waiting orders can be matched closest-first (M9).</summary>
+    private struct BuilderPair
+    {
+        internal Pending Order;
+        internal Unit Builder;
+        internal float Distance;
     }
 
     private static readonly List<Pending> pending = new();
+    private static readonly List<Pending> waitingScratch = new();
+    private static readonly List<Unit> freeBuilderScratch = new();
+    private static readonly List<BuilderPair> buildPairsScratch = new();
+    private static readonly List<FactionHQ> handledHqsScratch = new();
     private static float nextTickAt;
     private static uint nextOrderId = 1u;
     private static float statusUntil;
@@ -318,7 +333,7 @@ internal static class CommanderBuildOrderService
             }
             else if (!CommanderConstructionService.TryFindNearestBuilder(hq, order.Position.ToLocalPosition(), out builder, out _))
             {
-                error = "No free CEV or jackknife available to build.";
+                error = $"No free CEV or jackknife within {CommanderSettings.BuilderAssignRangeMeters:0} m to build.";
                 return false;
             }
 
@@ -338,6 +353,7 @@ internal static class CommanderBuildOrderService
             }
 
             order.BuilderId = builder.persistentID.Id;
+            order.WaitingNotified = false;
             order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
             IssueMove(builder, order);
             SyncState(hq);
@@ -376,11 +392,14 @@ internal static class CommanderBuildOrderService
             Unit? builder = ResolveBuilder(order);
             if (builder == null)
             {
-                // No builder yet (or the previous one died): keep the paid order queued and pick the first free
-                // builder that appears.
-                order.BuilderId = 0u;
-                order.Constructing = false;
-                Reassign(order);
+                // No builder yet (or the previous one died): the paid order stays queued and the assignment pass
+                // below picks a free builder, closest site first.
+                if (order.BuilderId != 0u)
+                {
+                    order.BuilderId = 0u;
+                    order.Constructing = false;
+                }
+
                 continue;
             }
 
@@ -405,7 +424,8 @@ internal static class CommanderBuildOrderService
                     continue;
                 }
 
-                order.BuildElapsed += TickIntervalSeconds;
+                // Build speed is the builder's own Repairer rate against the tuned reference (D28).
+                order.BuildElapsed += TickIntervalSeconds * CommanderConstructionService.GetBuildSpeedFactor(builder);
                 if (order.BuildDuration <= 0f || order.BuildElapsed >= order.BuildDuration)
                 {
                     if (!HasBuildingCapRoom(order))
@@ -438,6 +458,113 @@ internal static class CommanderBuildOrderService
                 IssueMove(builder, order);
             }
         }
+
+        AssignWaitingOrders();
+    }
+
+    /// <summary>
+    /// Pairs free builders with the paid orders that have none yet (M9, owner report): the closest builder/site
+    /// pair is assigned first, so a site next to a free builder is served before an older one across the map, and a
+    /// builder further than <see cref="CommanderSettings.BuilderAssignRangeMeters"/> from every waiting site is not
+    /// sent at all - the order keeps waiting and nothing is refunded (U17). A manual assignment never comes through
+    /// here: the player chose that unit.
+    /// </summary>
+    private static void AssignWaitingOrders()
+    {
+        handledHqsScratch.Clear();
+        for (int i = 0; i < pending.Count; i++)
+        {
+            FactionHQ? hq = pending[i].Hq;
+            if (pending[i].BuilderId != 0u || hq == null || handledHqsScratch.Contains(hq))
+            {
+                continue;
+            }
+
+            handledHqsScratch.Add(hq);
+            AssignWaitingOrdersFor(hq);
+        }
+    }
+
+    private static void AssignWaitingOrdersFor(FactionHQ hq)
+    {
+        waitingScratch.Clear();
+        for (int i = 0; i < pending.Count; i++)
+        {
+            if (pending[i].BuilderId == 0u && ReferenceEquals(pending[i].Hq, hq))
+            {
+                waitingScratch.Add(pending[i]);
+            }
+        }
+
+        if (waitingScratch.Count == 0)
+        {
+            return;
+        }
+
+        float limit = CommanderSettings.BuilderAssignRangeMeters;
+        CommanderConstructionService.CollectFreeBuilders(hq, freeBuilderScratch);
+        if (freeBuilderScratch.Count == 0)
+        {
+            NotifyWaiting(waitingScratch, limit);
+            return;
+        }
+
+        // Every order/builder gap is measured once, then the pairs are taken closest-first. That is what keeps two
+        // orders from claiming the same builder and what prefers the near site over the old one.
+        buildPairsScratch.Clear();
+        for (int i = 0; i < waitingScratch.Count; i++)
+        {
+            Vector3 site = waitingScratch[i].Position.ToLocalPosition();
+            for (int j = 0; j < freeBuilderScratch.Count; j++)
+            {
+                float distance = CommanderGameAccess.HorizontalDistance(freeBuilderScratch[j].transform.position, site);
+                if (limit > 0f && distance > limit)
+                {
+                    continue;
+                }
+
+                buildPairsScratch.Add(new BuilderPair { Order = waitingScratch[i], Builder = freeBuilderScratch[j], Distance = distance });
+            }
+        }
+
+        buildPairsScratch.Sort(static (left, right) => left.Distance.CompareTo(right.Distance));
+        for (int i = 0; i < buildPairsScratch.Count; i++)
+        {
+            BuilderPair pair = buildPairsScratch[i];
+            if (pair.Order.BuilderId != 0u || !CommanderBuildOrderService.IsBuilderAvailable(pair.Builder))
+            {
+                continue;
+            }
+
+            pair.Order.BuilderId = pair.Builder.persistentID.Id;
+            pair.Order.WaitingNotified = false;
+            pair.Order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
+            IssueMove(pair.Builder, pair.Order);
+            SyncState(hq);
+            SetStatus($"{CommanderGameAccess.GetUnitLabel(pair.Builder)} takes over the build.");
+        }
+
+        // A site still unserved keeps its paid order waiting (U17) and the player is told once, so an idling build
+        // does not look like a bug.
+        NotifyWaiting(waitingScratch, limit);
+    }
+
+    /// <summary>Tells the player once per order why a paid build order is not being worked on yet.</summary>
+    private static void NotifyWaiting(List<Pending> waiting, float limit)
+    {
+        for (int i = 0; i < waiting.Count; i++)
+        {
+            Pending order = waiting[i];
+            if (order.BuilderId != 0u || order.WaitingNotified)
+            {
+                continue;
+            }
+
+            order.WaitingNotified = true;
+            SetStatus(limit > 0f
+                ? $"Waiting for a CEV or jackknife within {limit:0} m of a planned building."
+                : "Waiting for a free CEV or jackknife.");
+        }
     }
 
     internal static void ResetSession()
@@ -463,23 +590,6 @@ internal static class CommanderBuildOrderService
         }
 
         return CommanderConstructionService.IsBuilder(builder) ? builder : null;
-    }
-
-    private static bool Reassign(Pending order)
-    {
-        if (order.Hq == null
-            || order.BuilderId != 0u
-            || !CommanderConstructionService.TryFindNearestBuilder(order.Hq, order.Position.ToLocalPosition(), out Unit builder, out _))
-        {
-            return false;
-        }
-
-        order.BuilderId = builder.persistentID.Id;
-        order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
-        IssueMove(builder, order);
-        SyncState(order.Hq);
-        SetStatus($"{CommanderGameAccess.GetUnitLabel(builder)} takes over the build.");
-        return true;
     }
 
     private static bool HasBuildingCapRoom(Pending order)
