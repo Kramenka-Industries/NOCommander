@@ -110,7 +110,11 @@ Orders fall into two tiers.
 - **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a builder), `C` RADAR ON/OFF (a radar unit),
   `P` PAUSE / RESUME (a Commander factory), `T` TASK FACTORY / RELEASE (a mission factory - the grid is empty for a
   factory, so it never collides with FIRE POS), `G` SET RALLY / CLEAR RALLY (a depot). The merged DISBAND/DEL,
-  REPAIR and RESUPPLY cells are mouse-only.
+  REPAIR, RESUPPLY and LOAD / UNLOAD cells are mouse-only.
+- **`LOAD` / `UNLOAD`** (planned M15, O48): one extra contextual cell on a tractor or a trailer/container - `LOAD`
+  picks up a matching payload within reach, `UNLOAD` sets it down on the current spot. A tractor handles a listed
+  trailer, a flatbed a listed container; the lists are the `trailers:` and `containers:` entries of
+  `BepInEx/config/NuclearOptionCommander.classes.yml`.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
   resets the camera to the birds-eye view (a second double click returns to the standard perspective), and the
   FOLLOW / CENTER / POV cells on the strip under the tactical map enter the follow camera. **Space** serves the

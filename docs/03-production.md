@@ -207,6 +207,34 @@ way, nothing is paid.
   vehicle makes it leave a wreck plus a `BattlefieldGrid` obstacle after 5 s, which would block the depot. A
   recycle leaves nothing behind.
 
+### Trailer towing and container transport (planned M15, O48, D53)
+
+The two immobile payload classes are data-driven in `BepInEx/config/NuclearOptionCommander.classes.yml`:
+
+```yaml
+# Commander unit classes: what a tractor pulls and what a flatbed carries.
+# Match is case-insensitive against the unit's jsonKey, code, name or label.
+trailers:
+  - hlt-cram
+  - stratolance r9 launcher
+  - hlt-hel
+containers:
+  - slmmr-a3 sam
+  - ram45 sam launcher
+  - sky sentry aaa
+  - radar container
+  - r9 stratolance sam launcher
+```
+
+- A **tractor** (`HLT-T` / `Truck2-T`) pulls a listed trailer; a **flatbed** (`HLT-L` / `Truck2-L`) loads and carries
+  a listed container. Each hauler only accepts its own class, and an unlisted vehicle is refused with the reason.
+- A payload **spawns with its hauler**: a listed trailer arrives with a tractor, a listed container with a flatbed,
+  and the pair leaves the depot apron to the dispense destination so the spawn point stays free. The hauler is
+  Commander-owned and uncharged (only the payload is paid for and held in the reserve).
+- One extra contextual command-card cell, **`LOAD` / `UNLOAD`**, appears for the tractor and for the
+  trailer/container: `LOAD` attaches a matching payload within reach, `UNLOAD` sets it down on the current spot; the
+  `RELOCATE` cell remains the one-click "load, drive to the point, unload" order.
+
 ### Quick reinforce repeat placement (planned M14, O45, D52)
 
 A reserve unit picked in the reinforce panel is placed with a right click; holding **Shift** at that click keeps the

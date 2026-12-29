@@ -56,6 +56,8 @@ synced state model and its transport come first, because every later service is 
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | planned | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
 | M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | planned | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
+| M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | planned | The RELOCATE/trailer flow exists; it only knows the `manpower == 0` trailer heuristic and accepts either hauler | D8, D28, D53 |
+| M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | planned | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -624,6 +626,112 @@ Acceptance (in game): open QUICK REINFORCE, pick a unit, hold Shift and right-cl
 and drives there, the ghost still shows that unit, a second Shift+right click sends another to a new point; releasing
 Shift and right-clicking ends the mode; ESC cancels at any time; the same works for a ship on water; reserve stock
 decrements per placement and an empty reserve ends the mode with the status message.
+
+## M15 planned - trailer towing, container transport and paired spawns (O48)
+
+The owner asked for the base game's immobile payloads to be moveable by the right hauler and for the ownership of
+the two classes to be data-driven: "a tractor should be able to pull an otherwise immobile trailer like the
+\"hlt-cram\", \"stratolance r9 launcher\", \"hlt-hel\". A flatbed should be able to load and transport a container like
+vehicle like the \"slmmr-a3 sam\", \"ram45 sam launcher\", \"sky sentry aaa\", \"radar container\", \"r9 stratolance
+sam launcher\". Make a yaml list to customize what is trailer like and what is container like. make trailers spawn with
+a tractor that pulls them. make containers spawn with a flatbed that transports them. This prevents them from just
+clogging up the spawnpoint."
+
+Today `CommanderMobileEmplacementService` already relocates a trailer: `CommanderGameAccess.IsTrailerVehicleDefinition`
+finds it by the `manpower == 0` heuristic, `TryFindTractor` accepts **any** hauler (tractor or flatbed) within 300 m,
+and the trailer is removed/restored around a 10 s load and unload. There is no container path, no data file, and a
+spawned trailer is left standing immobile on the depot apron.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Unit class catalog | `Core/CommanderUnitClassCatalog.cs` (new), `Core/CommanderGameAccess.cs` | reads `BepInEx/config/NuclearOptionCommander.classes.yml` (`trailers:` and `containers:` lists, one entry per line, matched case-insensitively against a definition's `jsonKey`, `code`, `unitName` or label). The built-in defaults are the owner's lists; a missing file writes/uses the defaults, a present file **replaces** the two sets, and entries that match no unit are logged so a typo is visible. Reloaded when the file timestamp changes; `IsTrailerVehicleDefinition` keeps its old heuristic only for the generic "Trailer" category label, not for towing acceptance |
+| YAML format | `docs/03-production.md`, config file | a plain two-list document, no external YAML dependency (the mod carries a small reader for comments, `key:`, `- item`, single/double quotes and inline `#` comments; anything else is ignored with a log line). Example in [03-production.md](03-production.md#trailer-towing-and-container-transport-planned-m15-o48-d53) |
+| Class-matched hauler | `Units/CommanderMobileEmplacementService.cs` | `IsHauler` splits into a Tractor family (`HLT-T` / `Truck2-T`, pulls `trailers`) and a Flatbed family (`HLT-L` / `Truck2-L`, carries `containers`); `TryFindTractor` only accepts the hauler class that matches the selected payload and reports "Requires an idle HLT/MSV Tractor" or "Requires an idle HLT/MSV Flatbed". `IsMoveableTrailer` and the RELOCATE cell accept both payload classes; the load/unload steps, stable staging point and destination restore are shared (`Trailer` becomes generic `Payload`) |
+| Paired spawn | `Core/CommanderDepotService.cs`, `Core/CommanderReinforceService.cs`, `Core/CommanderStartingForceService.cs` | every ground spawn path goes through one `SpawnPaired` helper: a trailer-like unit is spawned together with the faction's tractor (`HLT-T` / `Truck2-T`), a container-like unit with the faction's flatbed (`HLT-L` / `Truck2-L`). The hauler is Commander-owned, uncharged (the payload's price is the one paid), is spawned on the free side of the depot apron, and is immediately given the tow/load order to the dispense destination (the rally point, or a point outside the apron when no rally is set) so the pair leaves the spawn point. Either hauler and payload wait in the U17 queue when the field cap or the depot cooldown cannot take the pair yet |
+| Loaded travel | `Units/CommanderMobileEmplacementService.cs`, `Core/CommanderDirectPathService.cs` | the payload is removed while the hauler carries it and restored at the destination (as the trailer does now); direct-path/road handling treats a carrying hauler like a trailer towing vehicle and restores the payload's own road state afterwards |
+| Reserve and panel | `Core/CommanderDepotService.cs`, `UI/CommanderReinforceMenu.cs`, `UI/CommanderSelectionCard.cs` | the reserve still counts one entry per payload (no entry for the free hauler); a payload row shows "Trailer" or "Container" and the RELOCATE cell names the hauler it needs. The reserve panel's queued count stays per payload |
+| LOAD / UNLOAD cell | `UI/CommanderCommandCard.cs`, `Units/CommanderMobileEmplacementService.cs`, `Core/CommanderInputController.cs` | one extra contextual-row cell for a tractor or trailer/container: `LOAD` when the selected hauler has a matching payload within reach (attaches and picks the payload up), `UNLOAD` when it is carrying one (sets it down on the current spot, the same 10 s handling step as RELOCATE). The cell is the manual half of the pair - it needs no destination, so a hauler can pick a payload up, drive on a normal move order and drop it wherever the player wants; RELOCATE stays the one-click "load, drive there, unload" variant. The cell takes the fourth contextual slot, so the M12-D overflow fix (no silently dropped cell) applies |
+
+YAML example (written as `BepInEx/config/NuclearOptionCommander.classes.yml`):
+
+```yaml
+# Commander unit classes: what a tractor pulls and what a flatbed carries.
+# Match is case-insensitive against the unit's jsonKey, code, name or label.
+trailers:
+  - hlt-cram
+  - stratolance r9 launcher
+  - hlt-hel
+containers:
+  - slmmr-a3 sam
+  - ram45 sam launcher
+  - sky sentry aaa
+  - radar container
+  - r9 stratolance sam launcher
+```
+
+Decisions and risks:
+
+- **The YAML list is authoritative for the two classes** (D53): with the file present only its entries are towable or
+  carryable; the defaults are the starting file so a player can add modded units (for example Aryx's Serval family)
+  without a rebuild. A definition can only be in one class; if it appears in both, `trailers` wins and the overlap is
+  logged.
+- **Pairing is at spawn, not at production**: the factory still produces only the payload into the reserve; the hauler
+  appears when the payload is dispensed (or seeded as a starting unit), so the reserve cap and the price stay per
+  payload.
+- **The hauler is not free money**: it is owned and commandable, counts against the field cap, and stays in the world
+  if the payload is destroyed; the pair needs two free slots or the dispense waits (U17).
+- **No base-game trailer mechanic exists**: all of it remains mod-driven; the base game's convoy/AI must not order a
+  reserved hauler (the existing destination-block patch covers it).
+- **LOAD / UNLOAD is a manual contextual cell** beside RELOCATE (owner request): `LOAD` on a hauler with a matching
+  payload in range, `UNLOAD` while it carries one, mouse-only like REPAIR and RESUPPLY, and it is the reason the
+  contextual row needs the M12-D overflow rule rather than dropping a fourth cell.
+- **Risks to watch**: modded payload prefabs may have their own `UnitCommand` or collider layout; a warp/remove during
+  load must restore the payload if the hauler dies (the existing `RestoreTrailer` path); the payload's `manpower == 0`
+  heuristic does not catch a container with crew, which is exactly why the YAML list replaces it; a YAML typo is
+  reported in the log and that entry is ignored.
+
+Acceptance (in game): edit the YAML, reload the session: a listed trailer shows `RELOCATE` and is pulled only by a
+tractor, a listed container is loaded and carried only by a flatbed, an unlisted vehicle is refused with the reason;
+right-click `RELOCATE` with the matching hauler within 300 m: the payload is loaded, driven to the point and restored;
+select the tractor or the trailer/container and use the contextual `LOAD` / `UNLOAD` cell: the payload is picked up,
+the hauler can be moved anywhere and the cell reads `UNLOAD` to set it down; dispense a trailer/container from a depot:
+the tractor/flatbed spawns with it and drives it away from the apron; host and client see the same payload and hauler,
+and the spawn point is free for the next dispense.
+
+## M16 planned - fix pass: REVERSE and artillery fire control (O46, O47)
+
+Two play-test reports after M14/M15, each with a concrete code path:
+
+### M16-A - REVERSE turns but does not back up (O46)
+
+The owner reported the reverse order turns the vehicle right but it never gains reverse speed and stays in place.
+`CommanderReverseService.Drive` (M11-H, O8) writes `Rigidbody.angularVelocity` for the yaw and
+`Rigidbody.linearVelocity` for the backing speed, while `CommanderOrderQueueService.ApplyHead` has already set
+`HoldPosition = true` and stopped the unit. The yaw is visible, so the angular write reaches the body; the linear
+write does not move it. Likely causes to fix in order: the base game's `GroundVehicle` job physics (`JobFields` /
+`GroundVehicleFields.velocity`, hold/brake inputs) overwrites or cancels the rigidbody linear velocity each fixed
+step; `rb.isKinematic` or a zero-mass/constraint setup on some vehicles; and the target-facing yaw sign letting the
+hull keep turning to the right. Work: drive the body through the game's own ground-vehicle input/velocity fields (or
+release hold/brakes while reversing) as `CommanderDirectPathService`/`CommanderFacingService` do, verify on a CEV,
+flatbed and tank that the unit backs toward the point and stops within tolerance, and add one log line with the
+applied velocity and body flags when a reverse order starts. Acceptance: select a tank, press `G`, right-click a point
+behind it: it turns its tail to the point, backs up at reverse speed and stops there.
+
+### M16-B - artillery FIRE POS and ATTACK on modded indirect-fire units (O47)
+
+The owner reported FIRE POS still does not work and ATTACK also does not: the piece tries to go into close-quarters
+combat, tested with the Aryx mod's Serval mortar. In the current code `CommanderArtilleryService.Tick` only handles a
+Commander-owned unit when `FindAi(unit)` finds a `MobileArtilleryAI`; a modded mortar without that component is
+skipped before `UpdateFireControl` can push a FIRE POS station target, before `Park` can hold it, and before
+`EnsureIndirectFireCapability` raises the elevation ceiling. `UpdateFireControl` also leaves an ATTACK to the base
+game's target search, and the order queue's ATTACK destination is the clicked point, so with no stand-off rule the
+mortar drives all the way there. Work: identify an owned indirect-fire piece by its weapon data (`WeaponInfo` range,
+artillery category or the new YAML class list) rather than `MobileArtilleryAI` alone; run the mod's own station
+target and lob solver for FIRE POS without the AI component; give ATTACK a stand-off point at the gun's max range
+(or the last firing position) instead of the exact click; hold position and keep the turret unstowed; log which path
+a piece took. Acceptance: an owned Serval (and a base-game artillery piece) on FIRE POS drives into the circle, stops
+and shells observed enemies inside it with a lobbed arc; on ATTACK it stops at range and engages instead of driving
+into close combat; without an order it holds fire.
 
 ## M11-T..M11-W delivered - the artillery arc, the builder right-clicks and the mouse contract (O29-O32)
 

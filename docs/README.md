@@ -64,6 +64,7 @@ the camera contract, the unit panel, the flares) are tracked in [09-open-issues.
 in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 **M13 is planned**: builder units recycle and remove wreckage for 20% of the wrecked unit's price (O44, D51).
 **M14 is planned**: holding Shift while placing a reinforcement point keeps that unit selected for rapid placement of several (O45, D52).
+**M15 is planned**: a tractor pulls a listed trailer and a flatbed carries a listed container from an editable YAML list, payloads spawn with their hauler and a tractor/trailer gets a contextual `LOAD` / `UNLOAD` cell (O48, D53). **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
 
 | Document | Purpose |
 | --- | --- |

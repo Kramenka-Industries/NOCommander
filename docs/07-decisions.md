@@ -37,6 +37,9 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D50 | The mouse contract | Left selects, deselects and works the menus; right issues orders to units on the map; the middle button is camera only (drag rotates, double click resets to the birds-eye view) and never selects or opens a menu; the wheel scrolls, and with the tilt modifier tilts the camera - it never selects a unit. Builder right-clicks: a ruin rebuilds it, a damaged structure repairs it. Artillery lobs 45 degrees or more on ATTACK too |
 | D51 | Wreckage salvage | Builder units can recycle a wreck they are ordered to, removing it and returning 20% of the unit's price to the Commander |
 | D52 | Rapid reinforcement placement | Holding Shift while placing a reinforcement keeps the picked unit armed for the next point, so several reinforcements can be placed with successive right clicks |
+| D53 | Trailer and container classes | A YAML list (`trailers:`, `containers:`) decides what a tractor pulls and what a flatbed carries; a spawned payload arrives with its hauler; a tractor or trailer gets a contextual `LOAD` / `UNLOAD` cell |
+| D54 | REVERSE drives the body | REVERSE must actually move the unit backwards at reverse speed (the M11-H rigidbody drive reported as stuck) |
+| D55 | Artillery fires without the base AI | An owned indirect-fire piece is recognised by its weapon data and fires FIRE POS / ATTACK from stand-off range even without `MobileArtilleryAI` |
 
 ## Decisions in detail
 
@@ -741,6 +744,47 @@ Consequences:
   ends the mode with the server's refusal in the status line (U17).
 - **No new binding, no protocol change**: client-side target-mode state only.
 - Planned as milestone **M14** (O45).
+
+### D53 - Trailer towing and container transport are class lists with paired spawns
+
+> "a tractor should be able to pull an otherwise immobile trailer like the \"hlt-cram\", \"stratolance r9 launcher\",
+> \"hlt-hel\". A flatbed should be able to load and transport a container like vehicle like the \"slmmr-a3 sam\",
+> \"ram45 sam launcher\", \"sky sentry aaa\", \"radar container\", \"r9 stratolance sam launcher\". Make a yaml list
+> to customize what is trailer like and what is container like. make trailers spawn with a tractor that pulls them.
+> make containers spawn with a flatbed that transports them. This prevents them from just clogging up the spawnpoint."
+
+Consequences:
+
+- **Two data-driven classes** replace the `manpower == 0` trailer heuristic: `trailers:` and `containers:` in
+  `BepInEx/config/NuclearOptionCommander.classes.yml` (case-insensitive against a definition's key, code, name or
+  label; the owner's lists are the defaults). A tractor (`HLT-T`, `Truck2-T`) pulls a listed trailer, a flatbed
+  (`HLT-L`, `Truck2-L`) loads and carries a listed container - each hauler only accepts its own class.
+- **A payload spawns with its hauler**: every ground spawn path spawns a listed trailer with a tractor and a listed
+  container with a flatbed, owned and uncharged (only the payload is paid for, produced into the reserve and counted in
+  the reserve), and sends the pair away from the depot apron to the dispense destination so the spawn point stays free.
+- **One extra contextual cell, `LOAD` / `UNLOAD`**, for the tractor and for the trailer/container: `LOAD` attaches a
+  matching payload within reach, `UNLOAD` sets it down on the current spot; `RELOCATE` remains the one-click
+  "load, drive to the point, unload" order.
+- **Not a new base-game mechanic**: the towing stays mod-driven (the base game has no trailer pulling), so the base
+  game's AI must never order a reserved hauler.
+- Planned as milestone **M15** (O48).
+
+### D54 - REVERSE is a real backing drive
+
+> "Reverse command turns right but the vehicle has no reverse speed and stays stuck in place."
+
+The M11-H reverse drive must actually move the hull: it has to use whatever the base game's ground-vehicle physics
+needs (or lift the hold/brakes while backing) instead of writing a rigidbody velocity that the vehicle job cancels,
+and the tail - not always the right side - must swing toward the point. Fixed in the M16-A pass (O46).
+
+### D55 - Artillery fires FIRE POS / ATTACK without the base-game AI component
+
+> "artillery fire position still does not work and clicking attack also does not, the artillery tries to go into
+> close quarters combat somehow (tested with a serval mortar from aryx mod)."
+
+An owned indirect-fire piece is recognised by its weapon data (not by `MobileArtilleryAI` alone), so a modded mortar
+gets the mod's FIRE POS target and lobbed elevation; ATTACK stops it at stand-off range and engages instead of
+driving the clicked point into the enemy. Fixed in the M16-B pass (O47).
 
 ## Deletion policy
 

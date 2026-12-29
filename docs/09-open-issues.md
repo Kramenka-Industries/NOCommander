@@ -56,6 +56,9 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
 | O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **OPEN** (plan M13) |
 | O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **OPEN** (plan M14) |
+| O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
+| O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
+| O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **OPEN** (plan M15) |
 
 ---
 
@@ -1005,6 +1008,74 @@ the ghost/hint text, end the mode when the reserve runs out, and document it in
 
 ---
 
+## O46 - REVERSE turns but does not back up (planned M16-A)
+
+**Owner report:** "Reverse command turns right but the vehicle has no reverse speed and stays stuck in place."
+
+**Expected:** REVERSE backs the hull toward the point while keeping the nose forward, at reverse speed, and stops on
+the point.
+
+**Today:** `CommanderReverseService.Drive` (M11-H, O8) is the mod's own backing drive because the base game has no
+reverse steering. It writes `Rigidbody.angularVelocity` for the yaw (the visible turn the report describes) and
+`Rigidbody.linearVelocity` for the backing speed, while `CommanderOrderQueueService.ApplyHead` has set
+`HoldPosition = true` and stopped the unit, so the ground-vehicle job physics (`GroundVehicleFields.velocity`,
+hold/brake inputs) or the body's own state can override the linear write.
+
+**Work (M16-A):** drive the reverse motion through the same ground-vehicle fields/inputs the base game uses (or
+release the hold/brakes while the reverse drive runs), check the yaw sign so the hull turns its tail to the point
+instead of spinning right, and log the applied velocity and body flags on the first frames of a reverse order.
+Acceptance is in the M16-B/M16-A plan in
+[08-implementation-plan.md](08-implementation-plan.md#m16-planned---fix-pass-reverse-and-artillery-fire-control-o46-o47).
+
+---
+
+## O47 - Artillery FIRE POS and ATTACK on a modded mortar (planned M16-B)
+
+**Owner report:** "artillery fire position still does not work and clicking attack also does not, the artillery
+tries to go into close quarters combat somehow (tested with a serval mortar from aryx mod)."
+
+**Expected:** FIRE POS drives the piece into the circle, stops and shells observed enemies inside it with a lobbed
+arc; ATTACK stops at stand-off range and engages instead of driving into the enemy; with no order the piece holds
+its fire.
+
+**Today:** `CommanderArtilleryService.Tick` only runs for a Commander-owned unit when `FindAi(unit)` finds a
+`MobileArtilleryAI` on the prefab, so a modded mortar without that component is skipped entirely - no FIRE POS
+station target, no hold, no raised elevation ceiling. ATTACK is left to the base game's own target search and the
+order's destination is the exact clicked point, so a piece with no stand-off rule drives right into the target.
+
+**Work (M16-B):** classify an owned indirect-fire piece by its weapon data / the YAML class list rather than by
+`MobileArtilleryAI` alone, run the mod's own target and lob solver for FIRE POS without the AI component, give ATTACK
+a stand-off point at the gun's range and hold the piece there, keep the turret unstowed, and log which path each
+piece took. Acceptance is in the M16 plan in
+[08-implementation-plan.md](08-implementation-plan.md#m16-planned---fix-pass-reverse-and-artillery-fire-control-o46-o47).
+
+---
+
+## O48 - Trailer towing, container transport, YAML classes and paired spawns (planned M15)
+
+**Owner request:** "a tractor should be able to pull an otherwise immobile trailer like the \"hlt-cram\",
+\"stratolance r9 launcher\", \"hlt-hel\". A flatbed should be able to load and transport a container like vehicle like
+the \"slmmr-a3 sam\", \"ram45 sam launcher\", \"sky sentry aaa\", \"radar container\", \"r9 stratolance sam
+launcher\". Make a yaml list to customize what is trailer like and what is container like. make trailers spawn with a
+tractor that pulls them. make containers spawn with a flatbed that transports them. This prevents them from just
+clogging up the spawnpoint."
+
+**Expected:** a trailer-like unit is pulled by a tractor, a container-like unit is loaded and carried by a flatbed,
+both classes come from an editable YAML list, a spawned payload arrives with its matching hauler and leaves the apron,
+and one extra contextual cell (`LOAD` / `UNLOAD`) lets the selected hauler pick the payload up or set it down.
+
+**Today:** `CommanderMobileEmplacementService` relocates a trailer picked by the `manpower == 0` heuristic
+(`CommanderGameAccess.IsTrailerVehicleDefinition`), accepts any hauler (tractor or flatbed), and the depot spawns the
+unit alone on the apron with no hauler.
+
+**Work (M15):** the YAML class catalog (`Core/CommanderUnitClassCatalog.cs`,
+`BepInEx/config/NuclearOptionCommander.classes.yml` with `trailers:` / `containers:`), class-matched haulers, the
+`LOAD` / `UNLOAD` contextual cell on tractor and trailer/container, paired spawns from every ground spawn path, and
+the docs/schema. Plan and the YAML example are in
+[08-implementation-plan.md](08-implementation-plan.md#m15-planned---trailer-towing-container-transport-and-paired-spawns-o48).
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -1059,4 +1130,5 @@ M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P rev
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
 camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35, O36 fixed; O37-O43 planned as
 M12-C..M12-F) followed the play-tests after M11-J/M11-K. The builder wreckage recycling request (O44) is planned as
-M13 and the rapid reinforcement placement request (O45) as M14.
+M13, the rapid reinforcement placement request (O45) as M14, the trailer/container towing feature (O48) as M15, and
+the REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.
