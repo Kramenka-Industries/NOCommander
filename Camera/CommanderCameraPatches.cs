@@ -168,8 +168,16 @@ internal static class CommanderFreeCameraInputPatch
         }
 
         // Keyboard, edge scroll and middle-mouse drag all feed the same ground-plane pan.
-        float longitudinal = Axis(CommanderSettings.CameraForward, CommanderSettings.CameraBackward);
-        float lateral = Axis(CommanderSettings.CameraRight, CommanderSettings.CameraLeft);
+        float longitudinal = PanAxis(
+            CommanderSettings.CameraForward,
+            CommanderSettings.CameraForwardAlt,
+            CommanderSettings.CameraBackward,
+            CommanderSettings.CameraBackwardAlt);
+        float lateral = PanAxis(
+            CommanderSettings.CameraRight,
+            CommanderSettings.CameraRightAlt,
+            CommanderSettings.CameraLeft,
+            CommanderSettings.CameraLeftAlt);
         if (CommanderSettings.EdgeScrollEnabled && Application.isFocused && !overMap)
         {
             float margin = Mathf.Max(1f, CommanderSettings.EdgeScrollMarginPixels);
@@ -193,14 +201,15 @@ internal static class CommanderFreeCameraInputPatch
         }
 
         bool freeLookHeld = CommanderShortcutInput.IsPressed(CommanderSettings.CameraFreeLook);
-        bool dragPanHeld = !freeLookHeld
+
+        // Middle drag rotates (M11-C, D41: the schema supersedes UI-4's drag pan). There is no drag pan any more -
+        // WASD, the arrows and the screen border pan, and the middle button belongs to the rotation.
+        bool rotateDragHeld = !freeLookHeld
             && Application.isFocused
             && !overUi
             && !overMap
-            && CommanderShortcutInput.IsPressed(CommanderSettings.CameraDragPan);
-        Vector3 dragPanOffset = Vector3.zero;
-        bool rotateDrag = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-        if (dragPanHeld)
+            && CommanderShortcutInput.IsPressed(CommanderSettings.CameraRotateDrag);
+        if (rotateDragHeld)
         {
             if (!dragPanning)
             {
@@ -213,21 +222,10 @@ internal static class CommanderFreeCameraInputPatch
                 dragPanLastMouse = mouse;
                 if (mouseDelta.sqrMagnitude > 0.0001f)
                 {
-                    if (rotateDrag)
-                    {
-                        RotateAroundCentre(cam, viewCamera, ref state, mouseDelta.x * RotationDegreesPerMousePixel, viewDistance, flatForward);
-                        yawRotation = Quaternion.Euler(0f, state.Pan, 0f);
-                        flatForward = yawRotation * Vector3.forward;
-                        flatRight = yawRotation * Vector3.right;
-                    }
-                    else
-                    {
-                        float fov = viewCamera != null ? viewCamera.fieldOfView : 60f;
-                        float worldPerPixel = 2f * Mathf.Max(1f, viewDistance)
-                            * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)
-                            / Mathf.Max(1f, Screen.height);
-                        dragPanOffset = (flatRight * mouseDelta.x + flatForward * mouseDelta.y) * worldPerPixel;
-                    }
+                    RotateAroundCentre(cam, viewCamera, ref state, mouseDelta.x * RotationDegreesPerMousePixel, viewDistance, flatForward);
+                    yawRotation = Quaternion.Euler(0f, state.Pan, 0f);
+                    flatForward = yawRotation * Vector3.forward;
+                    flatRight = yawRotation * Vector3.right;
                 }
             }
         }
@@ -255,7 +253,7 @@ internal static class CommanderFreeCameraInputPatch
             customVelocity = Vector3.zero;
         }
 
-        cam.transform.position += customVelocity * deltaTime + dragPanOffset;
+        cam.transform.position += customVelocity * deltaTime;
 
         // Wheel zoom: move along the ray from the camera to the ground point under the cursor, keeping the fixed
         // pitch and clamping altitude. Suppressed while placing a building (the wheel rotates the ghost there)
@@ -263,7 +261,13 @@ internal static class CommanderFreeCameraInputPatch
         if (!placing && !overUi && !overMap && viewCamera != null)
         {
             float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(scroll) > 0.01f)
+            if (Mathf.Abs(scroll) > 0.01f
+                && scroll > 0f
+                && TryZoomIntoFollowCamera(mouse))
+            {
+                // The wheel over a friendly unit enters the follow camera instead of zooming (M11-C, schema).
+            }
+            else if (Mathf.Abs(scroll) > 0.01f)
             {
                 if (!CommanderRtsCamera.TryGetGroundPoint(viewCamera, mouse, out Vector3 focus, out _))
                 {
@@ -317,6 +321,33 @@ internal static class CommanderFreeCameraInputPatch
             // optional free-look inspection.
             state.Tilt = Mathf.Lerp(state.Tilt, CommanderRtsCamera.FixedPitchDegrees, 1f - Mathf.Exp(-4f * deltaTime));
         }
+    }
+
+    /// <summary>
+    /// Hovering a friendly unit and turning the wheel enters the follow camera on it (M11-C, schema: "hovering a
+    /// unit + wheel zooms into a follow cam"). The unit is selected first, because the follow service tracks the
+    /// focused selection and would otherwise release the camera on the next tick.
+    /// </summary>
+    private static bool TryZoomIntoFollowCamera(Vector2 mouse)
+    {
+        CommanderCameraFollowService? follow = CommanderCameraFollowService.Instance;
+        CommanderSelectionService? selection = CommanderSelectionService.Instance;
+        if (follow == null || selection == null)
+        {
+            return false;
+        }
+
+        if (!CommanderGameAccess.TryRaycastSelectableUnit(mouse, out Unit hovered)
+            || hovered == null
+            || hovered.disabled
+            || !CommanderGameAccess.IsFriendlyUnit(hovered, CommanderGameAccess.GetLocalHq()))
+        {
+            return false;
+        }
+
+        selection.SelectUnit(hovered, additive: false);
+        follow.FollowFocusedUnit();
+        return true;
     }
 
     private static void RotateAroundCentre(
@@ -399,6 +430,20 @@ internal static class CommanderFreeCameraInputPatch
     {
         return (CommanderShortcutInput.IsPressed(positive) ? 1f : 0f)
             - (CommanderShortcutInput.IsPressed(negative) ? 1f : 0f);
+    }
+
+    /// <summary>
+    /// One pan axis: the WASD binding and its arrow twin both count (M11-C, D41 - the schema says "WASD/arrows to
+    /// pan", and a KeyboardShortcut holds one main key, so the arrows are their own bindings).
+    /// </summary>
+    private static float PanAxis(
+        BepInEx.Configuration.KeyboardShortcut positive,
+        BepInEx.Configuration.KeyboardShortcut positiveAlt,
+        BepInEx.Configuration.KeyboardShortcut negative,
+        BepInEx.Configuration.KeyboardShortcut negativeAlt)
+    {
+        return (CommanderShortcutInput.IsPressed(positive) || CommanderShortcutInput.IsPressed(positiveAlt) ? 1f : 0f)
+            - (CommanderShortcutInput.IsPressed(negative) || CommanderShortcutInput.IsPressed(negativeAlt) ? 1f : 0f);
     }
 
     private static float GetAngle(FieldInfo? field, CameraFreeState state, float fallback)

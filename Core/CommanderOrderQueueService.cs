@@ -40,6 +40,9 @@ internal static class CommanderOrderQueueService
     /// </summary>
     private const float OrderTimeoutSeconds = 240f;
 
+    /// <summary>How far a followed target has to move before the unit's destination is re-issued (M11-C).</summary>
+    private const float TargetFollowMeters = 25f;
+
     /// <summary>
     /// How long an attack-move waits after the last contact before it resumes (M11-F). Longer than a reload, so a
     /// tank does not creep forward between two shots, and short enough that a cleared area moves on promptly.
@@ -53,6 +56,9 @@ internal static class CommanderOrderQueueService
 
         /// <summary>Area radius in metres for a FIRE POS order; 0 for a point order.</summary>
         internal float Radius;
+
+        /// <summary>The hostile unit this entry names ("attack this unit", M11-C); 0 for a point order.</summary>
+        internal uint TargetUnitId;
 
         /// <summary>When this entry was handed to the unit; 0 while it has not been applied yet.</summary>
         internal float AppliedAt;
@@ -104,11 +110,23 @@ internal static class CommanderOrderQueueService
         bool hasWaterDestination,
         float radius,
         bool append,
+        uint targetUnitId,
         out string error)
     {
         if (hq == null || hq.faction == null)
         {
             error = "No faction.";
+            return false;
+        }
+
+        // "Attack this unit" (M11-C, O6): the target has to be a live hostile unit.
+        if (targetUnitId != 0u
+            && (!new PersistentID { Id = targetUnitId }.TryGetUnit(out Unit targetUnit)
+                || targetUnit == null
+                || targetUnit.disabled
+                || CommanderGameAccess.IsFriendlyUnit(targetUnit, hq)))
+        {
+            error = "That is not an enemy unit.";
             return false;
         }
 
@@ -169,7 +187,7 @@ internal static class CommanderOrderQueueService
         for (int i = 0; i < targetScratch.Count; i++)
         {
             CommanderMoveService.MoveTarget target = targetScratch[i];
-            if (QueueForUnit(hq, target.Unit, kind, target.Destination, orderRadius, append))
+            if (QueueForUnit(hq, target.Unit, kind, target.Destination, orderRadius, append, targetUnitId))
             {
                 queued++;
             }
@@ -290,6 +308,9 @@ internal static class CommanderOrderQueueService
         internal GlobalPosition Position;
         internal byte Kind;
         internal float Radius;
+
+        /// <summary>The hostile unit an "attack this unit" entry names (M11-C), 0 for a point order.</summary>
+        internal uint TargetUnitId;
     }
 
     /// <summary>The queued waypoints of a unit, in order, read from the synced state (markers, selection card).</summary>
@@ -312,6 +333,7 @@ internal static class CommanderOrderQueueService
                     Position = new GlobalPosition { x = entry.X, y = entry.Y, z = entry.Z },
                     Kind = entry.Kind,
                     Radius = entry.Radius,
+                    TargetUnitId = entry.TargetUnitId,
                 });
             }
         }
@@ -416,6 +438,27 @@ internal static class CommanderOrderQueueService
             return true;
         }
 
+        // "Attack this unit" (M11-C, O6): the order follows one named hostile unit, stops and engages it, and is
+        // consumed when that unit is gone. It has no arrival test and no timeout while the target lives.
+        if (head.TargetUnitId != 0u)
+        {
+            if (TickTargetOrder(unit, head))
+            {
+                return true;
+            }
+
+            ClearTransportMode(unit);
+            queue.Orders.RemoveAt(0);
+            headConsumed = true;
+            if (queue.Orders.Count == 0)
+            {
+                return false;
+            }
+
+            ApplyHead(queue, unit);
+            return true;
+        }
+
         // An attack-move that meets a contact stops and fights instead of driving past it (M11-F, owner report).
         // While it is paused neither the arrival test nor the entry timeout runs: the waypoint simply waits.
         if (IsEngagementOrder(head.Kind) && TickEngagement(unit, head))
@@ -509,6 +552,54 @@ internal static class CommanderOrderQueueService
             CommanderGameAccess.TrySetDestination(unit, head.Position);
         });
         return false;
+    }
+
+    /// <summary>
+    /// The "attack this unit" order (M11-C, O6): drive at the named hostile unit while it lives, hold where the unit
+    /// is once it is engaging it, and report false when the target is gone so the entry is consumed. A moving target
+    /// is followed by re-issuing the destination when it has drifted further than <see cref="TargetFollowMeters"/>.
+    /// </summary>
+    private static bool TickTargetOrder(Unit unit, QueuedOrder head)
+    {
+        if (!new PersistentID { Id = head.TargetUnitId }.TryGetUnit(out Unit target) || target == null || target.disabled)
+        {
+            return false;
+        }
+
+        GlobalPosition targetPosition = target.transform.GlobalPosition();
+        if (CommanderGameAccess.IsEngaging(unit))
+        {
+            if (!head.Paused)
+            {
+                head.Paused = true;
+                head.LastEngagedAt = Time.unscaledTime;
+                CommanderGameAccess.SetUnitHoldPosition(unit, true);
+                WithIssueGuard(unit, () => StopInPlace(unit));
+            }
+
+            // Keep the marker up to date so the client sees where the fight is.
+            head.Position = targetPosition;
+            return true;
+        }
+
+        if (head.Paused)
+        {
+            head.Paused = false;
+            CommanderGameAccess.SetUnitHoldPosition(unit, false);
+            WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
+            head.Position = targetPosition;
+            return true;
+        }
+
+        if (!CommanderGameAccess.ApproximatelyEqual(head.Position, targetPosition, TargetFollowMeters))
+        {
+            head.Position = targetPosition;
+            WithIssueGuard(unit, () => CommanderGameAccess.TrySetDestination(unit, targetPosition));
+        }
+
+        // No timeout while the target lives: the order ends when the target does, not when the clock runs out.
+        head.AppliedAt = Time.unscaledTime;
+        return true;
     }
 
     /// <summary>
@@ -623,7 +714,8 @@ internal static class CommanderOrderQueueService
         CommanderOrderKind kind,
         GlobalPosition destination,
         float radius,
-        bool append)
+        bool append,
+        uint targetUnitId)
     {
         uint unitId = unit.persistentID.Id;
         if (unitId == 0u)
@@ -657,6 +749,7 @@ internal static class CommanderOrderQueueService
             Kind = (byte)kind,
             Position = destination,
             Radius = radius,
+            TargetUnitId = targetUnitId,
         });
 
         // The head is handed to the game at once when the unit has nothing in flight; a later entry waits until the
@@ -764,6 +857,7 @@ internal static class CommanderOrderQueueService
                     Y = order.Position.y,
                     Z = order.Position.z,
                     Radius = order.Radius,
+                    TargetUnitId = order.TargetUnitId,
                 });
             }
         }

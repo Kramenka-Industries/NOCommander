@@ -41,9 +41,17 @@ internal static class CommanderSettings
     internal static KeyboardShortcut CameraBackward { get => GetShortcut("CameraBackward", KeyCode.S, "Pan the Commander camera backward."); set => Set("Keybinds", "CameraBackward", value); }
     internal static KeyboardShortcut CameraLeft { get => GetShortcut("CameraLeft", KeyCode.A, "Pan the Commander camera left."); set => Set("Keybinds", "CameraLeft", value); }
     internal static KeyboardShortcut CameraRight { get => GetShortcut("CameraRight", KeyCode.D, "Pan the Commander camera right."); set => Set("Keybinds", "CameraRight", value); }
-    internal static KeyboardShortcut CameraRotateLeft { get => GetShortcut("CameraRotateLeft", KeyCode.None, "Rotate the Commander camera left (also Ctrl+middle drag)."); set => Set("Keybinds", "CameraRotateLeft", value); }
-    internal static KeyboardShortcut CameraRotateRight { get => GetShortcut("CameraRotateRight", KeyCode.None, "Rotate the Commander camera right (also Ctrl+middle drag)."); set => Set("Keybinds", "CameraRotateRight", value); }
-    internal static KeyboardShortcut CameraDragPan { get => GetShortcut("CameraDragPan", KeyCode.Mouse2, "Hold and drag to pan the Commander camera."); set => Set("Keybinds", "CameraDragPan", value); }
+
+    // The arrows pan as well as WASD (M11-C, D41: the schema says "WASD/arrows to pan"). KeyboardShortcut carries one
+    // main key per entry, so the arrows are their own bindings instead of a modifier on the WASD ones.
+    internal static KeyboardShortcut CameraForwardAlt { get => GetShortcut("CameraForwardAlt", KeyCode.UpArrow, "Pan the Commander camera forward (arrow)."); set => Set("Keybinds", "CameraForwardAlt", value); }
+    internal static KeyboardShortcut CameraBackwardAlt { get => GetShortcut("CameraBackwardAlt", KeyCode.DownArrow, "Pan the Commander camera backward (arrow)."); set => Set("Keybinds", "CameraBackwardAlt", value); }
+    internal static KeyboardShortcut CameraLeftAlt { get => GetShortcut("CameraLeftAlt", KeyCode.LeftArrow, "Pan the Commander camera left (arrow)."); set => Set("Keybinds", "CameraLeftAlt", value); }
+    internal static KeyboardShortcut CameraRightAlt { get => GetShortcut("CameraRightAlt", KeyCode.RightArrow, "Pan the Commander camera right (arrow)."); set => Set("Keybinds", "CameraRightAlt", value); }
+    internal static KeyboardShortcut CameraRotateLeft { get => GetShortcut("CameraRotateLeft", KeyCode.None, "Rotate the Commander camera left (also middle drag)."); set => Set("Keybinds", "CameraRotateLeft", value); }
+    internal static KeyboardShortcut CameraRotateRight { get => GetShortcut("CameraRotateRight", KeyCode.None, "Rotate the Commander camera right (also middle drag)."); set => Set("Keybinds", "CameraRotateRight", value); }
+    // Middle drag rotates (M11-C, D41). The old drag-pan binding is gone: keys and the screen border pan.
+    internal static KeyboardShortcut CameraRotateDrag { get => GetShortcut("CameraRotateDrag", KeyCode.Mouse2, "Hold and drag to rotate the Commander camera."); set => Set("Keybinds", "CameraRotateDrag", value); }
     internal static KeyboardShortcut CameraFreeLook { get => GetShortcut("CameraFreeLook", KeyCode.Mouse2, "Hold with the modifier while moving the mouse to look around in Commander mode.", KeyCode.LeftAlt); set => Set("Keybinds", "CameraFreeLook", value); }
     internal static KeyboardShortcut CameraBoost { get => GetShortcut("CameraBoost", KeyCode.LeftShift, "Hold for faster Commander camera movement."); set => Set("Keybinds", "CameraBoost", value); }
 
@@ -130,7 +138,11 @@ internal static class CommanderSettings
         _ = CameraRight;
         _ = CameraRotateLeft;
         _ = CameraRotateRight;
-        _ = CameraDragPan;
+        _ = CameraRotateDrag;
+        _ = CameraForwardAlt;
+        _ = CameraBackwardAlt;
+        _ = CameraLeftAlt;
+        _ = CameraRightAlt;
         _ = CameraFreeLook;
         _ = CameraBoost;
         _ = EdgeScrollEnabled;
@@ -211,6 +223,7 @@ internal static class CommanderSettings
         { "Balance.VehicleSpawn", "CostMultiplier" },
         { "Balance.VehicleSpawn", "CostOverride" },
         { "Controls", "SwapMouseButtons" },
+        { "Keybinds", "CameraDragPan" },
         { "Gameplay", "LimitToFactoryVehicles" },
         { "Gameplay", "LimitVehiclesToOwnSide" },
         { "Gameplay", "EnableMobileEmplacements" },
@@ -239,7 +252,7 @@ internal static class CommanderSettings
     {
         // Bump this when a balance default changes or obsolete entries are added. Bind with default 0: binding with
         // `currentVersion` would create the key already "migrated" and skip the migration.
-        const int currentVersion = 6;
+        const int currentVersion = 7;
         ConfigEntry<int> version = configFile.Bind("Balance.CommanderEconomy", "BalanceVersion", 0);
         if (version.Value >= currentVersion)
         {

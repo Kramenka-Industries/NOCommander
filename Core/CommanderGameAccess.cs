@@ -375,6 +375,48 @@ internal static class CommanderGameAccess
         return true;
     }
 
+    /// <summary>
+    /// The unit under a screen point when it is hostile to <paramref name="hq"/> (M11-C, O6): the right-click attack
+    /// target. Sorted by distance like the selection raycast, so the nearest enemy is the one picked.
+    /// </summary>
+    internal static bool TryRaycastHostileUnit(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    {
+        unit = null!;
+
+        Camera? camera = SceneSingleton<CameraStateManager>.i?.mainCamera;
+        if (camera == null || hq == null)
+        {
+            return false;
+        }
+
+        Ray ray = camera.ScreenPointToRay(screenPosition);
+        RaycastHit[] hits = Physics.RaycastAll(ray, 500000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (hits.Length == 0)
+        {
+            return false;
+        }
+
+        System.Array.Sort(hits, static (a, b) => a.distance.CompareTo(b.distance));
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Unit? hitUnit = hits[i].collider.GetComponentInParent<Unit>();
+            if (hitUnit == null)
+            {
+                hitUnit = hits[i].collider.GetComponentInParent<UnitPart>()?.parentUnit;
+            }
+
+            if (hitUnit == null || hitUnit.disabled || IsFriendlyUnit(hitUnit, hq))
+            {
+                continue;
+            }
+
+            unit = hitUnit;
+            return true;
+        }
+
+        return false;
+    }
+
     internal static bool TryRaycastSelectableUnit(Vector2 screenPosition, out Unit unit)
     {
         unit = null!;

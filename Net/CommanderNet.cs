@@ -504,6 +504,7 @@ internal static class CommanderNet
             writer.WriteSingle(entry.Y);
             writer.WriteSingle(entry.Z);
             writer.WriteSingle(entry.Radius);
+            writer.WriteUInt32(entry.TargetUnitId);
         }
 
         int removalCount = Mathf.Min(state.PendingRemovals.Count, CommanderState.MaxPendingRemovals);
@@ -658,6 +659,7 @@ internal static class CommanderNet
                 Y = reader.ReadSingle(),
                 Z = reader.ReadSingle(),
                 Radius = reader.ReadSingle(),
+                TargetUnitId = reader.ReadUInt32(),
             });
         }
 

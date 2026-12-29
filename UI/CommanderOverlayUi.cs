@@ -258,6 +258,7 @@ internal sealed class CommanderOverlayUi
         reinforceMenu.Draw();
         reinforceMenu.DrawTargetGhost();
         orderTargetService.DrawGhost();
+        CommanderLineOfFireService.Draw();
         if (showNavalUi && navalPurchaseUi.Visible)
         {
             navalPurchaseUi.Draw();
@@ -479,7 +480,7 @@ internal sealed class CommanderOverlayUi
         DrawBinding(new Rect(left, rowY + 108f, columnWidth, 32f), "Move right", "right");
         DrawBinding(new Rect(left, rowY + 144f, columnWidth, 32f), "Rotate left", "rotate_left");
         DrawBinding(new Rect(left, rowY + 180f, columnWidth, 32f), "Rotate right", "rotate_right");
-        DrawBinding(new Rect(left, rowY + 216f, columnWidth, 32f), "Drag pan", "drag_pan");
+        DrawBinding(new Rect(left, rowY + 216f, columnWidth, 32f), "Drag rotate", "rotate_drag");
         DrawBinding(new Rect(left, rowY + 252f, columnWidth, 32f), "Free look", "look");
         DrawBinding(new Rect(left, rowY + 288f, columnWidth, 32f), "Speed boost", "boost");
         Rect centerFollowRect = new(left, rowY + 324f, columnWidth, 32f);
@@ -579,7 +580,8 @@ internal sealed class CommanderOverlayUi
             "right" => CommanderSettings.CameraRight,
             "rotate_left" => CommanderSettings.CameraRotateLeft,
             "rotate_right" => CommanderSettings.CameraRotateRight,
-            "drag_pan" => CommanderSettings.CameraDragPan,
+            "rotate_drag" => CommanderSettings.CameraRotateDrag,
+            "forward_alt" => CommanderSettings.CameraForwardAlt,
             "look" => CommanderSettings.CameraFreeLook,
             "boost" => CommanderSettings.CameraBoost,
             "primary" => CommanderSettings.PrimaryAction,
@@ -601,7 +603,8 @@ internal sealed class CommanderOverlayUi
             case "right": CommanderSettings.CameraRight = shortcut; break;
             case "rotate_left": CommanderSettings.CameraRotateLeft = shortcut; break;
             case "rotate_right": CommanderSettings.CameraRotateRight = shortcut; break;
-            case "drag_pan": CommanderSettings.CameraDragPan = shortcut; break;
+            case "rotate_drag": CommanderSettings.CameraRotateDrag = shortcut; break;
+            case "forward_alt": CommanderSettings.CameraForwardAlt = shortcut; break;
             case "look": CommanderSettings.CameraFreeLook = shortcut; break;
             case "boost": CommanderSettings.CameraBoost = shortcut; break;
             case "primary": CommanderSettings.PrimaryAction = shortcut; break;
@@ -620,7 +623,8 @@ internal sealed class CommanderOverlayUi
         CommanderSettings.CameraRight = new KeyboardShortcut(KeyCode.D);
         CommanderSettings.CameraRotateLeft = new KeyboardShortcut(KeyCode.None);
         CommanderSettings.CameraRotateRight = new KeyboardShortcut(KeyCode.None);
-        CommanderSettings.CameraDragPan = new KeyboardShortcut(KeyCode.Mouse2);
+        CommanderSettings.CameraRotateDrag = new KeyboardShortcut(KeyCode.Mouse2);
+        CommanderSettings.CameraForwardAlt = new KeyboardShortcut(KeyCode.UpArrow);
         CommanderSettings.CameraFreeLook = new KeyboardShortcut(KeyCode.Mouse2, new[] { KeyCode.LeftAlt });
         CommanderSettings.CameraBoost = new KeyboardShortcut(KeyCode.LeftShift);
         CommanderSettings.CameraCenterFollow = new KeyboardShortcut(KeyCode.Space);

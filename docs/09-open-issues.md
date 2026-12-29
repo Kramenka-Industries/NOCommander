@@ -16,12 +16,12 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - the wheel, label and fixed radius are **FIXED** (M11-F), the firing is M11-K |
 | O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **FIXED** (M11-H, `R`) |
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
-| O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** - M11-C |
+| O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **FIXED** (M11-C) |
 | O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J |
 | O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **SPIKE ANSWERED** (M11-H): no reverse steering exists in the base game, so REVERSE drives to the point with a documented limitation |
 | O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
-| O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** - M11-C |
-| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** - M11-C, the `Space` jump in M11-E |
+| O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **FIXED** (M11-C) |
+| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **FIXED except `Space`** (M11-C; the `Space` jump is M11-E) |
 | O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** - M11-D |
 | O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
 | O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **FIXED** (M11-L) |
@@ -189,6 +189,12 @@ which needs a **target unit id** on the queued order (`CommanderOrderQueueEntry`
 kind + point + radius today, no target id). The queue can then treat that order as "attack this unit": stop and
 engage it (the O5 machinery), and drop the order when the target is gone.
 
+**Fixed in M11-C:** `CommanderOrderQueueEntry.TargetUnitId` (protocol 13) carries the target; `TryRaycastHostileUnit`
+runs before the ground raycast in the secondary click; `CommanderMoveService.TryIssueAttackUnitOrder` queues the
+order for the commandable ground selection. `TickTargetOrder` follows the named unit (re-issuing the destination
+when it moves more than 25 m), holds the unit where it is while `IsEngaging`, resumes when the contact drops, never
+times out while the target lives, and is consumed when the target dies.
+
 ## O7 - Base-game artillery AI auto-fires Commander-built artillery
 
 **Owner report:** "Also the standard AI commander overtakes the artillery and makes it auto shoot, prevent that, a
@@ -241,10 +247,10 @@ otherwise the open-issue number is given.
 | Create control group | Ctrl+1-0 | **done** (M11-A) | ten slots, slot 0 = key `1` ... slot 9 = key `0` |
 | Recall control group | 1-0, Shift+Ctrl adds | **done** (M11-A) | `HandleControlGroups`, `AssignControlGroup(index, add)` |
 | RMB ground = move | RMB | **done** | `CommanderMoveService.TryIssueMoveOrder` -> `QueueOrder` |
-| **RMB on an enemy = attack** | RMB | **OPEN O6** | no hostile raycast; needs a target unit id on the queued order |
-| **RMB on the minimap = move** | RMB on map | **OPEN O10** | the tactical map only reacts to the primary button (camera jump / rally picks) |
-| **Right-drag = set facing** | right-drag | **OPEN** | M11-C; no facing order exists |
-| **Hover an enemy = line of fire** | hover | **OPEN** | M11-C; no highlight, no range/LOS/penetration test |
+| **RMB on an enemy = attack** | RMB | **done** (M11-C) | `TryRaycastHostileUnit` -> target order naming the unit; the queue follows and engages it |
+| **RMB on the minimap = move** | RMB on map | **done** (M11-C) | `HandleMapSecondaryClick` projects the cursor and issues the same move order |
+| **Right-drag = set facing** | right-drag | **done** (M11-C) | no base-game facing hook, so `CommanderFacingService` turns the hull itself |
+| **Hover an enemy = line of fire** | hover | **done** (M11-C) | `CommanderLineOfFireService`: weapon range + terrain raycast, four schema states |
 | ATTACK | `Q` | **done** (M11-B), behaviour **OPEN O5** | `CommanderOrderQueueService`, `CommanderOrderTargetService`; the card is labelled `Q` (see O9 for the in-game `O`) |
 | STOP | `E` | **done** | `StopSelectedUnits` clears the queue (M11-A) |
 | FIRE POS | `T` | **done** (M11-B), broken **OPEN O3** | hold-and-engage fallback; the unit never fires, and the wheel-radius claim must go |
@@ -253,10 +259,10 @@ otherwise the open-issue number is given.
 | Queue behind current orders | Shift | **done** | `CommanderIntentFlags.Append` |
 | STOP clears the whole queue | - | **done** | `RequestClearOrders` |
 | Camera: WASD pan | WASD | **done** | `CameraForward/Backward/Left/Right` |
-| **Camera: arrows pan** | arrows | **OPEN O11** | the arrow defaults were migrated to WASD by the mod's own config migration (`CommanderSettings.Initialize` `ReplaceShortcut`); arrows are unbound now |
+| **Camera: arrows pan** | arrows | **done** (M11-C) | `CameraForwardAlt`/... default to the arrow keys and pan alongside WASD |
 | Camera: wheel zoom | wheel | **done** | `CommanderCameraPatches` |
-| **Camera: middle-drag rotates** | M2-drag | **OPEN O11** | middle-drag currently **pans**, Ctrl+middle rotates (UI-4) - the schema supersedes that (D40) |
-| **Camera: hover unit + wheel = follow zoom** | wheel over unit | **OPEN O11** | not implemented; the wheel always zooms the RTS camera |
+| **Camera: middle-drag rotates** | M2-drag | **done** (M11-C) | `CameraRotateDrag`; drag-pan deleted |
+| **Camera: hover unit + wheel = follow zoom** | wheel over unit | **done** (M11-C) | selects the hovered unit and enters the follow camera |
 | **Camera: Space jumps to last flare or unit loss** | Space | **OPEN O11** | `Space` is `CameraCenterFollow` today (tap = centre, hold = follow) |
 | **Unit information panel** | `I` | **OPEN O12** | M11-D; no data sheet at all |
 | **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **OPEN O13** | M11-E; nothing exists |
@@ -331,6 +337,11 @@ nothing.
 **Work:** in the map rect, a secondary click that is not consumed by a pick mode should project the cursor to a
 ground/water point (`DynamicMap.TryGetCursorCoordinates`) and issue a `QueueOrder` for the current selection, the
 same way the world click does (Shift appends). Same raycast path as O6 for an enemy icon if the map icon is hostile.
+
+**Fixed in M11-C:** `CommanderInputController.HandleMapSecondaryClick` runs in the tactical-map rect (after the
+pick modes that consume map clicks have returned) and calls `CommanderMoveService.TryIssueMapMoveOrder` with the
+projected point - the same ground/water move order the world click issues, Shift appending. An enemy icon on the map
+is not raycast yet: the map pixel has no unit attached, so a map right-click is always a move.
 
 ## O11 - Camera contract differs from the schema
 
@@ -427,8 +438,8 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
    `CancelDisband` intent.
 3. ~~**M11-H**~~ - **delivered**: O4 (FAST ATTACK `R`) and the O8 spike (no reverse entry point; REVERSE ships as
    the documented fallback), protocol **12**.
-4. **M11-C** - O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target unit id
-   (protocol **13**); the O11 camera contract lands here too.
+4. ~~**M11-C**~~ - **delivered**: O6 (RMB an enemy = attack) and O10 (RMB on the map = move) share the order target
+   unit id, the O11 camera contract landed with it (protocol **13**).
 5. **M11-D** - O12 (the `I` unit panel, game data only).
 6. **M11-E** - O13 (flares, protocol **14**) and the `Space` jump of O11.
 7. **M11-J** - O7 (artillery AI suppression, spike first).
@@ -436,5 +447,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-The M9 remainder, M11-F, M11-G, M11-H and M11-L are delivered, so M11-C (mouse targeting and the camera contract)
-is the next slice.
+The M9 remainder, M11-F, M11-G, M11-H, M11-L and M11-C are delivered. Left: **M11-D** (the `I` unit panel),
+**M11-E** (flares and the `Space` jump), **M11-J** (artillery ownership) and **M11-K** (the FIRE POS barrage).

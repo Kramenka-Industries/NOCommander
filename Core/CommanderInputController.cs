@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace NuclearOptionCommander;
@@ -16,6 +17,10 @@ internal sealed class CommanderInputController
     private bool isDragging;
     private Vector2 dragStart;
     private const float DragThreshold = 8f;
+
+    // Right-button drag = set facing (M11-C): the press is remembered and the release decides move or facing.
+    private bool secondaryPressed;
+    private Vector2 secondaryPressPosition;
     private const float DoubleClickSeconds = 0.35f;
 
     private Unit? lastClickedUnit;
@@ -76,6 +81,8 @@ internal sealed class CommanderInputController
         DynamicMap? dynamicMap = SceneSingleton<DynamicMap>.i;
         if (tacticalMapService.IsOpen && dynamicMap != null && dynamicMap.IsCursorInMapRectangle())
         {
+            // Right-click on the tactical map = the same order as a right-click on the ground (M11-C, O10).
+            HandleMapSecondaryClick(dynamicMap);
             return;
         }
 
@@ -143,11 +150,99 @@ internal sealed class CommanderInputController
         }
 
         HandleBoxSelection(mousePosition);
+        HandleSecondaryButton(mousePosition);
+    }
 
+    /// <summary>
+    /// The right button has two meanings since M11-C: a click is a move/attack order, a **drag** is a facing order
+    /// (units pivot to the dragged direction). The press is recorded and the release decides which it was.
+    /// </summary>
+    private void HandleSecondaryButton(Vector2 mousePosition)
+    {
         if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
         {
-            HandleSecondaryClick(mousePosition);
+            secondaryPressed = true;
+            secondaryPressPosition = mousePosition;
+            return;
         }
+
+        if (!secondaryPressed || !CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction))
+        {
+            return;
+        }
+
+        secondaryPressed = false;
+        if (Vector2.Distance(secondaryPressPosition, mousePosition) > DragThreshold)
+        {
+            HandleFacingDrag(secondaryPressPosition, mousePosition);
+            return;
+        }
+
+        HandleSecondaryClick(mousePosition);
+    }
+
+    /// <summary>
+    /// Right-drag = set facing (M11-C): the ground direction of the drag, from the press point to the release point,
+    /// becomes the heading every selected ground unit pivots to.
+    /// </summary>
+    private void HandleFacingDrag(Vector2 from, Vector2 to)
+    {
+        if (selectionService.SelectedUnits.Count == 0)
+        {
+            return;
+        }
+
+        if (!CommanderGameAccess.TryRaycastWorldPosition(from, out GlobalPosition start)
+            || !CommanderGameAccess.TryRaycastWorldPosition(to, out GlobalPosition end))
+        {
+            return;
+        }
+
+        Vector3 direction = end.AsVector3() - start.AsVector3();
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 1f)
+        {
+            return;
+        }
+
+        float heading = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+        var unitIds = new List<uint>();
+        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
+        {
+            Unit unit = selectionService.SelectedUnits[i];
+            if (unit == null || unit.disabled || unit is not GroundVehicle || !CommanderGameAccess.ShouldAllowCommanderMove(unit))
+            {
+                continue;
+            }
+
+            uint unitId = unit.persistentID.Id;
+            if (unitId != 0u && !unitIds.Contains(unitId))
+            {
+                unitIds.Add(unitId);
+            }
+        }
+
+        if (unitIds.Count > 0)
+        {
+            CommanderStateService.RequestFaceUnits(unitIds, heading);
+        }
+    }
+
+    /// <summary>
+    /// Right-click on the tactical map (M11-C, O10): project the map cursor to a world point and issue the order the
+    /// world click would (an attack order when a hostile icon is there, a move otherwise). Pick modes that consume
+    /// map clicks (rally, naval spawn, quick reinforce) return before this is reached.
+    /// </summary>
+    private void HandleMapSecondaryClick(DynamicMap dynamicMap)
+    {
+        if (!CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction)
+            || selectionService.SelectedUnits.Count == 0
+            || !dynamicMap.TryGetCursorCoordinates(out GlobalPosition point))
+        {
+            return;
+        }
+
+        moveService.TryIssueMapMoveOrder(point);
     }
 
     private void HandleBoxSelection(Vector2 mousePosition)
@@ -310,6 +405,13 @@ internal sealed class CommanderInputController
             && CommanderBuildOrderService.TryGetPendingOrderAtScreenPoint(mousePosition, out CommanderPendingBuildEntry pendingOrder))
         {
             CommanderStateService.RequestAssignBuilderToOrder(pendingOrder.OrderId, builder.persistentID.Id);
+            return;
+        }
+
+        // Right-click on an enemy is an "attack this unit" order, not a move (M11-C, O6).
+        if (CommanderGameAccess.TryRaycastHostileUnit(mousePosition, CommanderGameAccess.GetLocalHq(), out Unit hostile))
+        {
+            moveService.TryIssueAttackUnitOrder(hostile);
             return;
         }
 

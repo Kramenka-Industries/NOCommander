@@ -158,6 +158,7 @@ internal static class CommanderStateService
             CommanderNavalService.Tick();
             CommanderOrderQueueService.Tick();
             CommanderReverseService.Tick();
+            CommanderFacingService.Tick();
             ServerTick();
         }
 
@@ -555,6 +556,7 @@ internal static class CommanderStateService
                         intent.Y2,
                         intent.Z2,
                         intent.Flags,
+                        intent.TargetId,
                         out string queueError))
                 {
                     CommanderPlugin.Log.LogInfo($"Commander order refused: {queueError}");
@@ -564,6 +566,10 @@ internal static class CommanderStateService
 
             case CommanderIntentKind.ClearOrders:
                 TryClearOrders(hq, player, intent.UnitIds, out _);
+                break;
+
+            case CommanderIntentKind.FaceUnits:
+                TryFaceUnits(hq, player, intent.UnitIds, intent.Amount, out _);
                 break;
         }
     }
@@ -727,6 +733,7 @@ internal static class CommanderStateService
         float waterY,
         float waterZ,
         byte flags,
+        uint targetUnitId,
         out string error)
     {
         if (unitIds == null || unitIds.Length == 0)
@@ -762,7 +769,67 @@ internal static class CommanderStateService
             hasWater,
             areaRadius,
             append,
+            targetUnitId,
             out error);
+    }
+
+    /// <summary>
+    /// Server: pivot the listed units to a compass heading (M11-C, right-drag facing). No Commander claim is needed:
+    /// these are unit orders on friendly units, and the list is filtered to the sender's faction.
+    /// </summary>
+    internal static bool TryFaceUnits(FactionHQ hq, Player player, uint[]? unitIds, float headingDegrees, out string error)
+    {
+        error = "No units were named.";
+        if (hq == null || unitIds == null || unitIds.Length == 0 || unitIds.Length > CommanderState.MaxSelectionIds)
+        {
+            return false;
+        }
+
+        int turned = 0;
+        for (int i = 0; i < unitIds.Length; i++)
+        {
+            uint unitId = unitIds[i];
+            if (unitId == 0u
+                || !new PersistentID { Id = unitId }.TryGetUnit(out Unit unit)
+                || unit == null
+                || unit.disabled
+                || !CommanderGameAccess.IsFriendlyUnit(unit, hq)
+                || unit is not GroundVehicle)
+            {
+                continue;
+            }
+
+            CommanderFacingService.Begin(unit, headingDegrees);
+            turned++;
+        }
+
+        error = turned > 0 ? string.Empty : "No ground unit in the selection can be turned.";
+        return turned > 0;
+    }
+
+    /// <summary>Pivot the selection to a compass heading (M11-C, right-drag facing). Server shortcut or intent.</summary>
+    internal static void RequestFaceUnits(IReadOnlyList<uint> unitIds, float headingDegrees)
+    {
+        if (unitIds == null || unitIds.Count == 0)
+        {
+            return;
+        }
+
+        uint[] ids = ToArray(unitIds);
+        if (IsServer)
+        {
+            FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+            Player? player = LocalPlayer();
+            if (hq == null || player == null)
+            {
+                return;
+            }
+
+            TryFaceUnits(hq, player, ids, headingDegrees, out _);
+            return;
+        }
+
+        CommanderNet.SendIntent(CommanderIntentKind.FaceUnits, headingDegrees, null, 0u, null, default, 0f, 0u, ids);
     }
 
     /// <summary>Server: STOP - cancel the current and queued orders of the listed units (M11-A).</summary>
@@ -1459,7 +1526,8 @@ internal static class CommanderStateService
         GlobalPosition waterDestination,
         bool hasWater,
         bool append,
-        float areaRadius = 0f)
+        float areaRadius = 0f,
+        uint targetUnitId = 0u)
     {
         if (unitIds == null || unitIds.Count == 0 || (!hasGround && !hasWater))
         {
@@ -1505,6 +1573,7 @@ internal static class CommanderStateService
                     waterDestination.y,
                     waterDestination.z,
                     flags,
+                    targetUnitId,
                     out string error))
             {
                 CommanderPlugin.Log.LogInfo($"Commander order refused: {error}");
@@ -1521,7 +1590,7 @@ internal static class CommanderStateService
             null,
             groundDestination,
             0f,
-            0u,
+            targetUnitId,
             ids,
             flags,
             waterDestination,
@@ -1592,6 +1661,7 @@ internal static class CommanderStateService
         CommanderNavalService.ResetSession();
         CommanderOrderQueueService.ResetSession();
         CommanderReverseService.ResetSession();
+        CommanderFacingService.ResetSession();
         CommanderAlertService.ResetSession();
         CommanderOrderMarkerService.ResetSession();
         CommanderNet.ResetSession();

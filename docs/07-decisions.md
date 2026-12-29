@@ -511,7 +511,8 @@ Consequences:
   re-bound: keys and the screen border already pan. Alt+middle free look does not conflict, so it stays.
 - **Wire protocol**: **11** = the `DestroyUnit` / `CancelDestroy` intents (M11-G), **12** = the synced
   pending-removal entry with its `Kind`, the `CancelDisband` intent and the `FastAttack 5` / `Reverse 6` order kinds
-  (M11-G revision, M11-H), **13** = the order target unit id (O6/O10), **14** = the flare events (O13).
+  (M11-G revision, M11-H), **13** = the order target unit id and the `FaceUnits` intent (M11-C), **14** = the flare
+  events (O13).
 - **`G` stays double-bound across contexts**: `G` is REVERSE on a unit selection and the depot rally key on a depot
   selection. D40 unbinds colliding hotkeys *within one context*; the two selections never show both cells.
 - **The open issues are scheduled as the M11 remaining slices** in

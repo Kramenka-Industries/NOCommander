@@ -24,7 +24,7 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A, M11-B, M11-F (stop-and-engage, transport mode per order), M11-G (3x4 card, contextual row, merged DISBAND/DEL), M11-H (FAST ATTACK `R`, REVERSE `G`) and M11-L (a player order releases a builder) are delivered: the whole console order set is in. Left: mouse targeting and the camera contract (M11-C, planned below), the unit panel (M11-D), the flares (M11-E), artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **partial** | M11-A, M11-B, M11-F, M11-G, M11-H, M11-C (mouse targeting and the camera contract) and M11-L are delivered: the console, the mouse orders and the camera are in. Left: the `I` unit panel (M11-D, planned below), the flares (M11-E, which also brings `Space`'s jump), artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
@@ -32,12 +32,13 @@ synced state model and its transport come first, because every later service is 
 | M11-G | Console layout: 3 wide by 4 tall card, contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL with a 5 s destroy grace), hotkey badge (O2, O9); protocol **12** with the `CANCEL` cancel window | **done** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
 | M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) - the last two console orders | **done** | Reuses M11-F's pause/resume and the road override; REVERSE's steering spike found no reverse entry point | D40, D41 |
 | M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
-| M11-D | `I` unit information panel, game data only (O12) | pending | Independent UI slice, no dependency on the others | D40, D41 |
+| M11-D | `I` unit information panel, game data only (O12) | **next** | Independent UI slice; reuses the weapon reader M11-C built | D40, D41 |
 | M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | pending | Makes the `Space` jump target addressable, which is why it comes after M11-C | D40, D41 |
 | M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | pending | Spike first; its station-target findings are what M11-K needs | D40 |
 | M11-K | FIRE POS as a real barrage (O3) | pending | Runs after M11-J because both answer the same turret/weapon-station question | D40, D41 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
-| M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **next** | Everything left in the schema that is not a separate panel; the order target unit id is the wire piece | D40, D41 |
+| M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **done** | Everything left in the schema that is not a separate panel; the order target unit id is the wire piece | D40, D41 |
+| M11-D | `I` unit information panel: the `I` key opens a data sheet for the selected or hovered unit, colour-banded and **game data only** (O12) | **next** | Independent UI slice; the weapon-range reader M11-C built is its starting point | D40, D41 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -281,93 +282,96 @@ for ~20 s instead of being re-tasked immediately; when the player's order finish
 again (possibly the same one). A builder that cannot reach its site (blocked, terrain) is released after
 `BuilderTravelTimeoutSeconds` and another free builder takes the order; changing the setting moves the timeout.
 
-## Next milestone - M11-C
+## M11-C delivered - mouse targeting and the camera contract
 
-Owner reports collected after M11-B (O1-O7) and the cross-check of
-[ui/wargame-commands.md](ui/wargame-commands.md) against the code (O8-O13) are tracked in
-[09-open-issues.md](09-open-issues.md); design questions are answered in D41 and the work is the
-[M11 remaining slices](#m11-remaining-slices-i-to-l) below. **M11-C is next**: the mouse half of the schema and the
-camera contract (O6, O10, O11) - the last big slice, and the one that carries the only remaining wire field (the
-order target unit id). The plan is spelled out in [M11-C plan](#m11-c-plan-mouse-targeting-and-the-camera-contract).
+The mouse half of the schema and the camera contract it states (O6, O10, O11), plus the two pieces that had no
+verified base-game hook: right-drag facing and the hover line of fire. Protocol **13** carries the order target unit
+id.
 
-## M11 remaining slices (I to L)
+| Piece | Where | Note |
+| --- | --- | --- |
+| Target unit on the order | `Net/CommanderState.cs`, `Net/CommanderNet.cs`, `Core/CommanderStateService.cs`, `Core/CommanderOrderQueueService.cs` | `CommanderOrderQueueEntry.TargetUnitId` (0 = point order) travels in the snapshot; the `QueueOrder` intent carries it in the existing `TargetId`; the queue validates that it names a live **hostile** unit, and `IsSane` rejects an entry that names itself |
+| Attack this unit | `Core/CommanderOrderQueueService.cs` | a target order is followed, not arrived at: `TickTargetOrder` re-issues the destination when the target has moved more than 25 m, stops and holds the unit while it is engaging (`IsEngaging`), resumes when the contact drops, and has **no timeout** while the target lives. When the target dies or disappears the entry is consumed and the next order applied |
+| RMB an enemy = attack (O6) | `Core/CommanderGameAccess.cs`, `Units/CommanderMoveService.cs`, `Core/CommanderInputController.cs` | `TryRaycastHostileUnit` (distance-sorted like the selection raycast) runs before the ground move in the secondary click; a hit issues the target order for the commandable ground part of the selection, Shift appends |
+| RMB on the tactical map = move (O10) | `Core/CommanderInputController.cs`, `Units/CommanderMoveService.cs` | `HandleMapSecondaryClick`: inside the tactical-map rect a secondary click projects the cursor (`DynamicMap.TryGetCursorCoordinates`) and issues the same move order as the world click. The pick modes that consume map clicks (rally, naval spawn, quick reinforce) return earlier, so they are untouched |
+| Right-drag = set facing | `Units/CommanderFacingService.cs`, `Commands/CommanderStateService.cs`, `Core/CommanderInputController.cs` | the right button is now press-and-release: a release within 8 px is the old move/attack click, a drag is a facing order. The heading is the ground direction of the drag; a new `FaceUnits` intent carries the unit ids and the yaw. `CommanderFacingService` pivots the hull itself (rigidbody yaw, `Unit.LocalSim` only), the same way REVERSE backs a hull up |
+| Hover an enemy = line of fire | `Units/CommanderLineOfFireService.cs` | while the cursor is over a hostile unit and the selection holds a commandable ground unit: the unit's own weapon range (`WeaponStation.WeaponInfo.targetRequirements.maxRange` / `minRange`) and a `Physics.Linecast` against the statics decide one of the four schema states, drawn as a solid / transparent / dotted line plus a reason label (`OUT OF RANGE - 320 m, max 250 m`, `LINE OF SIGHT BLOCKED`, `CANNOT SHOOT`). Informational only |
+| Camera contract (O11) | `Core/CommanderSettings.cs`, `Camera/CommanderCameraPatches.cs`, `Camera/CommanderCameraFollowService.cs` | the arrows pan **in addition to** WASD (`CameraForwardAlt`/`BackwardAlt`/`LeftAlt`/`RightAlt`, `PanAxis` reads both); middle-drag **rotates** via the new `CameraRotateDrag` and `CameraDragPan` is **deleted** (D33) with its config key migrated away; hovering a friendly unit + wheel selects it and enters the follow camera (`FollowFocusedUnit`, the unit is selected because the follow service tracks the focused selection) |
+
+**Spike answer - facing has no base-game hook either.** `UnitCommand.SetDestination` carries a point and a
+`playerCommand` flag, and `GroundVehicle`'s steering always aims the nose at the next waypoint (the M11-H finding),
+so `CommanderFacingService` drives the rigidbody's yaw itself: a proportional yaw rate capped at 90°/s, dropped when
+the hull is within 3° of the heading, on the machine that simulates the unit. A unit that is driving keeps driving;
+the turn is applied on top of its own steering. That also gives REVERSE's limitation a way out later - facing and
+reverse are the same primitive.
+
+**Left with M11-E:** `Space` still centres the selection (`CameraCenterFollow`); it becomes the jump to the last
+alert once flares make an alert addressable.
+
+## Next milestone - M11-D
+
+The last UI slice that is not a whole subsystem: the `I` unit information panel (O12). See the plan in
+[M11-D plan](#m11-d-plan-unit-information-panel) below.
+
+## M11 remaining slices (D to K)
 
 The open issues split into slices by what they share: one behaviour mechanism (M11-F, delivered), one layout
 (M11-G, delivered), one kind list (M11-H, delivered), the builder release (M11-L, delivered), one wire field and the
-camera contract (M11-C, planned in full below), and then the ones that each stand alone (M11-D, M11-E,
-M11-J/M11-K). Protocol history: **11** = the destroy intents (M11-G), **12** = the pending-removal `Kind`, the
-`CancelDisband` intent and the FAST ATTACK / REVERSE order kinds (M11-G revision, M11-H), **13** = order target
-unit id (M11-C), **14** = flare events (M11-E) - see D41.
+camera contract (M11-C, delivered), and then the ones that each stand alone (M11-D, planned in full below, M11-E,
+M11-J and M11-K). Protocol history: **11** = the destroy intents (M11-G), **12** = the pending-removal `Kind`, the
+`CancelDisband` intent and the FAST ATTACK / REVERSE order kinds (M11-G revision, M11-H), **13** = the order target
+unit id and the `FaceUnits` intent (M11-C), **14** = flare events (M11-E) - see D41.
 
-### M11-C plan - mouse targeting and the camera contract (O6, O10, O11)
+### M11-D plan - unit information panel (O12)
 
-M11-C is the rest of the schema's input contract: the mouse orders (right-click an enemy = attack, right-click the
-map = move, right-drag = set facing, hovering an enemy = line of fire) and the camera contract the schema states
-(arrows pan, middle-drag rotates, hover a unit + wheel follows it). It is the only slice that needs a new wire
-field - the order's target unit id - so it is **protocol 13** (the `Space` jump half of O11 stays with M11-E, which
-creates the alert it jumps to).
+Press `I` on a selected (or hovered enemy) unit for its data sheet. **Game data only** (D41): a field the unit's
+own data does not expose is not drawn - no curated table, no estimates, no invented values. That rule is the slice's
+real constraint, so the first step is a field inventory, not UI code.
 
-**Order of work.** One wire change first, then the mouse, then the camera, so the camera contract can be finished
-and tested even if the facing/hover work needs a second pass.
+**Step 0 - the field inventory (the spike).** Dump what a `Unit` actually carries for a CEV, an MBT, an SP gun, an
+AA vehicle and a helicopter: `UnitDefinition` (name, type, `value`, `spawnOffset`, category/label helpers already in
+`CommanderGameAccess`), the unit's `weaponStations` (`WeaponStation.WeaponInfo`: `weaponName`, `pierceDamage`,
+`blastDamage`, `fireInterval`, `muzzleVelocity`, `maxSpeed`, `pK`, `targetRequirements` min/max range, altitude,
+`lineOfSight`, `minRadar`/`minIR`), `UnitPart` list (`hitPoints`), `Unit.GetAmmoLevel()`, speed (`GetTopSpeed()`,
+`GroundVehicle` top-speed fields), any armour/strength/optics/stealth/fuel fields the definition has. Whatever the
+inventory finds becomes the panel; whatever the schema asks for and the game does not have (year, stabiliser,
+autonomy, roadmap speeds are the suspects) is simply absent, and the doc records which was which so the schema list
+and the built panel can be compared honestly.
 
-1. **Target unit on the order (protocol 13).** `CommanderOrderQueueEntry.TargetUnitId` (0 = a point order) travels
-   in the snapshot next to `Kind`; the `QueueOrder` intent gains the same id via the existing `TargetId` field
-   (already on `CommanderIntentMessage`, no wire layout change for the intent). `CommanderOrderQueueService`
-   validates it on receipt (the unit exists, is hostile to the issuer, is not disabled) and
-   `CommanderState.IsSane` drops an entry whose id is 0-with-a-kind-that-needs-one or is otherwise inconsistent.
-   The queue keeps an "attack this unit" order as its own internal kind behaviour: hold position, engage, and when
-   the target dies or disappears the entry is consumed and the next one applied.
-2. **RMB an enemy = attack (O6).** `CommanderGameAccess` grows `TryRaycastHostileUnit(screenPosition, hq, out unit)`
-   beside `TryRaycastSelectableUnit` (the same physics raycast plus `IsFriendlyUnit`). `HandleSecondaryClick` tries
-   it first: a hit queues the target order for the selection (Shift appends, exactly like a point order), and only a
-   miss falls through to the ground move. A cursor ghost (the target outline + `ATTACK <name>`) reuses the
-   `CommanderOrderTargetService` ghost style, drawn while the cursor is over an enemy with a commandable selection.
-3. **RMB on the minimap = move (O10).** In the map rect, `CommanderMapClickTracker` grows a secondary-button path
-   (the primary path stays for camera jumps and rally picks): if no pick mode is waiting for a click there, project
-   the cursor with `DynamicMap.TryGetCursorCoordinates` and queue the order for the current selection, Shift
-   appending. A **hostile map icon** under the cursor routes to the same target order as 2.
-4. **Right-drag = set facing.** A right-button drag (movement past ~8 px, the same slack `CommanderMapClickTracker`
-   uses) issues a **facing** command: units pivot in place around the drag origin toward the drag direction. The
-   base game has no facing order (`UnitCommand.SetDestination` carries a point and a `playerCommand` flag only, the
-   M11-H spike), so this is a **spike first**: either a very short "destination" on the pivot origin in the facing
-   direction while holding position (the hull turns to face it, the unit does not travel) or, if that fights the
-   steering, a documented limitation with the order only turning the hull of units that are stationary. It is also
-   what would lift O8's REVERSE limitation, so it is the most valuable unknown in the slice.
-5. **Hover an enemy = line of fire.** While the cursor hovers a hostile unit and a commandable unit is selected,
-   draw a line from the selected unit(s) to it, coloured by the schema's four states: solid white in range, dashed
-   transparent white out of range, dotted blocked (terrain raycast), red icon + reason text otherwise. The data
-   comes from the selected unit's own weapon stations (`WeaponStation.Weapons[].range`/the unit's `WeaponInfo`) and
-   a `Physics.Raycast` for line of sight; the reason text is an enum-to-string switch, no gameplay effect.
-6. **Camera contract (O11).** Per D41: the arrows pan **in addition to** WASD (`KeyboardShortcut` holds one main
-   key, so `CommanderSettings` gains `CameraForwardAlt`/`BackwardAlt`/`LeftAlt`/`RightAlt`, defaulting to
-   `UpArrow`/`DownArrow`/`LeftArrow`/`RightArrow`, and `CommanderCameraPatches.Axis` reads both); middle-drag
-   **rotates** (the existing `RotateAroundCentre` path, which Ctrl+middle used) and `CameraDragPan` is **deleted**,
-   not re-bound (D33); hovering a unit + wheel enters `CommanderCameraFollowService` on that unit instead of zooming
-   the RTS camera. `Space` stays the centring key here and becomes the alert jump in M11-E.
+**The panel.** A fixed-size window (like the settings window, non-modal) opened by `I` in Commander mode, drawn
+through `CommanderUiTheme`:
 
-**Risks and unknowns.**
+- **Header**: unit label, category, cost/value, health (`CommanderSelectionCard.HealthFraction`) and ammo.
+- **Weapons table**: one row per distinct `WeaponInfo` on the unit's stations - name, max/min range, rate of fire
+  (from `fireInterval`), AP/HE power (`pierceDamage`/`blastDamage`), `pK` - colour-banded.
+- **Platform block**: whatever the inventory confirms (speed, size/footprint if exposed, parts count, passenger/cargo
+  if exposed).
+- **Colour bands** (schema): red poor, orange average, green good, blue excellent, computed by comparing the value
+  to the category's own distribution across the faction roster the mod already collects
+  (`CommanderGameAccess.CollectFactionVehicleDefinitions`), so the bands are relative and honest rather than
+  hard-coded thresholds.
+- **Target**: the selected unit, or the enemy under the cursor / last hovered enemy when nothing is selected, so an
+  enemy can be inspected in the middle of a fight (schema: "selected (or even enemy)").
 
-- **Facing (step 4)** is the one piece with no verified base-game entry point. It is isolated so the rest of the
-  slice does not depend on it.
-- **Line of fire (step 5)** reads weapon data that the M11-D spike will also need; whatever reader M11-D confirms
-  (the `WeaponInfo`/`Weapon` fields that exist) is the one this step reuses instead of inventing a second one.
-- **The map's secondary button** must not steal the tactical map's own right-click behaviour (camera jumps are
-  primary) and must respect the pick modes (rally, naval spawn, reinforce) that already consume clicks there.
-- **The arrows** are unbound today because the 0.35 migration replaced them with WASD; a second binding must not
-  re-create the old double-binding, which is why they are separate settings entries rather than a modifier.
+**Where it lives.** `UI/CommanderUnitPanel.cs` (new, drawn from `CommanderOverlayUi.Draw`), a `CommanderSettings`
+toggle for the key (`I` as a `KeyboardShortcut`, default `KeyCode.I`), and `CommanderLineOfFireService`'s weapon
+reader promoted to a shared helper so the panel and the line of fire agree on ranges (one reader, not two).
 
-**Acceptance (in game).** Right-click an enemy: the selection gets an attack order naming that unit, holds and
-engages it, and drops the order when it dies; right-click the ground: an ordinary move. Right-click the minimap:
-the selection drives to the projected point, Shift appends. Right-drag: the selection pivots to the dragged facing.
-Hover an enemy: the line-of-fire colour and the reason text match the schema's four states. Arrows **and** WASD pan,
-middle-drag rotates (nothing pans on drag any more), hovering a unit + wheel enters the follow camera, and `Space`
-still centres the selection. Host and client see the same target order and the same markers.
+**No protocol change**: the panel reads the local game objects, so it works identically on host and client and needs
+nothing on the wire. **Risk**: an enemy unit's data on a client may be partial (the base game hides what the client
+has not spotted); the panel shows only what is present and says "NOT SPOTTED" when there is nothing to show rather
+than guessing.
+
+**Acceptance (in game).** Select a tank and press `I`: a data sheet with its weapons (ranges, ROF, AP/HE), health,
+ammo and speed appears, values colour-banded. Hover an enemy and press `I`: the same sheet for it. Every field shown
+has a real value from the game; a field the game does not expose is absent, and the doc's inventory table says so.
+The panel closes with `I` again, `ESC`, or when the unit dies.
 
 ### M11-D, M11-E, M11-J, M11-K
 
 | Slice | Content | Note |
 | --- | --- | --- |
-| M11-D | `I` unit information panel with colour bands | **only fields the unit's own game data exposes** (D41): no curated table, no invented values. The spike is which of the schema's fields exist on `UnitDefinition`/weapon definitions at all |
+| M11-D | `I` unit information panel with colour bands | **planned in full above**: field inventory first, then the panel; only fields the unit's own game data exposes (D41) |
 | M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | the alert feed is `Core/CommanderAlertService.cs` (`Active` pings and unit-lost lines), so `Space` reads the last alert instead of a new feed; the flare visual needs the prefab/particle spike |
 | M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | spike which of `MobileArtilleryAI`, a faction AI destination, or turret fire-support acquisition overtakes the unit; then suppress it for Commander-owned units only, without leaving the turret stowed (`StowTurrets(true)` in `MobileArtilleryAI_OnInitialize`) |
 | M11-K | FIRE POS as a real barrage | the spike M11-J already needs: aim the turret at the point and fire with a null target, or assign the nearest detected enemy inside the circle as the station target. Either way the unit shoots when there is something to shoot at |
@@ -885,7 +889,7 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H and M11-L are delivered; M11-C is next** - see the sections
+- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L and M11-C are delivered; M11-D is next** - see the sections
   at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
   remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
 - The temporary `F6-F11` debug harness remains until the last cleanup.
@@ -991,7 +995,7 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | M11-F | Order behaviour: ATTACK stops and holds while engaged, then resumes; the road toggle deleted, transport mode per order (O5, O1) | **delivered**, see the M11-F section at the top |
 | M11-G | Console layout: 3x4 grid with the contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL) and a hotkey badge (O2, O9) | **delivered**, see the M11-G section at the top |
 | M11-H | Advanced orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) | **delivered**, see the M11-H section at the top |
-| M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 13 | planned |
+| M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 13 | **delivered**, see the M11-C section at the top |
 | M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | planned |
 | M11-E | Flares: four types, synced flare events, map buttons, smoke + marker, teammate message/audio alert, `Space` jump to the last alert; acceptance pass and docs cleanup (O13, O11); protocol 14 | planned |
 | M11-J | Commander artillery ownership: suppress the base-game artillery AI for Commander-built artillery (O7) | planned, spike first |

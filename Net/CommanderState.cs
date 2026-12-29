@@ -245,6 +245,12 @@ internal struct CommanderOrderQueueEntry
 
     /// <summary>Area radius in metres for <see cref="CommanderOrderKind.FirePos"/>; 0 for a point order.</summary>
     internal float Radius;
+
+    /// <summary>
+    /// The hostile unit an "attack this unit" order names (M11-C, O6), 0 for a point order. The order follows that
+    /// unit instead of a fixed point and is consumed when it dies.
+    /// </summary>
+    internal uint TargetUnitId;
 }
 
 /// <summary>
@@ -261,7 +267,8 @@ internal sealed class CommanderState
     // 11: pending-destroy entries for the DISBAND/DEL grace period (M11-G) and the new order kinds (M11-H).
     // 12: those entries carry a Kind (disband drive or destroy grace) so the card can show CANCEL for both (M11-G),
     //     and the order kinds FAST ATTACK 5 and REVERSE 6 (M11-H).
-    internal const byte CurrentProtocol = 12;
+    // 13: queued orders carry the target unit id of an "attack this unit" order (M11-C).
+    internal const byte CurrentProtocol = 13;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -437,9 +444,10 @@ internal sealed class CommanderState
             CommanderOrderQueueEntry order = OrderQueues[i];
             if (order.UnitId == 0u
                 || !IsFinite(order.X) || !IsFinite(order.Y) || !IsFinite(order.Z)
-                || !IsFinite(order.Radius) || order.Radius < 0f)
+                || !IsFinite(order.Radius) || order.Radius < 0f
+                || (order.TargetUnitId != 0u && order.TargetUnitId == order.UnitId))
             {
-                reason = "an order-queue entry has no unit, a non-finite position or a bad radius";
+                reason = "an order-queue entry has no unit, a non-finite position, a bad radius or a bad target";
                 return false;
             }
         }

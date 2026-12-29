@@ -100,6 +100,94 @@ internal sealed class CommanderMoveService
     }
 
     /// <summary>
+    /// Right-click on an enemy (M11-C, O6): an "attack this unit" order for the commandable part of the selection.
+    /// The order names the unit on the wire (the target unit id) and the queue follows and engages it; Shift appends
+    /// behind the current orders like any other order.
+    /// </summary>
+    internal void TryIssueAttackUnitOrder(Unit? target)
+    {
+        if (target == null || target.disabled || selectionService.SelectedUnits.Count == 0)
+        {
+            return;
+        }
+
+        var unitIds = new List<uint>();
+        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
+        {
+            Unit unit = selectionService.SelectedUnits[i];
+            if (unit == null || unit.disabled || !CommanderGameAccess.ShouldAllowCommanderMove(unit) || unit is not GroundVehicle)
+            {
+                continue;
+            }
+
+            uint unitId = unit.persistentID.Id;
+            if (unitId != 0u && !unitIds.Contains(unitId))
+            {
+                unitIds.Add(unitId);
+            }
+        }
+
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        GlobalPosition point = target.transform.GlobalPosition();
+        CommanderStateService.RequestQueueOrder(
+            unitIds,
+            CommanderOrderKind.Attack,
+            point,
+            true,
+            point,
+            true,
+            CommanderSettings.AddToSelection.IsPressed(),
+            0f,
+            target.persistentID.Id);
+    }
+
+    /// <summary>
+    /// Right-click on the tactical map (M11-C, O10): the same move order the world click issues, from the point the
+    /// map cursor projects to. Both points are the same because a map pixel carries no ground/water split.
+    /// </summary>
+    internal void TryIssueMapMoveOrder(GlobalPosition point)
+    {
+        if (selectionService.SelectedUnits.Count == 0)
+        {
+            return;
+        }
+
+        var unitIds = new List<uint>();
+        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
+        {
+            Unit unit = selectionService.SelectedUnits[i];
+            if (unit == null || unit.disabled || !CommanderGameAccess.ShouldAllowCommanderMove(unit))
+            {
+                continue;
+            }
+
+            uint unitId = unit.persistentID.Id;
+            if (unitId != 0u && !unitIds.Contains(unitId))
+            {
+                unitIds.Add(unitId);
+            }
+        }
+
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        CommanderStateService.RequestQueueOrder(
+            unitIds,
+            CommanderOrderKind.Move,
+            point,
+            true,
+            point,
+            true,
+            CommanderSettings.AddToSelection.IsPressed());
+    }
+
+    /// <summary>
     /// Resolves the selection and a clicked point into one destination per unit: ships get the water point, ground
     /// vehicles the ground point, and both are spread into the configured formation. Shared by the queue service on
     /// the server, so a host and a client order the same way to the same places.

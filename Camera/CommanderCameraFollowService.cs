@@ -66,8 +66,22 @@ internal sealed class CommanderCameraFollowService
             return;
         }
 
+        FollowFocusedUnit();
+    }
+
+    /// <summary>
+    /// Starts following the focused selection if it is not already being followed (M11-C: the wheel over a unit
+    /// enters the follow camera without toggling it back off).
+    /// </summary>
+    internal void FollowFocusedUnit()
+    {
         Unit? selected = selectionService.FocusedSelection;
         if (selected == null || selected.disabled)
+        {
+            return;
+        }
+
+        if (Enabled && ReferenceEquals(target, selected))
         {
             return;
         }
