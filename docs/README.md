@@ -63,6 +63,7 @@ attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK
 the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered
 in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 **M13 is planned**: builder units recycle and remove wreckage for 20% of the wrecked unit's price (O44, D51).
+**M14 is planned**: holding Shift while placing a reinforcement point keeps that unit selected for rapid placement of several (O45, D52).
 
 | Document | Purpose |
 | --- | --- |

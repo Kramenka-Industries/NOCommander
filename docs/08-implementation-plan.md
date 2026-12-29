@@ -55,6 +55,7 @@ synced state model and its transport come first, because every later service is 
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
 | M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | planned | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
+| M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | planned | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -592,6 +593,37 @@ Acceptance (in game): select a CEV, right-click a vehicle wreck: it drives there
 wallet gains 20% of the wreck's price with a `salvage` feed line and log line; a second click on the same spot pays
 nothing; the obstacle is gone from the path afterwards; a new move order cancels the salvage; host and client agree.
 A base-game `WreckCollector` no longer sends a Commander builder off on its own.
+
+## M14 planned - rapid reinforcement placement (O45)
+
+The owner asked for a repeat placement: "holding shift while placing a reinforcement point keeps the current
+reinforcement selected and allows placing another one on a new point with a new click, this allows rapid placement of
+multiple reinforcements." Today the quick-reinforce target mode clears the picked unit on its first confirm, so every
+reinforcement needs a fresh pick in the panel.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Shift keeps the pick | `Core/CommanderReinforceService.cs` | in `TryConfirmFromScreen`, read `CommanderSettings.AddToSelection.IsPressed()` (the same Shift the order queue uses to append, D40): with Shift held the intent is sent as usual but `unitKey` is **kept** and `clickArmed` reset to `false`, so the mode stays armed for the next point and the same press can never place twice; without Shift the mode ends as it does now |
+| Ships too | same | a ship launch point follows the same rule - Shift keeps the ship picked so several ships can be launched on separate water points |
+| Ghost and hint text | `UI/CommanderReinforceMenu.cs`, `Core/CommanderReinforceService.cs` | the ghost reads `RMB send  ESC cancel  SHIFT keeps <unit>` (it currently says `RMB send  ESC cancel`) and the panel hint mentions Shift for repeat placement, so the repeat is discoverable |
+| Out of stock | `Core/CommanderReinforceService.cs`, `Core/CommanderDepotService.cs` | the server decides whether the reserve still has a unit (U17 queueing); when a kept pick has nothing left to dispense the refusal is shown in the status line and target mode ends rather than staying armed for a unit that no longer exists |
+
+Decisions and risks:
+
+- **Shift is the existing queue modifier** (D40, `AddToSelection` = LeftShift), so the repeat rule adds no new binding
+  and matches "Shift+right click queues" on console orders.
+- **A fresh click is still required per placement**: the confirm resets `clickArmed`, so holding the right button
+  cannot place several reinforcements on one press, and the click that picked the panel row still cannot confirm.
+- **ESC still cancels** the repeat mode (and any other order or closing the mode drops the kept pick).
+- **No protocol change**: this is client-side target-mode state only; the intents and the server dispense/launch
+  logic are unchanged.
+- **Risks to watch**: a kept pick must not survive a scene change or the reserve emptying; the ghost must keep
+  telling the player which unit is still armed after each placement.
+
+Acceptance (in game): open QUICK REINFORCE, pick a unit, hold Shift and right-click a point: the unit is dispensed
+and drives there, the ghost still shows that unit, a second Shift+right click sends another to a new point; releasing
+Shift and right-clicking ends the mode; ESC cancels at any time; the same works for a ship on water; reserve stock
+decrements per placement and an empty reserve ends the mode with the status message.
 
 ## M11-T..M11-W delivered - the artillery arc, the builder right-clicks and the mouse contract (O29-O32)
 

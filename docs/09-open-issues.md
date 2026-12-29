@@ -55,6 +55,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **OPEN** (plan M12-F) |
 | O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
 | O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **OPEN** (plan M13) |
+| O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **OPEN** (plan M14) |
 
 ---
 
@@ -984,6 +985,26 @@ Commander builders, and the schema update. The full plan is in
 
 ---
 
+## O45 - Rapid reinforcement placement (planned M14)
+
+**Owner request:** "holding shift while placing a reinforcement point keeps the current reinforcement selected and
+allows placing another one on a new point with a new click, this allows rapid placement of multiple reinforcements."
+
+**Expected:** with a reserve unit picked, Shift+right click places one reinforcement and keeps that unit armed, so
+the next Shift+right click on a new point places another; releasing Shift (or ESC) ends the mode.
+
+**Today:** `CommanderReinforceService.TryConfirmFromScreen` clears `unitKey` on the first confirm, so every
+reinforcement needs a fresh pick in `UI/CommanderReinforceMenu.cs`; the ghost reads `RMB send  ESC cancel` and the
+panel hint does not mention a repeat. Shift is already the queue modifier (`CommanderSettings.AddToSelection`), used
+by `CommanderOrderTargetService` for order queueing.
+
+**Work (M14):** keep the pick and reset `clickArmed` when Shift is held at confirm (ground and ship targets), update
+the ghost/hint text, end the mode when the reserve runs out, and document it in
+[ui/wargame-commands.md](ui/wargame-commands.md) and U16. Plan in
+[08-implementation-plan.md](08-implementation-plan.md#m14-planned---rapid-reinforcement-placement-o45).
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -1038,4 +1059,4 @@ M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P rev
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
 camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35, O36 fixed; O37-O43 planned as
 M12-C..M12-F) followed the play-tests after M11-J/M11-K. The builder wreckage recycling request (O44) is planned as
-M13.
+M13 and the rapid reinforcement placement request (O45) as M14.

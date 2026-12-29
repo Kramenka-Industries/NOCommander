@@ -36,6 +36,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D49 | Own factories are clickable, reinforcements travel by FAST ATTACK | A Commander-controlled factory (own or tasked) is selectable and marked so its `PAUSE` / `RESUME` switch is reachable; a unit dispensed by the reinforce menu is sent to its point with a FAST ATTACK order, a plain destination only as the fallback |
 | D50 | The mouse contract | Left selects, deselects and works the menus; right issues orders to units on the map; the middle button is camera only (drag rotates, double click resets to the birds-eye view) and never selects or opens a menu; the wheel scrolls, and with the tilt modifier tilts the camera - it never selects a unit. Builder right-clicks: a ruin rebuilds it, a damaged structure repairs it. Artillery lobs 45 degrees or more on ATTACK too |
 | D51 | Wreckage salvage | Builder units can recycle a wreck they are ordered to, removing it and returning 20% of the unit's price to the Commander |
+| D52 | Rapid reinforcement placement | Holding Shift while placing a reinforcement keeps the picked unit armed for the next point, so several reinforcements can be placed with successive right clicks |
 
 ## Decisions in detail
 
@@ -722,6 +723,24 @@ Consequences:
 - **Not a kill, not a cap event**: the destroyed unit already left the ownership registry; salvaging its wreck does
   not touch kill rewards, caps or score.
 - Planned as milestone **M13** (O44).
+
+### D52 - Shift keeps the reinforcement pick for rapid placement
+
+> "holding shift while placing a reinforcement point keeps the current reinforcement selected and allows placing
+> another one on a new point with a new click, this allows rapid placement of multiple reinforcements."
+
+Consequences:
+
+- **Shift is the repeat modifier on the reinforce pick**, reusing the existing queue modifier (D40,
+  `AddToSelection` = LeftShift): a Shift+right click sends the reinforcement (or launches the ship) and keeps the
+  same unit armed, so the next right click places another on a new point. Without Shift the target mode ends after one
+  placement, as before.
+- **Every placement still needs a fresh click** (the confirm disarms the press), ESC cancels at any time, and the
+  ghost keeps naming the armed unit.
+- **The reserve still decides**: each placement dispenses or launches one unit from the reserve, so an empty reserve
+  ends the mode with the server's refusal in the status line (U17).
+- **No new binding, no protocol change**: client-side target-mode state only.
+- Planned as milestone **M14** (O45).
 
 ## Deletion policy
 

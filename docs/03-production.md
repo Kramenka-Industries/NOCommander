@@ -207,6 +207,14 @@ way, nothing is paid.
   vehicle makes it leave a wreck plus a `BattlefieldGrid` obstacle after 5 s, which would block the depot. A
   recycle leaves nothing behind.
 
+### Quick reinforce repeat placement (planned M14, O45, D52)
+
+A reserve unit picked in the reinforce panel is placed with a right click; holding **Shift** at that click keeps the
+same unit armed so the next right click places another one on a new point - rapid placement of several reinforcements
+without re-opening the panel. Ships follow the same rule for their launch point. Each placement still dispenses or
+launches one unit from the reserve (U17: an empty reserve ends the mode with the server's refusal), and the keyboard
+path is client-side only - no protocol change.
+
 ### Wreckage salvage (planned M13, D51)
 
 Wreckage left by destroyed units can be recycled by a builder (CEV or jackknife): right-click a wreck with the

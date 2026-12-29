@@ -32,7 +32,7 @@ button follows from what the click means:
 | Pick mode | Armed by | Confirm | Cancel |
 |---|---|---|---|
 | Order target: ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE | the order's cell or hotkey on the console | **Right click** the ground point | ESC, or the same cell / hotkey again |
-| Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point | ESC |
+| Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point (hold **Shift** to keep the same unit armed and place another next, planned M14, O45) | ESC |
 | Trailer RELOCATE destination | the RELOCATE cell on a trailer | **Right click** the ground point | ESC |
 | Building placement ghost | a row in the build menu / `B` | **Left click** the ground point | ESC or right click |
 | Flare placement | a flare button under the map | **Left click** the map or the ground | ESC or right click |
@@ -103,6 +103,8 @@ Orders fall into two tiers.
 ### Queueing and other input
 
 - **Shift** while issuing an order queues it behind current orders (e.g., move → fire pos → move again); STOP clears the whole queue.
+- **Shift** while placing a reinforcement point (or ship launch point) keeps the picked unit armed, so a second right
+  click places another reinforcement on a new point (planned M14, O45).
 - **Order target**: pick the order on the console (cell or hotkey), then **right click** the point; Shift+right click
   queues it behind the current orders; ESC or the same cell/hotkey again takes the pick back (M12-A).
 - **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a builder), `C` RADAR ON/OFF (a radar unit),

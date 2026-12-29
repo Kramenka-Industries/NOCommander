@@ -249,6 +249,9 @@ reserve entry, ground vehicles and ships alike:
   ships target a water point (launch from the sea spawn point). The target ghost says whether ground or water is expected.
   Since M12-A (O35, D50) that second click is the **right** button - the target is an order to the dispensed unit.
 - **ESC cancels target mode** at any time (right click confirms it).
+- **Holding Shift at confirm keeps the picked unit armed** so successive right clicks place several reinforcements on
+  separate points without re-picking the row (planned M14, O45, D52). Without Shift the mode ends after one
+  placement; ESC or an empty reserve ends it either way.
 - **Ships live in the reserve too.** The reinforce panel lists ships from the naval reserve alongside ground
   vehicles, and its ship rows launch through the same target flow; the separate Naval Reserve panel remains for
   fleet launch management.
