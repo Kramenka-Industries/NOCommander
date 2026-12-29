@@ -787,7 +787,7 @@ Consequences:
 - **As built (M15):** `CommanderUnitClassCatalog` reads `BepInEx/config/NuclearOptionCommander.classes.yml`
   (defaults written when missing, reload on timestamp change, unmatched entries logged); `CanHaul` matches a tractor
   to a trailer and a flatbed to a container; `CommanderPairedSpawnService` pairs a spawned payload with its hauler
-  (owned, uncharged) and starts a carry job to the dispense destination or clear of the apron; the relocation job
+  (owned, uncharged) and starts a carry job to the dispense destination when a reinforcement point was clicked;
   gained an optional destination and a `Carried` stage behind the `LOAD` / `UNLOAD` contextual cell. No protocol
   change. **Revision after the play-test:** a paired spawn puts the payload on its hauler at once (towed / carried
   from the moment it exists, not after a load cycle on the apron), the hauler definition falls back to every loaded
@@ -797,7 +797,7 @@ Consequences:
   the payload down), the payload is set down **behind** the hauler at body-length separation (never intersecting it)
   and a plain dispense drives the pair along the depot's exit rail (the old direction could point into water and lose
   the payload). **Revised in M17 (D56, O51):** the payload is no longer despawned while carried; it stays visibly
-  attached behind the tractor / on the flatbed, and `LOAD` / `UNLOAD` are queueable orders with synced indicators.
+  attached behind the tractor / on the flatbed, and `LOAD` / `UNLOAD` are queueable orders with a unit-card status note.
 
 ### D54 - REVERSE is a real backing drive
 
@@ -835,10 +835,11 @@ Consequences (M17, O51):
   runs the same placement from the synced carry entry.
 - **The carried state is synced** (`CommanderState.Carries`, protocol 17): hauler id, payload id, mode
   (trailer/container), stage (approaching/loading/carried/unloading), progress and the payload's display name. The
-  unit card's `TRANSPORT` line and the command-card progress bar read it, so a client sees the same `LOADING` /
-  `UNLOADING` / `TOWING` / `CARRYING <name>` note as the host. No 3D label is drawn over the hauler: the visible
-  attached payload itself is the world indication. This also covers "container invisible with no indication": the
-  container is rendered on the flatbed and named on the card.
+  unit card's `TRANSPORT` line reads it, so a client sees the same `LOADING` / `UNLOADING` / `TOWING` /
+  `CARRYING <name>` note as the host; the command-card cell keeps only the `LOAD` / `UNLOAD` command and a progress
+  bar while handling. No 3D label is drawn over the hauler: the visible attached payload itself is the world
+  indication. This also covers "container invisible with no indication": the container is rendered on the flatbed
+  and named on the card.
 - **`LOAD` and `UNLOAD` are order-queue kinds** (`CommanderOrderKind.Load` / `Unload`), not contextual side
   actions. `LOAD` names the payload in `TargetUnitId`; out of reach it drives on the road network (fast move) and
   attaches after a 10 s handling step. `UNLOAD` drives the hauler past the clicked drop point by the body
@@ -847,6 +848,9 @@ Consequences (M17, O51):
 - **Direct input**: right-clicking a matching trailer/container with an empty tractor/flatbed selected issues a
   `LOAD` order (Shift queues it); the ninth order-grid cell is `LOAD`/`UNLOAD` (`L`) and opens the same right-click
   target pick as every other console order.
+- **Reinforcement point vs plain dispense**: a paired spawn with a reinforcement target keeps the automatic
+  `UNLOAD` to that point; a depot dispense with no target stays loaded and idle (M17 revision, owner request: no
+  automatic unload that would litter the vehicle depot apron).
 - **The payload is never despawned**: the old destroy-on-load / respawn-on-unload path (which lost ammo/ownership
   and hid the payload) is gone; the attached object keeps its identity, ammo, radar and paid price.
 - **No spin in place**: a spawned or unloading hauler is held with the base game's own `SetHoldPosition(true)` /

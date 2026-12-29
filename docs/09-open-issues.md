@@ -1329,10 +1329,11 @@ fix that too."
   target pick as the other console orders; a loaded hauler's `UNLOAD` takes a terrain drop point, drives clear past
   it by the body separation, runs the 10 s unload and leaves the payload on the clicked spot. Shift+right click
   appends both to the queue. `RELOCATE` now queues `LOAD` + `UNLOAD`; paired spawns attach immediately and queue
-  `UNLOAD` to the destination.
-- **Indicators**: the attached payload is visible in the world (no 3D label over the hauler); synced
-  `CommanderState.Carries` drives a `TRANSPORT` line on the unit card (`LOADING 42%`, `TOWING name`, `CARRYING
-  name`, `UNLOADING 42%`) and a progress bar on the command-card cell.
+  `UNLOAD` only to a reinforcement target (a plain depot dispense stays loaded and idle).
+- **Indicators**: the attached payload is visible in the world (no 3D label over the hauler, no loading/unloading
+  stage text anywhere else); synced `CommanderState.Carries` drives a `TRANSPORT` line on the unit card
+  (`LOADING 42%`, `TOWING name`, `CARRYING name`, `UNLOADING 42%`), while the command-card cell keeps only `LOAD` /
+  `UNLOAD` with a progress bar while handling.
 - **Spin fix**: a spawned hauler is no longer created held; load/unload hold uses `SetHoldPosition(true)` /
   `StopImmediately` and never sends the hauler a destination equal to its own position; driving explicitly releases
   hold before the destination is written.

@@ -228,9 +228,10 @@ containers:
 
 - A **tractor** (`HLT-T` / `Truck2-T`) pulls a listed trailer; a **flatbed** (`HLT-L` / `Truck2-L`) loads and carries
   a listed container. Each hauler only accepts its own class, and an unlisted vehicle is refused with the reason.
-- A payload **spawns with its hauler**: a listed trailer arrives with a tractor, a listed container with a flatbed,
-  and the pair leaves the depot apron to the dispense destination so the spawn point stays free. The hauler is
-  Commander-owned and uncharged (only the payload is paid for and held in the reserve).
+- A payload **spawns with its hauler**: a listed trailer arrives with a tractor, a listed container with a flatbed.
+  A quick reinforcement to a clicked point queues an automatic `UNLOAD` there; a plain depot dispense has no target
+  point and the pair stays loaded and idle (no automatic unloading, so the apron is not littered with dropped
+  payloads). The hauler is Commander-owned and uncharged (only the payload is paid for and held in the reserve).
 - **The payload stays visible while transported (M17, O51):** a trailer is placed on the ground behind the tractor
   by the two bodies' local renderer bounds plus a 2 m gap, and a container sits on top of the flatbed's deck. The
   payload's colliders are temporarily disabled and its rigidbody frozen (`isKinematic`, no gravity) while attached, so
@@ -248,9 +249,10 @@ containers:
     queues `LOAD` + `UNLOAD` at the clicked point.
 - **Indicators:** the attached payload itself is the in-world indication (no 3D label is drawn over the hauler): a
   trailer behind the tractor, a container on the flatbed. The unit card carries a `TRANSPORT` line (`LOADING <name>
-  42%`, `UNLOADING <name> 42%`, `TOWING <name>` or `CARRYING <name>`) and the command-card cell shows the handling
-  progress bar. The carries are synced (hauler id, payload id, mode, stage, progress, payload name) so host and
-  clients show the same state and render the same attached payload.
+  42%`, `UNLOADING <name> 42%`, `TOWING <name>` or `CARRYING <name>`); the command-card cell keeps only the `LOAD` /
+  `UNLOAD` command and a progress bar while handling (no loading/unloading stage text anywhere else). The carries are
+  synced (hauler id, payload id, mode, stage, progress, payload name) so host and clients show the same state and
+  render the same attached payload.
 - **Spinning fix:** a newly spawned or unloading tractor/flatbed is stopped with the base game's own hold/stop call
   and is never sent a destination equal to its own position; a driving hauler is explicitly released from hold before
   its destination is written.

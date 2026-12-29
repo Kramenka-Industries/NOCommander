@@ -734,7 +734,7 @@ internal sealed class CommanderCommandCard
             if (carry.Stage == (byte)CommanderCarryStage.Approaching)
             {
                 Add(
-                    "TO LOAD",
+                    "LOAD",
                     string.Empty,
                     $"Fast-moving to the {carry.PayloadName}. The 10 s load starts when the hauler arrives.",
                     null,
@@ -744,27 +744,25 @@ internal sealed class CommanderCommandCard
 
             if (carry.Stage == (byte)CommanderCarryStage.Loading)
             {
-                float progress = Mathf.Clamp01(carry.Progress);
                 Add(
-                    $"LOADING {progress:P0}",
+                    "LOAD",
                     string.Empty,
                     $"Loading the {carry.PayloadName} (10 seconds). The order continues when it is attached.",
                     null,
                     enabled: false,
-                    progress: progress);
+                    progress: Mathf.Clamp01(carry.Progress));
                 return;
             }
 
             if (carry.Stage == (byte)CommanderCarryStage.Unloading)
             {
-                float progress = Mathf.Clamp01(carry.Progress);
                 Add(
-                    $"UNLOADING {progress:P0}",
+                    "UNLOAD",
                     string.Empty,
                     $"Setting the {carry.PayloadName} down (10 seconds).",
                     null,
                     enabled: false,
-                    progress: progress);
+                    progress: Mathf.Clamp01(carry.Progress));
                 return;
             }
 

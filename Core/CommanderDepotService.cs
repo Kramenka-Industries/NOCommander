@@ -412,9 +412,9 @@ internal static class CommanderDepotService
                     request.WarheadSource.RemoveWarheads(Mathf.Min(available, request.Warheads));
                 }
 
-                // Paired spawn (M15, D53): a trailer or container arrives already on its hauler (towed / carried),
-                // and the hauler is the one that drives the pair to the destination (or clear of the apron) - so the
-                // payload must not get an order of its own, it is not in the world until it is unloaded.
+                // Paired spawn (M15, D53): a trailer or container arrives already on its hauler (towed / carried).
+                // A quick reinforcement queues an UNLOAD to the destination; a plain dispense stays loaded and idle,
+                // and the payload gets no order of its own.
                 bool paired = CommanderPairedSpawnService.TryPairSpawnedUnit(
                     request.Hq,
                     spawned,

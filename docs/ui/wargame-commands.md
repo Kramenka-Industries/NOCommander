@@ -129,15 +129,14 @@ Orders fall into two tiers.
   DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
 - **The ninth grid cell carries the hauler command** (M17, O51): on a selected tractor/flatbed it reads `LOAD` while
   empty and `UNLOAD` while carrying, uses the same right-click target pick as the other console orders and is
-  Shift-queueable; while the 10 s load/unload runs it shows `LOADING 42%` / `UNLOADING 42%` with a progress bar.
-  The unit card shows the transport note on a `TRANSPORT` line (`LOADING <name> 42%`, `TOWING <name>`,
-  `CARRYING <name>` or `UNLOADING <name> 42%`); no 3D label is drawn over the hauler, the attached payload itself
-  is the world indication.
+  Shift-queueable; while the 10 s load/unload runs the cell keeps its `LOAD` / `UNLOAD` label and a progress bar
+  (no stage text). The unit card shows the transport note on a `TRANSPORT` line (`LOADING <name> 42%`, `TOWING
+  <name>`, `CARRYING <name>` or `UNLOADING <name> 42%`); no 3D label is drawn over the hauler, the attached payload
+  itself is the world indication.
 - **Payload classes** (M15/M17, O48/O51): a tractor handles a listed trailer and a flatbed a listed container; the
   lists are the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A
-  payload dispensed from a depot arrives **already attached** to its hauler (which spawns in front of the depot
-  without spinning and drives it along the exit rail or to the clicked point, then unloads it on the spot, or stays
-  loaded for the player's `UNLOAD`). The payload stays visible while transported - a trailer behind the tractor, a
+  payload dispensed from a depot arrives **already attached** to its hauler and stays loaded and idle (no automatic
+  unloading); a quick reinforcement to a clicked point drives the pair there and unloads automatically. The payload stays visible while transported - a trailer behind the tractor, a
   container on the flatbed - and is frozen/collisionless while attached so it never intersects the hauler or gets
   flung. `RELOCATE` on a payload queues `LOAD` + `UNLOAD` with the nearest idle hauler of the matching class from
   anywhere on the map.

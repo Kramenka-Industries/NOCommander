@@ -10,9 +10,9 @@ namespace NuclearOptionCommander;
 /// <para>Pairing happens at spawn, not at production: the factory still produces the payload alone into the reserve
 /// (one entry, one price), and when the payload is dispensed at a depot a hauler of the matching class is spawned
 /// with it - a tractor for a trailer-like unit, a flatbed for a container-like unit. The payload is put **on the
-/// hauler at once** (already towed / already carried, M17/O51: it stays visibly attached and frozen, and an UNLOAD
-/// order drives the pair to the dispense destination or clear of the apron and sets it down), so the spawn point is
-/// free for the next dispense.</para>
+/// hauler at once** (already towed / already carried, M17/O51: it stays visibly attached and frozen). A quick
+/// reinforcement carries an UNLOAD order to the clicked point; a plain depot dispense has no destination and stays
+/// loaded and idle, so dispensed pairs never drop payloads on the apron.</para>
 ///
 /// <para>The hauler definition comes from the faction's own vehicle roster first and falls back to every vehicle
 /// definition loaded in the mission: a mission whose faction convoy list carries no tractor (or flatbed) must still
@@ -33,13 +33,6 @@ internal static class CommanderPairedSpawnService
 
     /// <summary>At least this far beyond the payload along the depot's exit rail, so the two never overlap.</summary>
     private const float HaulerBeyondPayloadMeters = 12f;
-
-    /// <summary>
-    /// How far along the depot's exit rail the pair is driven when no destination was given: well past the 25 m the
-    /// depot ejects to, and past the staging point the hauler stops at (destination - 18 m), so the payload can be
-    /// set down behind the hauler without ending up inside the depot.
-    /// </summary>
-    private const float ClearApronDistanceMeters = 90f;
 
     private static readonly List<VehicleDefinition> fleetScratch = new();
     private static VehicleDefinition[] allDefinitionsScratch = null!;
@@ -125,7 +118,6 @@ internal static class CommanderPairedSpawnService
         // Uncharged: the payload's price is the one that was paid.
         CommanderOwnershipService.Register(hq, hauler, 0f);
 
-        GlobalPosition carryDestination = destination ?? ComputeClearApronPoint(depot, payloadPosition);
         CommanderMobileEmplacementService? emplacement = CommanderMobileEmplacementService.Instance;
         if (emplacement == null || !emplacement.AttachPayloadNow(payloadVehicle, hauler))
         {
@@ -134,29 +126,34 @@ internal static class CommanderPairedSpawnService
             return false;
         }
 
-        // The payload is attached from the moment it exists and an UNLOAD order drives the pair off the apron and
-        // sets it down at the destination behind the depot's exit rail (M17, O51).
-        uint haulerId = hauler.persistentID.Id;
-        if (!CommanderOrderQueueService.TryQueueOrders(
-                hq,
-                new[] { haulerId },
-                CommanderOrderKind.Unload,
-                carryDestination,
-                hasGroundDestination: true,
-                default,
-                hasWaterDestination: false,
-                0f,
-                append: false,
-                0u,
-                out string queueError))
+        // A reinforcement target point keeps the old behaviour: an UNLOAD order drives the pair there and sets the
+        // payload down. A plain depot dispense has no destination and stays loaded and idle, so the pair never
+        // floods the apron with unloaded payloads (M17 revision, O51).
+        if (destination.HasValue)
         {
-            CommanderPlugin.Log.LogWarning(
-                $"Commander paired spawn: the unload order for {CommanderGameAccess.GetUnitLabel(payload)} could not be queued ({queueError}); it stays loaded on the hauler.");
+            uint haulerId = hauler.persistentID.Id;
+            if (!CommanderOrderQueueService.TryQueueOrders(
+                    hq,
+                    new[] { haulerId },
+                    CommanderOrderKind.Unload,
+                    destination.Value,
+                    hasGroundDestination: true,
+                    default,
+                    hasWaterDestination: false,
+                    0f,
+                    append: false,
+                    0u,
+                    out string queueError))
+            {
+                CommanderPlugin.Log.LogWarning(
+                    $"Commander paired spawn: the unload order for {CommanderGameAccess.GetUnitLabel(payload)} could not be queued ({queueError}); it stays loaded on the hauler.");
+            }
         }
 
         CommanderPlugin.Log.LogInfo(
-            $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} spawned on the "
-            + $"{CommanderGameAccess.GetUnitLabel(hauler)} and carried to the destination.");
+            destination.HasValue
+                ? $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} spawned on the {CommanderGameAccess.GetUnitLabel(hauler)} and sent to the reinforcement point."
+                : $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} spawned on the {CommanderGameAccess.GetUnitLabel(hauler)} and stays loaded.");
         return true;
     }
 
@@ -185,44 +182,6 @@ internal static class CommanderPairedSpawnService
         Vector3 side = Quaternion.Euler(0f, 0f, 0f) * Vector3.right;
         localPosition = payloadPosition + side * HaulerDepotFrontMeters;
         rotation = Quaternion.Euler(0f, 0f, 0f);
-    }
-
-    /// <summary>
-    /// The carry destination of a plain dispense (no reinforce point was clicked): <see cref="ClearApronDistanceMeters"/>
-    /// further out along the depot's own exit rail, which is the apron the game itself drives vehicles onto and is
-    /// guaranteed drivable ground. The old "away from the map centre" direction could point into the sea or a
-    /// hillside - the hauler then never arrived and the payload, removed while carried, was lost (owner report after
-    /// the M15 play-test: the SLMMR-A3 SAM container never came back out of the carry).
-    /// </summary>
-    private static GlobalPosition ComputeClearApronPoint(VehicleDepot? depot, Vector3 payloadPosition)
-    {
-        Transform? spawnTransform = depot != null ? CommanderGameAccess.GetDepotSpawnTransform(depot) : null;
-        if (spawnTransform != null)
-        {
-            Vector3 forward = spawnTransform.forward;
-            forward.y = 0f;
-            if (forward.sqrMagnitude > 0.01f)
-            {
-                forward.Normalize();
-                float payloadAhead = Vector3.Dot(payloadPosition - spawnTransform.position, forward);
-                float ahead = Mathf.Max(ClearApronDistanceMeters, payloadAhead + ClearApronDistanceMeters);
-                Vector3 railPoint = spawnTransform.position + forward * ahead;
-                if (!WaterManager.IsUnderWater(railPoint, out _))
-                {
-                    return railPoint.ToGlobalPosition();
-                }
-            }
-        }
-
-        // No depot transform (a starting force spawned elsewhere): step outward from the map centre.
-        Vector3 outward = -payloadPosition;
-        outward.y = 0f;
-        if (outward.sqrMagnitude < 1f)
-        {
-            outward = Vector3.right;
-        }
-
-        return (payloadPosition + outward.normalized * ClearApronDistanceMeters).ToGlobalPosition();
     }
 
     /// <summary>

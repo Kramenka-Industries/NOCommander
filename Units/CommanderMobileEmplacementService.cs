@@ -421,7 +421,6 @@ internal sealed class CommanderMobileEmplacementService
         record.StageStartedAt = Time.unscaledTime;
         record.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
         HoldHauler(hauler);
-        SetStatus($"{CommanderGameAccess.GetUnitLabel(hauler)} is loading the {CommanderGameAccess.GetUnitLabel(payload)}.");
         PushCarriesToState();
         return true;
     }
@@ -439,7 +438,6 @@ internal sealed class CommanderMobileEmplacementService
         record.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
         record.UnloadSpot = destination;
         HoldHauler(hauler);
-        SetStatus($"{CommanderGameAccess.GetUnitLabel(hauler)} is unloading the {CommanderGameAccess.GetUnitLabel(record.Payload)}.");
         PushCarriesToState();
         return true;
     }
@@ -501,7 +499,6 @@ internal sealed class CommanderMobileEmplacementService
         {
             record.Stage = CommanderCarryStage.Carried;
             record.StageCompleteAt = 0f;
-            SetStatus($"{CommanderGameAccess.GetUnitLabel(record.Hauler)} stops unloading; the payload stays loaded.");
             PushCarriesToState();
         }
     }
@@ -823,8 +820,6 @@ internal sealed class CommanderMobileEmplacementService
         record.StageStartedAt = Time.unscaledTime;
         record.StageCompleteAt = 0f;
         HoldPayload(record.Payload);
-        Instance?.SetStatus(
-            $"{CommanderGameAccess.GetUnitLabel(record.Hauler)} loaded the {CommanderGameAccess.GetUnitLabel(record.Payload)}.");
     }
 
     private static void CompleteUnloading(CarryRecord record)
@@ -834,8 +829,6 @@ internal sealed class CommanderMobileEmplacementService
         Quaternion rotation = Quaternion.Euler(0f, hauler != null ? hauler.transform.eulerAngles.y : 0f, 0f);
         Instance?.PlaceAndRelease(payload, ResolveGroundPayloadPosition(payload, record.UnloadSpot), rotation);
         Instance?.RemoveRecord(record);
-        Instance?.SetStatus(
-            $"{CommanderGameAccess.GetUnitLabel(payload)} set down by the {CommanderGameAccess.GetUnitLabel(hauler)}.");
     }
 
     private void PlaceAndRelease(GroundVehicle payload, Vector3 position, Quaternion rotation)
