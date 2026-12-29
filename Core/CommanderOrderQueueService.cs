@@ -131,11 +131,9 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
-            if (CommanderBuildOrderService.IsBuilderAssigned(unit))
-            {
-                // A builder on a site keeps that order; a queued order would fight it (O14, M11-L).
-                continue;
-            }
+            // A builder on a build order takes the player's order instead (M11-L, O14): the assignment is released
+            // and the site goes back to the waiting list for the closest free builder, nothing refunded (U17).
+            CommanderBuildOrderService.ReleaseBuilderForUnit(unitId);
 
             // A unit driving to a depot to be disbanded takes any new order instead: the drive is cancelled and the
             // order proceeds (owner report after M11-G). The destination written below replaces the gate point, so
@@ -219,9 +217,11 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
-            // STOP is a command like any other: it cancels a pending destruction and a disband drive (M11-G, D41).
+            // STOP is a command like any other: it cancels a pending destruction, a disband drive (M11-G, D41) and
+            // a build assignment (M11-L, O14).
             CommanderDisbandService.CancelDestroy(unitId);
             CommanderDisbandService.CancelDisband(unitId);
+            CommanderBuildOrderService.ReleaseBuilderForUnit(unitId, holdForPlayer: true);
 
             if (queues.Remove(unitId))
             {
@@ -672,6 +672,15 @@ internal static class CommanderOrderQueueService
         {
             ClearTransportMode(unit);
         }
+    }
+
+    /// <summary>
+    /// True when this unit is executing a Commander order. The builder pick reads it so an automatic assignment
+    /// never takes a unit off a player order (M11-L, O14).
+    /// </summary>
+    internal static bool HasOrders(uint unitId)
+    {
+        return unitId != 0u && queues.TryGetValue(unitId, out UnitQueue? queue) && queue.Orders.Count > 0;
     }
 
     /// <summary>Drops a unit's queue outright, without a snapshot: the unit is gone (destroyed, M11-G).</summary>

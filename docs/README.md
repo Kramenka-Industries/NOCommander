@@ -26,7 +26,9 @@ toggle is gone. **M11-G is delivered**: the command card is 3 wide by 4 tall wit
 ON/OFF, one merged DISBAND/DEL cell that disbands on a click and destroys after a 5 s grace on a double click) and
 hotkeys drawn in corner badges. **M11-H is delivered**: FAST ATTACK `R` (road travel + stop-and-engage) and
 REVERSE `G` (a retreat point - the base game has no reverse steering, documented), so the whole console order set is
-in. **Next**: M11-L (a player order releases a builder from its build order), then the M11-C/D/E/J/K slices. Owner reports collected after M11-B (the road button, the second
+in. **M11-L is delivered**: a player order takes a builder off its build order (the site waits for another
+builder, nothing refunded) and a builder that never reaches its site is released after a timeout. **Next**: M11-C
+(mouse targeting and the camera contract), then M11-D/E/J/K. Owner reports collected after M11-B (the road button, the second
 command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
 cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
 flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions

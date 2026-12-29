@@ -85,6 +85,10 @@ internal static class CommanderSettings
     // default, so a prefab that overrides it differs from it.
     internal static float BuilderReferenceRepairRate { get => Get("Balance.Construction", "BuilderReferenceRepairRate", 5f); set => Set("Balance.Construction", "BuilderReferenceRepairRate", value); }
 
+    // How long an assigned builder may take to reach its site before the order releases it for another builder
+    // (M11-L, O14: a builder stuck on terrain must not pin a paid order). 0 or less disables the timeout.
+    internal static float BuilderTravelTimeoutSeconds { get => Get("Balance.Construction", "BuilderTravelTimeoutSeconds", 240f); set => Set("Balance.Construction", "BuilderTravelTimeoutSeconds", value); }
+
     // Disband (D16): a unit driven back to a depot is recycled for this share of the price paid for it.
     internal static float DisbandRefundPercent { get => Get("Balance.Caps", "DisbandRefundPercent", 0.5f); set => Set("Balance.Caps", "DisbandRefundPercent", value); }
 
@@ -153,6 +157,7 @@ internal static class CommanderSettings
         _ = MinimumConstructionSeconds;
         _ = BuilderAssignRangeMeters;
         _ = BuilderReferenceRepairRate;
+        _ = BuilderTravelTimeoutSeconds;
         _ = DisbandRefundPercent;
         _ = ReserveCap;
         _ = ActiveUnitCap;

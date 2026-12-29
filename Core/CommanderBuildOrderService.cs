@@ -28,6 +28,13 @@ internal static class CommanderBuildOrderService
     /// <summary>How often the move order is re-issued so a drifted builder comes back.</summary>
     private const float ReissueIntervalSeconds = 4f;
 
+    /// <summary>
+    /// How long a builder that the player stopped (STOP) is left alone before the automatic pick may send it to a
+    /// site again (M11-L): without this, STOP would release the assignment and the next tick would hand the unit
+    /// straight back, which would make the command useless on a builder.
+    /// </summary>
+    private const float PlayerHoldSeconds = 20f;
+
     private sealed class Pending
     {
         internal uint OrderId;
@@ -46,6 +53,9 @@ internal static class CommanderBuildOrderService
 
         /// <summary>Set once the player has been told this order is waiting for a builder in range.</summary>
         internal bool WaitingNotified;
+
+        /// <summary>When the current builder was assigned, so a builder that never arrives can be released (M11-L).</summary>
+        internal float BuilderAssignedAt;
     }
 
     /// <summary>One measured order/builder gap, so the waiting orders can be matched closest-first (M9).</summary>
@@ -61,6 +71,7 @@ internal static class CommanderBuildOrderService
     private static readonly List<Unit> freeBuilderScratch = new();
     private static readonly List<BuilderPair> buildPairsScratch = new();
     private static readonly List<FactionHQ> handledHqsScratch = new();
+    private static readonly Dictionary<uint, float> playerHoldUntil = new();
     private static float nextTickAt;
     private static uint nextOrderId = 1u;
     private static float statusUntil;
@@ -108,9 +119,10 @@ internal static class CommanderBuildOrderService
     }
 
     /// <summary>
-    /// True when the builder may be picked up for a build order: he is not tasked to another pending order and has
-    /// no repair job in hand. A builder finishing his build or idling after a drive is available again; a builder
-    /// the player manually sent to a site stays pinned to it until that build finishes.
+    /// True when the builder may be picked up for a build order: he is not tasked to another pending order, has no
+    /// repair job in hand and is not executing an order the player gave him (M11-L: a builder these auto-picks take
+    /// off a player order would fight the player - O14). A builder finishing his build or idling after a drive is
+    /// available again.
     /// </summary>
     internal static bool IsBuilderAvailable(Unit? builder, uint exceptOrderId = 0u)
     {
@@ -118,7 +130,26 @@ internal static class CommanderBuildOrderService
             && !builder.disabled
             && CommanderConstructionService.IsBuilder(builder)
             && !IsBuilderAssigned(builder, exceptOrderId)
-            && !CommanderRepairPatches.IsRepairingOrder(builder);
+            && !CommanderRepairPatches.IsRepairingOrder(builder)
+            && !CommanderOrderQueueService.HasOrders(builder.persistentID.Id)
+            && !IsPlayerHeld(builder.persistentID.Id);
+    }
+
+    /// <summary>True while a builder the player stopped is left out of the automatic pick (M11-L).</summary>
+    private static bool IsPlayerHeld(uint builderId)
+    {
+        if (!playerHoldUntil.TryGetValue(builderId, out float until))
+        {
+            return false;
+        }
+
+        if (Time.unscaledTime < until)
+        {
+            return true;
+        }
+
+        playerHoldUntil.Remove(builderId);
+        return false;
     }
 
     /// <summary>Number of pending build orders visible to the local player (from the synced state).</summary>
@@ -250,6 +281,7 @@ internal static class CommanderBuildOrderService
             Yaw = yaw,
             Cost = cost,
             BuilderId = builder != null ? builder.persistentID.Id : 0u,
+            BuilderAssignedAt = builder != null ? Time.unscaledTime : 0f,
             NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds,
             StartedAt = Time.unscaledTime,
             BuildDuration = CommanderConstructionService.GetBuildSeconds(cost),
@@ -347,12 +379,14 @@ internal static class CommanderBuildOrderService
                     if (!ReferenceEquals(other, order) && ReferenceEquals(other.Hq, hq) && other.BuilderId == builder.persistentID.Id)
                     {
                         other.BuilderId = 0u;
+                        other.BuilderAssignedAt = 0f;
                         other.Constructing = false;
                     }
                 }
             }
 
             order.BuilderId = builder.persistentID.Id;
+            order.BuilderAssignedAt = Time.unscaledTime;
             order.WaitingNotified = false;
             order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
             IssueMove(builder, order);
@@ -364,6 +398,68 @@ internal static class CommanderBuildOrderService
 
         error = "That build order is no longer pending.";
         return false;
+    }
+
+    /// <summary>
+    /// Server: hand a pending order back to the waiting list - no builder, no construction in progress, the money
+    /// stays spent (U17). Called when the player gives that builder another order (M11-L, O14: the owner's builder
+    /// stuck on terrain could not be pulled off a build) or when it times out on the way.
+    /// </summary>
+    private static bool ReleaseBuilder(Pending order)
+    {
+        if (order.BuilderId == 0u)
+        {
+            return false;
+        }
+
+        order.BuilderId = 0u;
+        order.BuilderAssignedAt = 0f;
+        order.Constructing = false;
+        order.WaitingNotified = false;
+        order.NextReissueAt = 0f;
+        return true;
+    }
+
+    /// <summary>
+    /// Server: release whatever build order this unit is assigned to, so a player order can take it over. The site
+    /// re-enters the waiting list and the next tick's assignment pass picks the closest free builder - which may be
+    /// this one again once the player's order is done, and that is fine. Returns true when an order was released.
+    /// </summary>
+    internal static bool ReleaseBuilderForUnit(uint unitId, bool holdForPlayer = false)
+    {
+        if (unitId == 0u)
+        {
+            return false;
+        }
+
+        bool released = false;
+        for (int i = 0; i < pending.Count; i++)
+        {
+            Pending order = pending[i];
+            if (order.BuilderId != unitId || !ReleaseBuilder(order))
+            {
+                continue;
+            }
+
+            released = true;
+            SyncState(order.Hq);
+            string label = CommanderFactoryCatalog.GetBuildingLabel(order.BuildingKey);
+            SetStatus($"{label} is waiting for a free builder.");
+        }
+
+        if (holdForPlayer)
+        {
+            // STOP: keep the automatic pick off this unit for a while, or the next tick would hand it straight back.
+            playerHoldUntil[unitId] = Time.unscaledTime + PlayerHoldSeconds;
+        }
+
+        if (released && new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null && !unit.disabled)
+        {
+            // The released builder was holding at a site; it is the player's unit again.
+            CommanderGameAccess.SetUnitHoldPosition(unit, false);
+        }
+
+        return released;
     }
 
     /// <summary>
@@ -397,7 +493,9 @@ internal static class CommanderBuildOrderService
                 if (order.BuilderId != 0u)
                 {
                     order.BuilderId = 0u;
+                    order.BuilderAssignedAt = 0f;
                     order.Constructing = false;
+                    SyncState(order.Hq);
                 }
 
                 continue;
@@ -449,6 +547,18 @@ internal static class CommanderBuildOrderService
             {
                 IssueMove(builder, order);
                 order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
+                continue;
+            }
+
+            // Stuck-builder timeout (M11-L, O14): a builder that has not reached the site in this long is released
+            // and the paid order goes back to the waiting list for another free builder. Nothing is refunded (U17)
+            // and the site is never dropped - the owner report was a builder pinned for the rest of the match.
+            float travelTimeout = CommanderSettings.BuilderTravelTimeoutSeconds;
+            if (travelTimeout > 0f && Time.unscaledTime - order.BuilderAssignedAt > travelTimeout)
+            {
+                SetStatus($"{CommanderGameAccess.GetUnitLabel(builder)} did not reach the site in {travelTimeout:0} s; the build is waiting for another builder.");
+                ReleaseBuilder(order);
+                SyncState(order.Hq);
                 continue;
             }
 
@@ -537,6 +647,7 @@ internal static class CommanderBuildOrderService
             }
 
             pair.Order.BuilderId = pair.Builder.persistentID.Id;
+            pair.Order.BuilderAssignedAt = Time.unscaledTime;
             pair.Order.WaitingNotified = false;
             pair.Order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
             IssueMove(pair.Builder, pair.Order);
@@ -570,6 +681,7 @@ internal static class CommanderBuildOrderService
     internal static void ResetSession()
     {
         pending.Clear();
+        playerHoldUntil.Clear();
         nextOrderId = 1u;
         nextTickAt = 0f;
         statusUntil = 0f;

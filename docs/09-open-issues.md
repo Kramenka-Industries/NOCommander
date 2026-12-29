@@ -24,7 +24,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** - M11-C, the `Space` jump in M11-E |
 | O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** - M11-D |
 | O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** - M11-E |
-| O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **OPEN** - M11-L |
+| O14 | A builder that is assigned to a build order refuses every player order: one stuck on terrain could never be pulled off (the build order owns it forever) | order queue, build orders | **FIXED** (M11-L) |
 
 ---
 
@@ -400,6 +400,14 @@ the order each tick; the release has to happen through one function both sides c
 with `BUILD HERE` stays on that site) is unchanged - this is about the *player giving that unit a different order*,
 not about reassigning the site.
 
+**Fixed in M11-L:** `TryQueueOrders` releases the assignment (`ReleaseBuilderForUnit`) instead of skipping the unit,
+so any order takes the builder off the site; STOP releases the same way but pins the unit out of the automatic pick
+for 20 s (`PlayerHoldSeconds`) so the next tick does not hand it straight back; `IsBuilderAvailable` also refuses a
+builder that is executing a player order (`CommanderOrderQueueService.HasOrders`), so the assignment pass never
+takes it back mid-order; and a builder that has not reached its site within `[Balance.Construction]
+BuilderTravelTimeoutSeconds` (default 240 s, 0 disables) is released by `Tick` and the order returns to the waiting
+list with its money still spent (U17).
+
 ---
 
 ## Suggested order
@@ -419,7 +427,8 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 6. **M11-E** - O13 (flares, protocol **14**) and the `Space` jump of O11.
 7. **M11-J** - O7 (artillery AI suppression, spike first).
 8. **M11-K** - O3's firing half, using M11-J's station-target findings.
-9. **M11-L** - O14 (a player order releases a builder from its build order, plus the stuck-builder timeout). Small
-   and independent, and the owner is blocked in play by it, so it is next.
+9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
+   stuck-builder timeout).
 
-The M9 remainder, M11-F, M11-G and M11-H are delivered, so M11-L (the builder release, O14) is the next slice.
+The M9 remainder, M11-F, M11-G, M11-H and M11-L are delivered, so M11-C (mouse targeting and the camera contract)
+is the next slice.
