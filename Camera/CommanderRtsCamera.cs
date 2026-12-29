@@ -10,8 +10,13 @@ namespace NuclearOptionCommander;
 /// </summary>
 internal static class CommanderRtsCamera
 {
-    /// <summary>The standard command perspective and the two ends of the tilt control (M11-W, D50).</summary>
-    internal const float FixedPitchDegrees = 62f;
+    /// <summary>
+    /// The standard command perspective and the two ends of the tilt control (M11-W, D50). The standard view is
+    /// steep - 78 degrees, closer to the birds-eye view than to a horizon view - so the battlefield reads as a map
+    /// by default (owner request after the M11-W play-test: "make the camera more top down, meaning a higher
+    /// angle"); the tilt control still goes down to 20 degrees for a flatter look.
+    /// </summary>
+    internal const float FixedPitchDegrees = 78f;
     internal const float MinPitchDegrees = 20f;
 
     /// <summary>The birds-eye view a double click of the middle button resets the camera to (just short of vertical).</summary>

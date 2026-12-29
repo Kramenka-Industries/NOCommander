@@ -683,7 +683,8 @@ Consequences:
   kept shut in Commander mode so a middle click can never open it.
 - **The tilt is part of the perspective** instead of a fixed pitch that snapped back: the wheel + modifier moves the
   pitch between 20 degrees and the birds-eye view (89 degrees), and a middle double click toggles the birds-eye
-  view and the standard 62 degree perspective.
+  view and the standard perspective. That standard perspective is **78 degrees** (revised after the play-test: the
+  original 62 degrees read too much like a horizon view for an RTS camera, O33).
 - **A builder right-click is a structure order**: on a ruin of a Commander building it rebuilds that building on the
   same spot and yaw for its full price again; on a damaged friendly structure it pins that structure as the
   builder's repair target, drives it there and lets the base game's own repair tick (one pass per five seconds)

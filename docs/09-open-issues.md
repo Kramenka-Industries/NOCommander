@@ -43,6 +43,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O30 | Right-click with a builder on a destroyed structure should rebuild it | input, construction | **FIXED** (M11-U: the mod remembers its own lost buildings; a builder right-clicked on the ruin re-places the same structure, spot and yaw) |
 | O31 | Right-click with a builder on a friendly unit should repair it slowly | input, repair | **FIXED** (M11-V: the damaged structure becomes the builder's pinned repair target and the base game's 5 s repair tick heals it) |
 | O32 | The mouse schema: middle button never selects or opens menus, the wheel only scrolls and tilts with a modifier, a middle double click resets the camera to the birds-eye view, left selects, right orders | input, camera, docs | **FIXED** (M11-W: the tilt + birds-eye camera, the wheel no longer selects a unit, the base radial menu is kept shut, and the schema is documented in [ui/wargame-commands.md](ui/wargame-commands.md)) |
+| O33 | The Commander camera should be more top-down, a higher angle | camera | **FIXED** (M11-W revision: the standard command perspective is 78 degrees, the tilt still goes down to 20) |
 
 ---
 
@@ -849,6 +850,17 @@ authoritative table in [ui/wargame-commands.md](ui/wargame-commands.md), decisio
 
 ---
 
+## O33 - The camera should be more top-down
+
+**Owner request:** "Make the camera more 'top down' meaning a higher angle."
+
+**Fixed (M11-W revision):** `CommanderRtsCamera.FixedPitchDegrees` is **78 degrees** (was 62): the standard command
+perspective that the CMD entry, the top-down snap, the centre-on-selection and the middle double-click toggle all
+return to is steep enough to read the battlefield as a map. The tilt control keeps its 20 degree lower end, so a
+flatter look is still one modifier + wheel away, and the birds-eye reset stays at 89 degrees.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -874,5 +886,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 
 Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
-post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31) and M11-W (O32) followed the
-play-tests after M11-J/M11-K, and the open-issue list is closed.
+post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
+camera-angle revision (O33) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.

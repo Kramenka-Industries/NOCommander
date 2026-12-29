@@ -491,7 +491,7 @@ The owner's pass after M11-R/M11-S.
 | Ruin list | `Core/CommanderRuinService.cs` | every peer derives the ruins of the Commander's own buildings from the synced owned-buildings and factory lists (position, yaw and product cached while they stand), so host and client agree without a wire change |
 | Rebuild order | `Core/CommanderStateService.cs`, `Core/CommanderConstructionService.cs`, `Core/CommanderInputController.cs` | right-click a builder on a ruin sends `RebuildStructure`; the server places a normal build order on the ruin's spot and yaw, charged at full price, with the selected builder |
 | Repair order | `Core/CommanderRepairOrderService.cs`, `Units/CommanderRepairPatches.cs` | right-click a builder on a damaged friendly structure sends `RepairUnit`; the server pins the structure as the builder's repair target, drops what the builder was doing, drives it there and lets the base game's own 5 s repair tick heal it |
-| Mouse contract | `Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`, `Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs` | the wheel no longer selects a unit and enters the follow camera; the wheel + tilt modifier (`CameraTiltModifier`, Alt by default) tilts between 20 degrees and the birds-eye view; a middle double click toggles the birds-eye (89 degrees) and the standard 62 degree perspective; the base game's radial menu is kept shut in Commander mode |
+| Mouse contract | `Camera/CommanderCameraPatches.cs`, `Camera/CommanderRtsCamera.cs`, `Core/CommanderRadialMenuPatch.cs`, `Core/CommanderSettings.cs` | the wheel no longer selects a unit and enters the follow camera; the wheel + tilt modifier (`CameraTiltModifier`, Alt by default) tilts between 20 degrees and the birds-eye view; a middle double click toggles the birds-eye (89 degrees) and the standard perspective (78 degrees after the play-test, O33); the base game's radial menu is kept shut in Commander mode |
 | Schema docs | `docs/ui/wargame-commands.md` | the mouse contract table is the authoritative schema (D50) |
 
 Protocol **15** adds the two intents (`RebuildStructure`, `RepairUnit`). **Acceptance (in game).** Give a Commander
@@ -499,7 +499,8 @@ artillery piece an ATTACK on a target behind buildings: the barrel climbs past 4
 obstacle. Destroy an own factory, select a CEV and right-click the ruin: the factory is ordered again for its price.
 Damage a friendly structure, right-click it with a CEV: the CEV drives there and the structure slowly repairs.
 Turn the wheel over a friendly unit: the camera zooms, nothing is selected. Alt+wheel tilts, a middle double click
-flips to the birds-eye view, and a middle click over the world opens nothing.
+flips to the birds-eye view, and a middle click over the world opens nothing. The default view is the steep 78 degree
+command perspective (O33).
 
 ## M11-R and M11-S delivered - clickable factories and FAST ATTACK reinforcements (O27, O28)
 

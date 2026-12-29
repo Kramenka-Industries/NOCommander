@@ -191,7 +191,7 @@ visible half of the highest-leverage RTS feature from the reference docs.
 **DECIDED.** Pressing the CMD launcher outside Commander mode does three things in one action:
 
 1. **Claims the Commander seat** for the local player if it is free (`CommanderStateService.RequestClaim`).
-2. **Snaps the camera to a top-down RTS view**: 62° pitch, a fixed starting altitude and, on the first entry of a
+2. **Snaps the camera to a top-down RTS view**: 78° pitch (62° before the M11-W play-test, O33), a fixed starting altitude and, on the first entry of a
    mission, centred on the friendly vehicle depot that spawns the starting force so the initial units are easy to
    find. Later entries keep the player's current view position.
 3. **Is greyed out when another player holds the faction's seat** (D3, one Commander per faction): it reads
