@@ -19,14 +19,33 @@ internal static class CommanderBuildOrderService
 {
     private const float TickIntervalSeconds = 0.5f;
 
-    /// <summary>How close the builder's centre has to get to the footprint outline to start building.</summary>
-    private const float OutlineTouchToleranceMeters = 10f;
+    /// <summary>
+    /// How close the builder's centre has to get to the footprint outline to start building. Wider than the standoff
+    /// because the base game's steering drops the waypoint 5 m short of it (<c>PathfindingAgent.GetSteerpoint</c>)
+    /// and the vehicle then brakes over a few more metres, so the builder can come to rest short of the approach
+    /// point; 15 m still leaves it clearly outside the footprint (M11-N, O20).
+    /// </summary>
+    private const float OutlineTouchToleranceMeters = 15f;
 
     /// <summary>How far outside the outline the builder is sent to; the arrangement is a touch, not a collision.</summary>
     private const float FootprintStandoffMeters = 6f;
 
+    /// <summary>
+    /// How far outside the outline a builder that overshot into the footprint is sent (M11-N, O20): the steering drops
+    /// the waypoint 5 m short, so a 10 m standoff still ends at least 5 m outside the outline - the build then starts
+    /// as soon as the builder has driven out instead of it stopping just inside.
+    /// </summary>
+    private const float ExitStandoffMeters = 10f;
+
     /// <summary>How often the move order is re-issued so a drifted builder comes back.</summary>
     private const float ReissueIntervalSeconds = 4f;
+
+    /// <summary>
+    /// How far behind the hull a lone waypoint may sit before the base game's steering accepts it
+    /// (<c>PathfindingAgent.GetSteerpoint</c> drops a waypoint that is behind the vehicle inside 60 m). The build
+    /// order turns the hull toward its destination inside this window (M11-N, O20).
+    /// </summary>
+    private const float WaypointDropWindowMeters = 60f;
 
     /// <summary>
     /// How long a builder that the player stopped (STOP) is left alone before the automatic pick may send it to a
@@ -56,6 +75,15 @@ internal static class CommanderBuildOrderService
 
         /// <summary>When the current builder was assigned, so a builder that never arrives can be released (M11-L).</summary>
         internal float BuilderAssignedAt;
+
+        /// <summary>
+        /// The exit point chosen while the builder is inside the footprint (M11-N, O20). Kept while the builder is
+        /// still inside: recomputing it from the builder's own position every tick made the chosen edge flip between
+        /// the two nearest ones and spun the builder on the spot instead of driving it out.
+        /// </summary>
+        internal bool HasExitTarget;
+        internal Vector3 ExitTarget;
+        internal uint ExitBuilderId;
     }
 
     /// <summary>One measured order/builder gap, so the waiting orders can be matched closest-first (M9).</summary>
@@ -317,7 +345,7 @@ internal static class CommanderBuildOrderService
             Unit? builder = ResolveBuilder(order);
             if (builder != null)
             {
-                StopBuilder(builder);
+                StopBuilder(builder, order.Hq);
             }
 
             string label = CommanderFactoryCatalog.GetBuildingLabel(order.BuildingKey);
@@ -389,6 +417,8 @@ internal static class CommanderBuildOrderService
             order.BuilderAssignedAt = Time.unscaledTime;
             order.WaitingNotified = false;
             order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
+            order.HasExitTarget = false;
+            order.ExitBuilderId = 0u;
             IssueMove(builder, order);
             SyncState(hq);
             SetStatus($"{CommanderGameAccess.GetUnitLabel(builder)} takes over the build.");
@@ -417,6 +447,8 @@ internal static class CommanderBuildOrderService
         order.Constructing = false;
         order.WaitingNotified = false;
         order.NextReissueAt = 0f;
+        order.HasExitTarget = false;
+        order.ExitBuilderId = 0u;
         return true;
     }
 
@@ -455,8 +487,10 @@ internal static class CommanderBuildOrderService
 
         if (released && new PersistentID { Id = unitId }.TryGetUnit(out Unit unit) && unit != null && !unit.disabled)
         {
-            // The released builder was holding at a site; it is the player's unit again.
+            // The released builder was holding at a site; it is the player's unit again - back to the base game's
+            // own travel mode as well (M11-N).
             CommanderGameAccess.SetUnitHoldPosition(unit, false);
+            ClearBuildTravelMode(unit, unit.NetworkHQ);
         }
 
         return released;
@@ -495,6 +529,8 @@ internal static class CommanderBuildOrderService
                     order.BuilderId = 0u;
                     order.BuilderAssignedAt = 0f;
                     order.Constructing = false;
+                    order.HasExitTarget = false;
+                    order.ExitBuilderId = 0u;
                     SyncState(order.Hq);
                 }
 
@@ -507,13 +543,18 @@ internal static class CommanderBuildOrderService
                 order.BuildingKey,
                 builder.transform.position,
                 out bool inside);
+            if (!inside)
+            {
+                order.HasExitTarget = false;
+            }
+
             bool atSite = !inside && distance <= OutlineTouchToleranceMeters;
             if (atSite)
             {
                 if (!order.Constructing)
                 {
                     order.Constructing = true;
-                    StopBuilder(builder);
+                    StopBuilder(builder, order.Hq);
                     order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
                     string buildingLabel = CommanderFactoryCatalog.GetBuildingLabel(order.BuildingKey);
                     SetStatus(
@@ -542,10 +583,24 @@ internal static class CommanderBuildOrderService
             }
 
             // Touching the outline means from the outside: a builder that overshot into the footprint is sent back
-            // out first, so the building never spawns on top of it.
+            // out first, so the building never spawns on top of it. The exit point is chosen once and kept (M11-N,
+            // O20) - recomputing it from the moving builder every tick flipped the chosen edge and spun it on the
+            // spot - and it is re-issued every tick so a waypoint the game's steering dropped comes straight back.
             if (inside)
             {
-                IssueMove(builder, order);
+                if (!order.HasExitTarget || order.ExitBuilderId != builder.persistentID.Id)
+                {
+                    order.ExitTarget = CommanderConstructionService.GetFootprintApproachPoint(
+                        order.Position.ToLocalPosition(),
+                        order.Yaw,
+                        order.BuildingKey,
+                        builder.transform.position,
+                        ExitStandoffMeters);
+                    order.ExitBuilderId = builder.persistentID.Id;
+                    order.HasExitTarget = true;
+                }
+
+                IssueBuildMove(builder, order, order.ExitTarget);
                 order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
                 continue;
             }
@@ -558,6 +613,7 @@ internal static class CommanderBuildOrderService
             {
                 SetStatus($"{CommanderGameAccess.GetUnitLabel(builder)} did not reach the site in {travelTimeout:0} s; the build is waiting for another builder.");
                 ReleaseBuilder(order);
+                ClearBuildTravelMode(builder, order.Hq);
                 SyncState(order.Hq);
                 continue;
             }
@@ -658,6 +714,8 @@ internal static class CommanderBuildOrderService
             pair.Order.BuilderAssignedAt = Time.unscaledTime;
             pair.Order.WaitingNotified = false;
             pair.Order.NextReissueAt = Time.unscaledTime + ReissueIntervalSeconds;
+            pair.Order.HasExitTarget = false;
+            pair.Order.ExitBuilderId = 0u;
             IssueMove(pair.Builder, pair.Order);
             SyncState(hq);
             SetStatus($"{CommanderGameAccess.GetUnitLabel(pair.Builder)} takes over the build.");
@@ -725,6 +783,9 @@ internal static class CommanderBuildOrderService
     private static void Complete(int index, Pending order)
     {
         pending.RemoveAt(index);
+
+        // The builder is free again: back to the base game's own travel (M11-N).
+        ClearBuildTravelMode(ResolveBuilder(order), order.Hq);
         if (order.Hq != null)
         {
             SyncState(order.Hq);
@@ -747,8 +808,33 @@ internal static class CommanderBuildOrderService
     /// Sends the builder to the closest point just outside the planned ground footprint on the builder's side. The
     /// factory's centre is inside the area that will be occupied by the building, so aiming at the centre made the
     /// builder drive into the site instead of stopping at its edge.
+    ///
+    /// <para>Owner report (M11-N, O20): the builder sometimes stopped and spun in place inside the footprint instead
+    /// of driving out and starting to build. Two base-game rules in <c>PathfindingAgent</c> cause that when a
+    /// builder is sent a destination it cannot simply drive to: <c>Pathfind</c> ignores a destination that is within
+    /// 10 m of the previous one (so a re-issue made from the builder's own position is silently dropped), and
+    /// <c>GetSteerpoint</c> throws away a lone waypoint that sits behind the hull within 60 m. A builder that had
+    /// overshot into the footprint - the exit point now behind it - therefore lost its waypoint and stopped there for
+    /// good. The build order now travels on the mod's direct route (<see cref="CommanderDirectPathService"/>, which
+    /// writes the waypoint fresh on every issue) and turns the hull toward the destination when it is behind, so
+    /// the game's steering always has a waypoint it accepts.</para>
     /// </summary>
     private static void IssueMove(Unit builder, Pending order)
+    {
+        Vector3 approach = CommanderConstructionService.GetFootprintApproachPoint(
+            order.Position.ToLocalPosition(),
+            order.Yaw,
+            order.BuildingKey,
+            builder.transform.position,
+            FootprintStandoffMeters);
+        IssueBuildMove(builder, order, approach);
+    }
+
+    /// <summary>
+    /// The common part of a build move: drop any repair job (the build order owns the builder, M11-M), travel straight
+    /// at the destination rather than down the road network, and face it when it sits behind the hull (M11-N).
+    /// </summary>
+    private static void IssueBuildMove(Unit builder, Pending order, Vector3 destination)
     {
         // The build order owns the builder: any repair job the base game's repairer had running is dropped, so the
         // builder drives to the site instead of finishing a repair first (owner report, M11-M).
@@ -758,21 +844,70 @@ internal static class CommanderBuildOrderService
             CommanderRepairPatches.ClearRepairTarget(repairer);
         }
 
-        Vector3 centre = order.Position.ToLocalPosition();
-        Vector3 approach = CommanderConstructionService.GetFootprintApproachPoint(
-            centre,
-            order.Yaw,
-            order.BuildingKey,
-            builder.transform.position,
-            FootprintStandoffMeters);
+        // Straight at the site, not down the road network: the base game's pathfinder would route the builder via
+        // the nearest road and swallow a re-issue that stays within its 10 m threshold (see IssueMove).
+        CommanderDirectPathService.TrySetCrossCountry(builder, order.Hq, true);
+        FaceDestination(builder, destination);
         CommanderGameAccess.SetUnitHoldPosition(builder, false);
-        CommanderGameAccess.TrySetDestination(builder, approach.ToGlobalPosition());
+        CommanderGameAccess.TrySetDestination(builder, destination.ToGlobalPosition());
     }
 
-    private static void StopBuilder(Unit builder)
+    /// <summary>
+    /// Turns the builder's hull toward the destination when that destination is behind it and closer than the base
+    /// game's waypoint-drop window (60 m, <c>PathfindingAgent.GetSteerpoint</c>). The base game's steering has no
+    /// reverse, so without this it discards the waypoint and the vehicle just stops where it is; the mod's
+    /// <see cref="CommanderFacingService"/> pivots the hull on the spot and the next steering tick drives it off.
+    /// </summary>
+    private static void FaceDestination(Unit builder, Vector3 destination)
+    {
+        if (builder is not GroundVehicle vehicle)
+        {
+            return;
+        }
+
+        Vector3 toDestination = destination - vehicle.transform.position;
+        toDestination.y = 0f;
+        float distance = toDestination.magnitude;
+        if (distance < 0.5f || distance > WaypointDropWindowMeters)
+        {
+            return;
+        }
+
+        Vector3 forward = vehicle.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 0.0001f)
+        {
+            return;
+        }
+
+        if (Vector3.Dot(toDestination / distance, forward.normalized) >= 0f)
+        {
+            // Already in front: the base game's own steering handles it.
+            return;
+        }
+
+        float heading = Mathf.Atan2(toDestination.x, toDestination.z) * Mathf.Rad2Deg;
+        CommanderFacingService.Begin(builder, heading);
+    }
+
+    /// <summary>Ends the build order's own travel handling: back to the base game's road travel and no forced turn.</summary>
+    private static void ClearBuildTravelMode(Unit? builder, FactionHQ? hq)
+    {
+        if (builder == null)
+        {
+            return;
+        }
+
+        CommanderDirectPathService.TrySetCrossCountry(builder, hq, false);
+        CommanderFacingService.Stop(builder.persistentID.Id);
+    }
+
+    /// <summary>Stops the builder where it is and hands it back to the base game's own travel (constructing, cancel).</summary>
+    private static void StopBuilder(Unit builder, FactionHQ? hq)
     {
         CommanderGameAccess.SetUnitHoldPosition(builder, true);
         CommanderGameAccess.GetUnitCommand(builder)?.SetDestination(builder.transform.GlobalPosition(), false);
+        ClearBuildTravelMode(builder, hq);
     }
 
     /// <summary>Mirrors this faction's pending orders into the synced state so clients can see and select them.</summary>

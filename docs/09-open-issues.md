@@ -30,6 +30,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O17 | The builder CEV does not follow orders and does not build; right-clicking a planned building should be a build command the builder follows | build orders, input, repair | **FIXED** (M11-M) |
 | O18 | Repair should be switchable **off** for a builder so it only builds and never drives off to repair | command card, repair | **FIXED** (M11-M: `REPAIR: PRIORITY / NEAREST / OFF`) |
 | O19 | FIRE POS artillery keeps resolving a flat line of fire; artillery should lob the shell over terrain (45 degrees of gun elevation or more) when it can | artillery aim | **FIXED** (M11-M: lobbed `AimSolver` aim at 45 degrees or more) |
+| O20 | A builder sometimes gets confused, spins in place inside the building zone and does not drive out and start building | build orders, steering | **FIXED** (M11-N: direct travel, stable exit point, hull turned toward the target) |
 
 ---
 
@@ -569,6 +570,43 @@ piece and target reports the angle.
 
 ---
 
+## O20 - The builder spins in place inside the building zone instead of driving out and building
+
+**Owner report:** "Builder gets sometimes confused and spins in place inside the building zone instead of driving
+out and starting building."
+
+**Cause (three base-game steering rules the build order tripped over):**
+
+- `PathfindingAgent.Pathfind` **ignores a destination within 10 m of the previous one** (`FastMath.InRange(...,
+  10f)` early return). The build order recomputes its approach point from the builder's current position and
+  re-issues it, so a re-issue a few metres from the last one never reached the pathfinder.
+- `PathfindingAgent.GetSteerpoint` **throws away a lone waypoint that sits behind the hull inside 60 m**
+  (`Vector3.Dot(direction, forward) < 0`). A builder that had overshot into the footprint - the exit point now
+  behind it - lost its waypoint and stopped, and the swallowed re-issue (first point) never restored it.
+- The exit point was recomputed **every tick from the moving builder**, and `GetFootprintApproachPoint` picks the
+  *nearest* edge: near a corner or the middle of an edge the choice flipped between two edges, so the target jumped
+  and the vehicle turned back and forth on the spot (the spin). The builder was also routed over the road network
+  (`TrySetDestination` without the mod's direct route), which for a site off the roads adds its own detours.
+
+**Fixed in M11-N (`Core/CommanderBuildOrderService.cs`, `Units/CommanderDirectPathService.cs`):**
+
+- **straight at the site**: a builder on a build order travels on the mod's direct route
+  (`CommanderDirectPathService.TrySetCrossCountry(builder, order.Hq, true)`), which replaces the waypoint on every
+  issue instead of being swallowed by the 10 m threshold, and puts it back to road travel when the order ends
+  (complete, cancel, release, stuck timeout);
+- **turn toward the destination**: when the destination is behind the hull inside the 60 m drop window, the mod's
+  `CommanderFacingService` pivots the hull toward it first (`FaceDestination`), so the game's steering accepts the
+  waypoint and drives off instead of dropping it;
+- **one exit point while inside**: the exit target is chosen once and kept on the order (`HasExitTarget`,
+  `ExitTarget`) until the builder is out, so the chosen edge cannot flip; it is aimed 10 m outside the outline
+  (`ExitStandoffMeters`) so that stopping 5 m short of it still ends clearly outside, and it is re-issued every tick
+  while the builder is inside so a dropped waypoint comes straight back;
+- **wider outline tolerance**: `OutlineTouchToleranceMeters` is 15 m (was 10) because the steering drops the
+  waypoint 5 m short of the 6 m standoff point and the vehicle brakes a few metres more - the builder rests clearly
+  outside the footprint and still counts as touching the outline.
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -592,5 +630,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O19) is delivered: M11 is complete, the M11-M fix pass (O15-O19)
-followed the play-test after M11-J/M11-K, and the open-issue list is closed.
+Every schema item and every owner report (O1-O20) is delivered: M11 is complete, the M11-M fix pass (O15-O19) and
+M11-N (O20) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.

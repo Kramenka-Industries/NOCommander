@@ -37,6 +37,7 @@ synced state model and its transport come first, because every later service is 
 | M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **done** | The spike answered who drives and who fires the piece, which is what M11-K then reused | D40, D42 |
 | M11-K | FIRE POS as a real barrage (O3) | **done** | Built with M11-J: the area assigns the nearest observed enemy inside the circle as the station target | D40, D41, D42 |
 | M11-M | Fix pass after M11-K: the builder-tick and map-icon exceptions, the builder take-over (right-click a planned footprint, repairer no longer steals a builder), REPAIR: OFF, and the 45-degree lobbed FIRE POS shot (O15-O19) | **done** | The play-test after M11-J/M11-K reported errors and a builder that would not build | D42, D43 |
+| M11-N | Builder steering: straight at the site on the mod's direct route, one stable exit point while inside the footprint, turn the hull toward a destination behind it, wider outline touch tolerance (O20) | **done** | The play-test after M11-M reported a builder spinning inside the building zone | D43 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -406,6 +407,26 @@ targets.
 
 **Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
 logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M11-N delivered - the builder drives out of the footprint and builds (O20)
+
+The play-test after M11-M reported a builder that "gets sometimes confused and spins in place inside the building
+zone instead of driving out and starting building". Three base-game steering rules the build order tripped over,
+and what the mod does about them now:
+
+| Rule in `PathfindingAgent` | What it did to a build order | Fix |
+| --- | --- | --- |
+| `Pathfind` ignores a destination within **10 m** of the previous one | the build order recomputes its approach point from the builder's current position, so a re-issue a few metres away never reached the pathfinder and a dropped waypoint stayed dropped | the build order travels on the mod's direct route (`CommanderDirectPathService.TrySetCrossCountry(builder, order.Hq, true)`), whose `Shortcut` replaces the waypoint on every issue; the mode is cleared when the order ends (complete, cancel, release, stuck timeout) |
+| `GetSteerpoint` drops a lone waypoint that is **behind the hull inside 60 m** (the steering has no reverse) | a builder that overshot into the footprint - the exit point behind it - lost its waypoint and stopped there for good | `FaceDestination` pivots the hull toward the destination with `CommanderFacingService` before the move is issued, so the waypoint is accepted and the vehicle drives off |
+| `GetFootprintApproachPoint` picks the **nearest** edge | recomputing the exit from the moving builder every tick flipped the chosen edge between the two nearest ones and turned the builder back and forth on the spot (the spin) | the exit point is chosen once and kept on the order (`HasExitTarget` / `ExitTarget` / `ExitBuilderId`) until the builder is out; it is aimed `ExitStandoffMeters` (10 m) outside the outline, so stopping the game's 5 m short still ends outside, and it is re-issued every tick while inside |
+
+`OutlineTouchToleranceMeters` went from 10 m to 15 m: the steering drops the waypoint 5 m short of the 6 m standoff
+point and the vehicle then brakes a few metres more, so the builder comes to rest clearly outside the footprint and
+still counts as touching the outline.
+
+**Acceptance (in game).** Place a building, let the CEV drive at it, and put the footprint over the CEV so it ends
+up inside: it turns, drives out through the nearest edge and starts building; the build progress starts as soon as it
+is out. A CEV approaching a site that is behind it turns toward it instead of standing still. No protocol change (14).
 
 ## M11-M delivered - fix pass after M11-K (O15-O19)
 
@@ -959,8 +980,8 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M fix pass) - see the
-  sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/M11-N fix passes) - see
+  the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship
   disband remains), then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 

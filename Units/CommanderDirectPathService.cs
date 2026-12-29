@@ -27,14 +27,16 @@ internal sealed class CommanderDirectPathService
     }
 
     /// <summary>
-    /// Whether this unit's travel mode can be set at all: a friendly ground vehicle that is not a trailer (a trailer
-    /// is hauled, never drives its own route).
+    /// Whether this unit's travel mode can be set at all: a friendly ground vehicle of the given faction that is not
+    /// a trailer (a trailer is hauled, never drives its own route). The faction is passed in because the server-side
+    /// services (order queue, build orders) act for the faction that gave the order, which on a dedicated server is
+    /// not the machine's own local faction.
     /// </summary>
-    private bool CanConfigure(Unit? unit)
+    private bool CanConfigure(Unit? unit, FactionHQ? hq)
     {
         return unit is GroundVehicle vehicle
             && !vehicle.disabled
-            && CommanderGameAccess.IsFriendlyUnit(vehicle, CommanderGameAccess.GetLocalHq())
+            && CommanderGameAccess.IsFriendlyUnit(vehicle, hq ?? CommanderGameAccess.GetLocalHq())
             && !CommanderGameAccess.IsTrailerVehicleDefinition(vehicle.definition as VehicleDefinition);
     }
 
@@ -46,7 +48,15 @@ internal sealed class CommanderDirectPathService
     /// </summary>
     internal static bool TrySetCrossCountry(Unit? unit, bool crossCountry)
     {
-        if (Instance == null || !Instance.CanConfigure(unit) || unit is not GroundVehicle vehicle)
+        return TrySetCrossCountry(unit, null, crossCountry);
+    }
+
+    /// <summary>
+    /// The same against an explicit faction (server-side services pass the faction that owns the order).
+    /// </summary>
+    internal static bool TrySetCrossCountry(Unit? unit, FactionHQ? hq, bool crossCountry)
+    {
+        if (Instance == null || !Instance.CanConfigure(unit, hq) || unit is not GroundVehicle vehicle)
         {
             return false;
         }

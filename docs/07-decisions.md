@@ -521,7 +521,7 @@ Consequences:
   M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
   M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
-  the play-test of those two.
+  the play-test of those two, and M11-N (O20) the builder-steering pass after M11-M.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -567,6 +567,10 @@ Consequences:
   order) aims along the steep ballistic arc of the base game's own artillery ballistics, at 45 degrees of elevation or
   more (O19). Its turret's `maxElevation` is raised to 85 degrees when the prefab stops flatter; a high arc that
   still does not fit is not clamped to a wrong angle - the base game's own aim is left to it.
+- **A builder drives straight at its site and turns toward it.** The base game's pathfinder ignores a destination
+  within 10 m of the previous one and drops a waypoint that is behind the hull inside 60 m, so a build order travels
+  on the mod's direct route, turns the hull toward the destination when it is behind, and keeps one exit point while
+  the builder is inside the footprint instead of recomputing it every tick (O20).
 - **No wire change**: all of it is local aiming and server-side bookkeeping, so the protocol stays at **14**.
 
 ## Deletion policy
