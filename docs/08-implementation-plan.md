@@ -39,6 +39,7 @@ synced state model and its transport come first, because every later service is 
 | M11-M | Fix pass after M11-K: the builder-tick and map-icon exceptions, the builder take-over (right-click a planned footprint, repairer no longer steals a builder), REPAIR: OFF, and the 45-degree lobbed FIRE POS shot (O15-O19) | **done** | The play-test after M11-J/M11-K reported errors and a builder that would not build | D42, D43 |
 | M11-N | Builder steering: straight at the site on the mod's direct route, one stable exit point while inside the footprint, turn the hull toward a destination behind it, wider outline touch tolerance (O20) | **done** | The play-test after M11-M reported a builder spinning inside the building zone | D43 |
 | M11-O | Buildable supply structures: munitions depot (`ammoDump`), munitions bunker (`ammunitionBunker`) and vehicle depot (`VehicleDepot1`); the munitions stores arrive fully stocked (O21) | **done** | The owner asked for the base game's supply buildings to be constructible | D44 |
+| M11-P | A FRONT / FRONT EXIT arrow on the placement ghost and the pending-order footprints, following the prefab's own exit transform for a vehicle depot (O22) | **done** | The owner asked for a front indicator to place buildings with exits | D45 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
@@ -408,6 +409,20 @@ targets.
 
 **Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
 logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
+
+## M11-P delivered - the FRONT indicator on placement (O22)
+
+The owner asked for a "front" indicator on the building while placing it, to help with buildings that have an exit
+like the vehicle depot.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Front marker geometry | `Core/CommanderConstructionService.cs` | `GetFrontMarker(groundCentre, yaw, buildingKey, out frontPoint, out isExit)`: the footprint's forward edge (6 m outside) by default; when the prefab carries a `VehicleDepot` with a `spawnTransform`, that transform's position and direction relative to the prefab root are used, so the marker follows the real exit rail and the placement yaw turns it exactly as the spawn rotation turns the building |
+| Drawing | `UI/CommanderBuildMenu.cs` | `DrawFrontMarker` draws an arrow (shaft + two head strokes) from the footprint centre to the tip in the footprint's own colour (green legal, red illegal, cyan selected, amber pending) with a `FRONT` (or `FRONT  EXIT`) tag; it is called from `DrawFootprint`, so the placement ghost and the amber pending-order footprints both show it and the wheel rotation turns it with the building |
+
+No protocol change (14). **Acceptance (in game).** Pick Vehicle Depot in BUILD: the footprint shows an arrow with
+`FRONT  EXIT` at the side the vehicles will spawn from; scroll the wheel - the arrow turns with the footprint.
+Pick a factory: the arrow reads `FRONT` at the forward edge. After placing, the amber footprint keeps its arrow.
 
 ## M11-O delivered - buildable supply structures (O21)
 
@@ -1005,9 +1020,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/M11-N/M11-O follow-ups)
-  - see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch
-  done, ship disband remains), then M8 logistics and M10 persistence.
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L and the M11-M/N/O/P follow-ups) -
+  see the sections at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done,
+  ship disband remains), then M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys

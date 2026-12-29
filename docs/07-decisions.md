@@ -521,8 +521,8 @@ Consequences:
   M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
   builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
   M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed; M11-M (D43) is the fix pass after
-  the play-test of those two, M11-N (O20) the builder-steering pass after M11-M, and M11-O (D44) the buildable supply
-  structures.
+  the play-test of those two, M11-N (O20) the builder-steering pass after M11-M, M11-O (D44) the buildable supply
+  structures and M11-P (D45) the FRONT indicator on placement.
 
 ### D42 - Commander artillery fires only on a player's order
 
@@ -591,6 +591,19 @@ Consequences:
 - **A built vehicle depot is a real depot**: the base game's `VehicleDepot` registers with the faction on spawn, so
   the Commander's depot dispensing, quick reinforce and disband flows treat it like any other friendly depot.
 - No wire change: the filling uses the base game's own synced fields and RPC, so the protocol stays at **14**.
+
+### D45 - The placement ghost shows the building's front (and a depot's exit)
+
+> "Add a "front" indicator for the building to aid the player in placing things with exits like the vehicle depot."
+
+Consequences:
+
+- **Every placement footprint carries a FRONT arrow** from its centre out through the forward edge, with a `FRONT`
+  tag at the tip; the wheel rotation turns it with the building, and the amber pending-order footprint keeps it.
+- **A prefab's own exit wins**: a building whose prefab carries a `VehicleDepot` with a `spawnTransform` (the rail the
+  base game pushes a spawned vehicle along) draws the arrow at that transform's position and direction, tagged
+  `FRONT  EXIT`, so the player orients a depot by where its units will actually come out.
+- **No wire change**: the marker is local drawing from the definition's prefab, so the protocol stays at **14**.
 
 ## Deletion policy
 

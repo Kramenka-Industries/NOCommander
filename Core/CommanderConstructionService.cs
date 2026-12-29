@@ -27,6 +27,9 @@ internal static class CommanderConstructionService
     private const float MinimumFootprintAxis = 12f;
     private const float MinimumStructureFootprintAxis = 6f;
 
+    /// <summary>How far outside the outline the placement ghost's FRONT/EXIT arrow tip sits (M11-P, O22).</summary>
+    private const float FrontMarkerStandoffMeters = 6f;
+
     /// <summary>Bounds on the per-builder speed factor, so a mis-read prefab rate cannot stall or finish a build at once.</summary>
     private const float MinimumBuildSpeedFactor = 0.1f;
     private const float MaximumBuildSpeedFactor = 10f;
@@ -554,6 +557,59 @@ internal static class CommanderConstructionService
         Vector3 target = centre + rotation * targetLocal;
         target.y = centre.y;
         return target;
+    }
+
+    /// <summary>
+    /// The building's "front" for the placement ghost (M11-P, O22): the point and outward direction the arrow on the
+    /// footprint points at. A prefab with its own exit - a vehicle depot's spawn rail, the transform the base game
+    /// pushes a spawned vehicle along (<c>VehicleDepot.MoveVehicleFromDepot</c>) - uses that transform, so the player
+    /// sees which way units will actually come out; every other building shows the footprint's forward edge. The
+    /// point is on the ground plane at the given centre (the caller adds its own vertical lift).
+    /// </summary>
+    internal static void GetFrontMarker(
+        Vector3 groundCentre,
+        float yawDegrees,
+        string? buildingKey,
+        out Vector3 frontPoint,
+        out bool isExit)
+    {
+        GetFootprint(buildingKey, out float length, out float width);
+        Quaternion rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+        Vector3 forward = rotation * Vector3.forward;
+        frontPoint = groundCentre + forward * (length * 0.5f + FrontMarkerStandoffMeters);
+        frontPoint.y = groundCentre.y;
+        isExit = false;
+
+        if (!CommanderFactoryCatalog.TryGetBuildableDefinition(buildingKey, out BuildingDefinition definition)
+            || definition.unitPrefab == null)
+        {
+            return;
+        }
+
+        Transform root = definition.unitPrefab.transform;
+        VehicleDepot? depot = definition.unitPrefab.GetComponentInChildren<VehicleDepot>(true);
+        Transform? exit = depot != null ? CommanderGameAccess.GetDepotSpawnTransform(depot) : null;
+        if (exit == null || ReferenceEquals(exit, root))
+        {
+            return;
+        }
+
+        // The prefab's own frames: the exit's direction and position expressed in the prefab root's space, so the
+        // placement yaw turns them the same way it turns the building.
+        Vector3 localDirection = root.InverseTransformDirection(exit.forward);
+        localDirection.y = 0f;
+        if (localDirection.sqrMagnitude < 0.0001f)
+        {
+            return;
+        }
+
+        localDirection.Normalize();
+        Vector3 localPoint = root.InverseTransformPoint(exit.position);
+        localPoint.y = 0f;
+        Vector3 worldDirection = rotation * localDirection;
+        frontPoint = groundCentre + rotation * localPoint + worldDirection * FrontMarkerStandoffMeters;
+        frontPoint.y = groundCentre.y;
+        isExit = true;
     }
 
     private static void ToFootprintLocal(Vector3 centre, float yawDegrees, Vector3 point, out float u, out float v)

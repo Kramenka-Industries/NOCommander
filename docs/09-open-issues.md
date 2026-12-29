@@ -32,6 +32,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O19 | FIRE POS artillery keeps resolving a flat line of fire; artillery should lob the shell over terrain (45 degrees of gun elevation or more) when it can | artillery aim | **FIXED** (M11-M: lobbed `AimSolver` aim at 45 degrees or more) |
 | O20 | A builder sometimes gets confused, spins in place inside the building zone and does not drive out and start building | build orders, steering | **FIXED** (M11-N: direct travel, stable exit point, hull turned toward the target) |
 | O21 | Add the Munitions Depot, Munitions Bunker and Vehicle Depot as buildable structures; the munitions stores should start with max ammo when built | build menu, construction | **FIXED** (M11-O: `ammoDump`, `ammunitionBunker`, `VehicleDepot1`; stores filled on spawn) |
+| O22 | Add a "front" indicator for the building to aid placing things with exits like the vehicle depot | placement ghost | **FIXED** (M11-P: FRONT / FRONT EXIT arrow on the footprint) |
 
 ---
 
@@ -629,6 +630,22 @@ disband flows use it at once. No protocol change (14). See D44.
 
 ---
 
+## O22 - A "front" indicator for the building while placing it
+
+**Owner report:** "Add a 'front' indicator for the building to aid the player in placing things with exits like the
+vehicle depot."
+
+**Fixed in M11-P:** the placement ghost and the amber pending-order footprints now draw a **FRONT** arrow from the
+footprint centre out through the front edge, with a `FRONT` tag at its tip. A building whose prefab has its own exit
+- a vehicle depot's `spawnTransform`, the rail the base game pushes a freshly spawned vehicle along
+(`VehicleDepot.MoveVehicleFromDepot`) - uses that transform's direction and position instead, and the tag reads
+`FRONT  EXIT`, so the arrow shows exactly where units will come out. The wheel rotation turns the arrow with the
+building. `CommanderConstructionService.GetFrontMarker` computes the marker (prefab-relative, so the placement yaw
+turns it exactly like the spawn rotation does) and `CommanderBuildMenu.DrawFrontMarker` draws it in the footprint's
+colour (green legal, red illegal, cyan selected/amber pending).
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -652,5 +669,6 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report (O1-O21) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
-M11-N (O20) and M11-O (O21) followed the play-tests after M11-J/M11-K, and the open-issue list is closed.
+Every schema item and every owner report (O1-O22) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
+M11-N (O20), M11-O (O21) and M11-P (O22) followed the play-tests after M11-J/M11-K, and the open-issue list is
+closed.
