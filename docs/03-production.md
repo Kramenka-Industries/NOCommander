@@ -235,7 +235,7 @@ containers:
   trailer/container: `LOAD` attaches a matching payload within reach, `UNLOAD` sets it down on the current spot; the
   `RELOCATE` cell remains the one-click "load, drive to the point, unload" order.
 
-### Quick reinforce repeat placement (planned M14, O45, D52)
+### Quick reinforce repeat placement (M14, O45, D52)
 
 A reserve unit picked in the reinforce panel is placed with a right click; holding **Shift** at that click keeps the
 same unit armed so the next right click places another one on a new point - rapid placement of several reinforcements

@@ -32,7 +32,7 @@ button follows from what the click means:
 | Pick mode | Armed by | Confirm | Cancel |
 |---|---|---|---|
 | Order target: ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE | the order's cell or hotkey on the console | **Right click** the ground point | ESC, or the same cell / hotkey again |
-| Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point (hold **Shift** to keep the same unit armed and place another next, planned M14, O45) | ESC |
+| Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point (hold **Shift** to keep the same unit armed and place another next, M14, O45) | ESC |
 | Trailer RELOCATE destination | the RELOCATE cell on a trailer | **Right click** the ground point | ESC |
 | Building placement ghost | a row in the build menu / `B` | **Left click** the ground point | ESC or right click |
 | Flare placement | a flare button under the map | **Left click** the map or the ground | ESC or right click |

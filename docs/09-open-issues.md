@@ -51,9 +51,9 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O38 | `B` is not a global build key (card-cell hotkey only, and the card is hidden with no selection) | hotkeys | **FIXED** (M12-D: `Keybinds/BuildMenu` is a real global binding checked in the overlay tick; the cell keeps the badge) |
 | O39 | The contextual row keeps three cells and silently drops the rest (DISBAND is always added before REPAIR/RESUPPLY/RELOCATE) | command card | **FIXED** (M12-D: the disabled DISBAND placeholder is gone, so REPAIR / RESUPPLY keep their slot) |
 | O40 | `Space` semantics differ from the schema text (tap/hold) and the contextual hotkeys were not documented | camera, docs | **FIXED** (M12-E: the code behaviour is kept and the schema states it exactly; contextual hotkeys documented in M12-A) |
-| O41 | `README.md` still advertises Air Command, Supply Heli, SAM sites, pinning, the road toggle and AI hand-back - all deleted in M6/M11 | docs | **OPEN** (plan M12-F) |
-| O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **OPEN** (plan M12-F) |
-| O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
+| O41 | `README.md` still advertises Air Command, Supply Heli, SAM sites, pinning, the road toggle and AI hand-back - all deleted in M6/M11 | docs | **FIXED** (M12-F: the root README was rewritten for the current mod) |
+| O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **FIXED** (M12-F: the cross-check table states and the stale lines in 06/08/ui docs are corrected or marked superseded) |
+| O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **VERIFY** (nothing to change in code; an in-game check with a pad/hotkey profile that binds the middle button, M12-F) |
 | O49 | The middle-button double click does not reset the view (pan and rotation stay) | camera, input | **FIXED** (M12-B revision: the double click was swallowed by the rotate-drag block; it now resets yaw and pitch to the standard perspective around the centre ground point) |
 | O50 | Remove selecting units on the tactical map again: it interferes with moving the camera quickly | map, selection | **FIXED** (M12-C removed: a map left click only moves the camera again; selection stays in the world and on the world markers) |
 | O44 | Builder units should recycle and remove wreckage, returning 20% of the unit price to the Commander | builders, economy | **FIXED** (M13: a builder right-clicked on a wreck drives there and recycles it through the game's own `Wreckage.Disintegrate()` for 20% of the unit price) |
@@ -315,22 +315,22 @@ otherwise the open-issue number is given.
 | Recall control group | 1-0, Shift+Ctrl adds | **done** (M11-A) | `HandleControlGroups`, `AssignControlGroup(index, add)` |
 | RMB ground = move | RMB | **done** | `CommanderMoveService.TryIssueMoveOrder` -> `QueueOrder` |
 | **RMB on an enemy = attack** | RMB | **done** (M11-C) | `TryRaycastHostileUnit` -> target order naming the unit; the queue follows and engages it |
-| **RMB on the minimap = move** | RMB on map | **done** (M11-C) | `HandleMapSecondaryClick` projects the cursor and issues the same move order |
+| **RMB on the minimap = move** | RMB on map | **done** (M11-C; docked and fullscreen map routed in M12-B, enemy icons attack) | `HandleMapSecondaryClick` projects the cursor and issues the move or attack order |
 | **Right-drag = set facing** | right-drag | **done** (M11-C) | no base-game facing hook, so `CommanderFacingService` turns the hull itself |
 | **Hover an enemy = line of fire** | hover | **done** (M11-C) | `CommanderLineOfFireService`: weapon range + terrain raycast, four schema states |
-| ATTACK | `Q` | **done** (M11-B), behaviour **OPEN O5** | `CommanderOrderQueueService`, `CommanderOrderTargetService`; the card is labelled `Q` (see O9 for the in-game `O`) |
+| ATTACK | `Q` | **done** (M11-B; behaviour fixed in M11-F, O5; target set with a right click since M12-A) | `CommanderOrderQueueService`, `CommanderOrderTargetService`; the card is labelled `Q` (O9 fixed in M11-G) |
 | STOP | `E` | **done** | `StopSelectedUnits` clears the queue (M11-A) |
-| FIRE POS | `T` | **done** (M11-B), broken **OPEN O3** | hold-and-engage fallback; the unit never fires, and the wheel-radius claim must go |
+| FIRE POS | `T` | **done** (M11-B; firing fixed in M11-K, O3; steep arc in M11-T) | a fixed 80 m area whose nearest observed enemy becomes the barrage target |
 | MOVE FAST | `F` | **done** (M11-B) | road override in `CommanderOrderQueueService.pathOverrides`; with O1 this becomes the only way to travel by road |
-| **REVERSE** | `G` | **OPEN O8** | not implemented at all |
+| **REVERSE** | `G` | **done** (M11-H; the base game has no reverse steering, so the mod backs the unit up, O8) | `CommanderReverseService` - open follow-up report O46 in M16 |
 | Queue behind current orders | Shift | **done** | `CommanderIntentFlags.Append` |
 | STOP clears the whole queue | - | **done** | `RequestClearOrders` |
 | Camera: WASD pan | WASD | **done** | `CameraForward/Backward/Left/Right` |
 | **Camera: arrows pan** | arrows | **done** (M11-C) | `CameraForwardAlt`/... default to the arrow keys and pan alongside WASD |
-| Camera: wheel zoom | wheel | **done** | `CommanderCameraPatches` |
-| **Camera: middle-drag rotates** | M2-drag | **done** (M11-C) | `CameraRotateDrag`; drag-pan deleted |
-| **Camera: hover unit + wheel = follow zoom** | wheel over unit | **done** (M11-C) | selects the hovered unit and enters the follow camera |
-| **Camera: Space jumps to last flare or unit loss** | Space | **done** (M11-E) | jumps to the newest alert or flare; centres the selection when nothing newer |
+| Camera: wheel zoom | wheel | **done**; with the tilt modifier it tilts (M11-W, D50) | `CommanderCameraPatches` |
+| **Camera: middle-drag rotates** | M2-drag | **done** (M11-C); a middle double click resets the view (M11-W, O49) | `CameraRotateDrag`; drag-pan deleted |
+| ~~Camera: hover unit + wheel = follow zoom~~ | wheel over unit | **removed in M11-W (D50)** | the wheel never selects a unit; the FOLLOW cell under the map enters the follow camera |
+| **Camera: Space jumps to last flare or unit loss** | Space | **done** (M11-E; exact tap/hold semantics in M12-E) | jumps to the newest alert or flare; centres the selection when nothing newer |
 | **Unit information panel** | `I` | **done** (M11-D) | `CommanderUnitPanel`: weapons, platform, colour bands, game data only |
 | **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **done** (M11-E) | four buttons under the map, synced flares, map ring + world beacon, game smoke and ping |
 
@@ -1128,6 +1128,28 @@ order (M12-B).
 
 ---
 
+## O41/O42 - the M12-F document sweep
+
+**Done (M12-F):**
+
+- the root `README.md` was rewritten for the current mod: the Commander role and wallet, factories and production,
+  depots/reserve/reinforcement, builders (build, rebuild, repair, salvage), the order console and the mouse contract,
+  supply, the camera/map, multiplayer, requirements and the debug harness note. The deleted stacks (Air Command,
+  Supply Heli, the SAM-site tool, pinning, the road toggle, AI hand-back, radar coverage, the aircraft reserve) are
+  gone from it;
+- the schema cross-check table in this document was brought up to date (ATTACK/FIRE POS/REVERSE/MOVE FAST done,
+  the wheel-follow row marked removed in M11-W, the middle double click reset and the map routing recorded);
+- historical sections in [08-implementation-plan.md](08-implementation-plan.md) that still described the old
+  left-click confirm, the wheel-sized FIRE POS circle and the deleted `CommanderMinimap.cs` carry a superseded note;
+- [ui/commander-ui-design.md](ui/commander-ui-design.md) U15 lists the current camera controls (no wheel-follow) and
+  U16 the right-click confirm with the Shift repeat.
+
+**O43** (base-game mouse defaults reacting to the middle button) cannot be decided from the managed assemblies: the
+base input the Commander mode leaves running polls Rewired actions only, and nothing in the code binds Mouse2 to
+them. It stays a **VERIFY** item for an in-game check with a profile that does bind the middle button.
+
+---
+
 ## M12 audit - command-schema discrepancies (O35-O43)
 
 A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
@@ -1148,9 +1170,9 @@ planned in [08-implementation-plan.md](08-implementation-plan.md) (M12-A..M12-F)
 | O39 | The contextual row caps at three cells and `AddDisbandCell` always added one (even disabled, before REPAIR / RESUPPLY / RELOCATE), so a fourth cell was silently invisible | `AddDisbandCell` returns when the unit cannot be disbanded; the three-slot order (BUILD, RADAR, DISBAND, then REPAIR / RESUPPLY / RELOCATE while a slot is free) is documented | **M12-D done** |
 | O40 | `Space` did not match the schema: a tap jumps to the last alert when one exists (else centres) and a hold >= 0.45 s jumps too (only toggling follow when there is no alert) | the code behaviour is kept; `docs/ui/wargame-commands.md` now states tap/hold exactly | **M12-E done** |
 | O40 | The authoritative schema listed only the console orders; the contextual-row hotkeys (`B`, `C`, `P`, `T`, `G`) and the pick-mode buttons were undocumented | `CommanderCommandCard` badges vs `docs/ui/wargame-commands.md` | **M12-A (docs)** |
-| O41 | `README.md` advertises deleted systems: Air Command (missions, loadouts, in-progress editing), Supply Heli, the SAM-site builder ("Experimental"), pinning, the road toggle, AI hand-back, radar coverage, aircraft reserve/refund | root `README.md` vs M6 (D17, D33) and M11-G | M12-F |
-| O42 | Stale statements: the schema cross-check table still says ATTACK "OPEN O5", FIRE POS "broken OPEN O3", REVERSE "OPEN O8" and lists "hover unit + wheel = follow zoom" as done; `08` references `UI/CommanderMinimap.cs` (deleted in U5) and several "LMB send"/"left click sends" lines; `ui/commander-ui-design.md` U15 still lists the wheel-follow and U16 the left-click reinforce discipline | `docs/09-open-issues.md` cross-check table, `docs/08-implementation-plan.md`, `docs/ui/commander-ui-design.md` | M12-F |
-| O43 | Base-game mouse defaults that could still react to the middle button (Rewired "Map" / "ToggleHoldSelectedUnits" / "Cancel" bindings, uGUI elements drawn over the HUD) cannot be verified from the assemblies | `ExtraUiInput.Update` (Rewired only), no patch on those actions | M12-F (in-game) |
+| O41 | `README.md` advertised deleted systems: Air Command (missions, loadouts, in-progress editing), Supply Heli, the SAM-site builder ("Experimental"), pinning, the road toggle, AI hand-back, radar coverage, aircraft reserve/refund | the root `README.md` is rewritten for the current mod: economy, factories/reserve, depots and reinforcement, builders, the order console, supply, the camera/map contract, multiplayer | **M12-F done** |
+| O42 | Stale statements: the schema cross-check table still said ATTACK "OPEN O5", FIRE POS "broken OPEN O3", REVERSE "OPEN O8" and listed "hover unit + wheel = follow zoom" as done; `08` referenced `UI/CommanderMinimap.cs` (deleted in U5) and several "LMB send"/"left click sends" lines; `ui/commander-ui-design.md` U15 still listed the wheel-follow and U16 the left-click reinforce discipline | the cross-check table was brought to the current state, historical sections carry a superseded note (M12-A/M11-W/M12-B), the U15 camera bullet and U16 click discipline are corrected and the deleted-minimap reference is noted | **M12-F done** |
+| O43 | Base-game mouse defaults that could still react to the middle button (Rewired "Map" / "ToggleHoldSelectedUnits" / "Cancel" bindings, uGUI elements drawn over the HUD) could not be verified from the assemblies | `ExtraUiInput.Update` polls Rewired actions only and the Commander input runs before the world click path; nothing in the assemblies binds Mouse2 to those actions. Left as **VERIFY** for an in-game check with a profile that does bind the middle button | M12-F (in-game) |
 
 ---
 
@@ -1181,6 +1203,7 @@ Every schema item and every owner report (O1-O32) is delivered: M11 is complete,
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
 camera-angle revision (O33), the M11-V revision (O34), the schema audit M12 (O35, O36 fixed; O37 reverted as O50, O38,
-O39 fixed, O40 fixed), the builder wreckage recycling M13 (O44) and the rapid reinforcement placement M14 (O45)
-followed the play-tests after M11-J/M11-K. The trailer/container towing feature (O48) is planned as M15 and the
-REVERSE and artillery fire-control reports (O46, O47) as the M16 fix pass.
+O39 fixed, O40 fixed; O41/O42 fixed in the M12-F doc sweep, O43 left for an in-game check), the builder wreckage
+recycling M13 (O44) and the rapid reinforcement placement M14 (O45) followed the play-tests after M11-J/M11-K. The
+trailer/container towing feature (O48) is planned as M15 and the REVERSE and artillery fire-control reports (O46, O47)
+as the M16 fix pass.

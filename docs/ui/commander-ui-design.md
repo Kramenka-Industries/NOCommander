@@ -250,7 +250,7 @@ reserve entry, ground vehicles and ships alike:
   Since M12-A (O35, D50) that second click is the **right** button - the target is an order to the dispensed unit.
 - **ESC cancels target mode** at any time (right click confirms it).
 - **Holding Shift at confirm keeps the picked unit armed** so successive right clicks place several reinforcements on
-  separate points without re-picking the row (planned M14, O45, D52). Without Shift the mode ends after one
+  separate points without re-picking the row (M14, O45, D52). Without Shift the mode ends after one
   placement; ESC or an empty reserve ends it either way.
 - **Ships live in the reserve too.** The reinforce panel lists ships from the naval reserve alongside ground
   vehicles, and its ship rows launch through the same target flow; the separate Naval Reserve panel remains for
@@ -297,8 +297,9 @@ existing hotkey, the existing binding is unbound.
 - **Mouse**: RMB ground/minimap = move; RMB enemy = attack; right-drag = set facing; hover enemy shows line-of-fire
   (solid effective, transparent out of range, dotted blocked, red icon + reason invalid).
 - **Queueing**: Shift while issuing queues behind current orders; STOP clears all current and queued orders.
-- **Camera**: WASD/arrows pan, wheel zoom (hover unit + wheel follows that unit), middle-drag rotates, Space jumps to
-  the last flare or friendly unit loss.
+- **Camera**: WASD/arrows pan, wheel zoom (the hover unit + wheel follow was removed in M11-W, D50 - the wheel tilts
+  with its modifier and never selects; the FOLLOW cell under the map enters the follow camera), middle-drag rotates,
+  a middle double click resets the view (M11-W), Space jumps to the newest alert or centres on the selection (M12-E).
 - **Unit information panel (`I`)**: full data sheet for selected or hovered enemy unit with weapons/ranges,
   accuracy, damage, ROF, armour, strength, size, optics, road/off-road speed, stealth, fuel/autonomy, stabilizer,
   year/type; stats colour-coded red poor / orange average / green good / blue excellent. Only game-provided fields

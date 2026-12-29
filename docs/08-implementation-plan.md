@@ -53,7 +53,7 @@ synced state model and its transport come first, because every later service is 
 | M12-C | Tactical-map selection (left click an icon selects it) | **removed** | Shipped and then reverted at the owner's request: it got in the way of fast camera panning on the map (O50) | D50 |
 | M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | **done** | Docs promise a global `B` and the row drops a fourth cell | D41 |
 | M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | **done** | Code and schema text disagreed; the code behaviour (alert jump first) is kept and documented | D41, D50 |
-| M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
+| M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 06/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | **done** (O43 left as an in-game verify) | Several documents still described deleted systems | - |
 | M13 | Wreckage recycling: builder units recycle and remove a wreck they are sent to, returning 20% of the wreck's unit price to the Commander (O44) | **done** | The builder right-clicks and the economy exist; base-game wreckage has no Commander use yet | D16, D28, D51 |
 | M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | **done** | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 | M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | planned | The RELOCATE/trailer flow exists; it only knows the `manpower == 0` trailer heuristic and accepts either hauler | D8, D28, D53 |
@@ -130,7 +130,7 @@ were for, riding on that queue: `Q` ATTACK, `T` FIRE POS, `F` MOVE FAST (`E` STO
 | Kind semantics | `Core/CommanderOrderQueueService.cs` | `TryQueueOrders` takes the kind and filters the selection: ATTACK / FIRE POS / MOVE FAST are **ground** orders (ships are skipped), MOVE still splits ground and ships by the point kind. Arrival: a FIRE POS area is reached when the unit is inside the circle (`max(tolerance, radius)`), the rest keep the 45 m / 160 m tolerance |
 | Arrival effects | same | an ATTACK or FIRE POS order ends with the unit **holding position** and fighting from where it stopped (`SetUnitHoldPosition(true)` + a stop at its own position, under the `issuingForUnitId` guard so the foreign-order check ignores it); the next queued order or STOP releases the hold. A MOVE just stops |
 | MOVE FAST | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | road-based travel: `CommanderDirectPathService.TrySetDirectPath` / `TryGetDirectPath` let the queue switch the unit's direct-path setting off for the duration of the order, and `pathOverrides` gives the unit its own setting back when the order finishes, is replaced, is cleared, or the unit leaves the queue |
-| Target-click mode | `Core/CommanderOrderTargetService.cs` | pressing the order's key (or its card cell) starts a target pick: a fresh left click sends, RMB/ESC cancels, the mouse wheel sizes a FIRE POS circle (20-400 m, default 80 m), Shift+click queues behind the current orders. Same click discipline as placement and quick reinforce (U16) |
+| Target-click mode | `Core/CommanderOrderTargetService.cs` | pressing the order's key (or its card cell) starts a target pick: a fresh ~~left click~~ **right click** sends (M12-A, D50), ESC cancels, the mouse wheel sizes a FIRE POS circle (20-400 m, default 80 m - **removed in M11-F, the area is a fixed 80 m**), Shift+click queues behind the current orders. **Superseded:** the confirm button is the right button since M12-A (O35) and the pick is on the ground or on a map since M12-B |
 | Ghost | same | a point label for ATTACK / MOVE FAST and a projected ground circle with its radius for FIRE POS |
 | Console cells | `UI/CommanderCommandCard.cs` | `ATTACK Q`, `FIRE POS T`, `MOVE FAST F` on a unit selection, enabled when the selection has a commandable ground vehicle; the cell stays lit while its target mode is active. HOLD and AI stay mouse-only |
 | Queue markers | `Units/CommanderWorldMarkerRenderer.cs` | the head is labelled and coloured by its kind (`MOVE` cyan, `ATTACK` orange, `FIRE POS` amber, `MOVE FAST` green) - the host's own destination marker is only used for MOVE so it cannot double-draw - entries behind it stay a numbered chain, and a FIRE POS entry draws its area circle |
@@ -160,7 +160,8 @@ were for, riding on that queue: `Q` ATTACK, `T` FIRE POS, `F` MOVE FAST (`E` STO
 1. Select ground units, press `Q`, click a point: the units drive there, engage what they meet on the way and
    **hold position** on arrival (the plan's hold state shows on the selection card).
 2. Press `T`, move the cursor: a circle follows the ground; the wheel changes its radius; left click sends it. The
-   units drive into the circle and hold there; the area is drawn on the ground afterwards.
+   units drive into the circle and hold there; the area is drawn on the ground afterwards. **Superseded:** the area is
+   a fixed 80 m (M11-F) and a right click sends it (M12-A).
 3. Press `F`, click a point with a unit whose ROAD cell reads `ROAD OFF`: the unit switches to the road network for
    the trip and its `ROAD OFF` state comes back afterwards.
 4. Shift+`Q`/`T`/`F` appends the order behind the current ones; the queue markers chain and the card shows the
@@ -201,7 +202,7 @@ FIRE POS wheel claim (O3) went with them because it was the same kind of thing -
 | Transport mode per order | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | the mode is applied when a head is handed to the unit and cleared when the entry ends: MOVE FAST travels by the base game's road network, every other ground order cuts across country. The `pathOverrides` map and the "remember what the unit had" restore are gone - the queue is the only writer and the unit keeps no setting of its own |
 | Road toggle deleted | `UI/CommanderCommandCard.cs`, `Units/CommanderDirectPathService.cs` | the `ROAD ON/OFF` cell, its tooltip and `ToggleFocusedUnit` are deleted (D33); `CommanderDirectPathService` loses its selection dependency and its re-apply helper, keeping only the per-order set and the `PathfindingAgent.Pathfind` patch |
 | Transport mode on the card | `UI/CommanderSelectionCard.cs` | the `road auto/blocked` segment describes the removed setting, so it is replaced: the order line reads `ORDER  MOVE FAST  |  roads` or `ORDER  ATTACK  |  cross-country`, derived from the synced head kind so host and client agree |
-| FIRE POS radius fixed | `Core/CommanderOrderTargetService.cs`, `UI/CommanderCommandCard.cs` | the wheel sizing (and the camera-zoom conflict), the `WHEEL size` ghost label and the tooltip sentence are gone; the area is a fixed 80 m, the ghost reads `LMB send  RMB cancel  SHIFT queues`. The firing half of O3 landed in M11-K |
+| FIRE POS radius fixed | `Core/CommanderOrderTargetService.cs`, `UI/CommanderCommandCard.cs` | the wheel sizing (and the camera-zoom conflict), the `WHEEL size` ghost label and the tooltip sentence are gone; the area is a fixed 80 m, the ghost reads `RMB send  ESC cancel  SHIFT queues` (M12-A). The firing half of O3 landed in M11-K |
 | Order write guard | `Core/CommanderOrderQueueService.cs` | `WithIssueGuard(unit, ...)` wraps every destination write this service owns (head apply, pause stop, arrival stop), so the `ServerSetDestination` patch never reads one of ours as a foreign order |
 
 Acceptance (in game): attack-move a tank column through an enemy - the tanks stop, hold and shoot for as long as
@@ -559,15 +560,18 @@ The code's behaviour is kept and the schema now states it exactly (`CommanderCam
 There is no separate birds-eye or zoom on `Space`; the camera keys are the pan bindings, the wheel (zoom, tilt with
 the modifier), the middle drag (rotate) and the middle double click (reset the view, O49).
 
-### M12-F - documents (O41, O42, O43)
+### M12-F delivered - documents (O41, O42, O43)
 
-- rewrite the root `README.md` for the current mod (economy, factories and the reserve, depots, the console schema,
-  builders, the mouse contract); drop Air Command, Supply Heli, the SAM-site tool, pinning, the road toggle, AI
-  hand-back, radar coverage and the aircraft reserve;
-- fix the stale statements listed in O42 (the schema cross-check table states, `CommanderMinimap.cs`, the "LMB send"
-  lines, the U15 wheel-follow bullet, the U16 reinforce click discipline);
-- play-test check for O43: middle button in the world and over the HUD opens nothing, the base game's own map key and
-  hold bindings do not react to it.
+- the root `README.md` was rewritten for the current mod (the Commander role and wallet, factories and production,
+  depots/reserve/reinforcement, builders, the order console, supply, the camera/map contract, multiplayer,
+  requirements, the debug-harness note); Air Command, Supply Heli, the SAM-site tool, pinning, the road toggle, AI
+  hand-back, radar coverage and the aircraft reserve are gone from it;
+- the stale statements in O42 are fixed or marked superseded: the schema cross-check table in `09` (ATTACK/FIRE
+  POS/REVERSE/MOVE FAST done, the wheel-follow row marked removed in M11-W), the old left-click confirm / wheel-sized
+  FIRE POS / `CommanderMinimap.cs` lines in `08`, and the U15 camera bullet in `ui/commander-ui-design.md`;
+- **O43** cannot be decided from the assemblies (`ExtraUiInput` polls Rewired actions only, nothing binds Mouse2 to
+  them) and stays **VERIFY**: an in-game check with a profile that binds the middle button should confirm that a
+  middle click in the world and over the HUD opens nothing and the base map/hold bindings do not react to it.
 
 ## M13 delivered - builder wreckage recycling (O44)
 
@@ -1215,7 +1219,7 @@ Design: [ui/commander-ui-design.md](ui/commander-ui-design.md).
 | --- | --- | --- |
 | Layout | `UI/CommanderHudLayout.cs` | the one place computing every HUD rect: top bar, minimap, selection card, command card; `ContainsScreenPoint` blocks world clicks over the HUD |
 | Top bar | `UI/CommanderTopBar.cs` | cash + income countdown, score, the three caps, two feed lines, **RESERVE FULL** / **OUT OF CASH** badges (U7), SETTINGS and EXIT |
-| Minimap | `UI/CommanderMinimap.cs` | the map's own sprite as background, friendly dots, camera marker, ping ring list; LMB jumps the camera, RMB orders a move (U5) |
+| Minimap | `UI/CommanderMinimap.cs` | the map's own sprite as background, friendly dots, camera marker, ping ring list; LMB jumps the camera, RMB orders a move (U5). **The file was deleted in U5** - the docked tactical map (`Map/CommanderTacticalMapService.cs`) replaced the separate minimap |
 | Selection card | `UI/CommanderSelectionCard.cs` | single: name, HOLD, HP and AMMO bars, category, road state, current order; multi: per-type counts + combined HP (U6) |
 | Command card | `UI/CommanderCommandCard.cs` | 3x3 contextual grid with hotkeys and tooltips: units (STOP X, AI V, ROAD R, PIN I, DISBAND, RADAR C, REPAIR, RELOCATE), depot (DISPENSE rows, SET/CLEAR RALLY Y), owned factory (PAUSE/RESUME P), taskable factory (TASK T / RELEASE) |
 | Retired | - | CMD panel, FACTION RESERVE window, legacy depot window (`CommanderDepotUi` deleted), pins window, unit-systems/radar window, selection bar, `FACTION FUNDS` box |
@@ -1487,8 +1491,9 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
   POS, `F` MOVE FAST (road-based), `G` REVERSE (back up keeping hull facing), `R` FAST ATTACK (road-based
   attack-move; owner addition, D41).
 - **Queueing**: Shift appends behind current orders; STOP clears the whole queue.
-- **Camera**: WASD/arrows pan (both bound, D41), wheel zoom (hover unit + wheel enters follow zoom), middle-drag
-  rotates (drag-pan deleted), Space jumps to last flare or friendly unit loss.
+- **Camera**: WASD/arrows pan (both bound, D41), wheel zoom (**the hover unit + wheel follow zoom was removed in
+  M11-W, D50** - the wheel tilts with its modifier and never selects), middle-drag rotates (drag-pan deleted), a
+  middle double click resets the view (M11-W), Space jumps to the newest alert or centres on the selection (M12-E).
 - **Unit information panel (`I`)**: full data sheet for selected or tracked enemy unit, colour-coded red/orange/
   green/blue. Only fields present in game data are shown (D41).
 - **Flares**: ATTACK, DEFENCE, HELP, custom message under the map; smoke/map marker + message + audio alert.

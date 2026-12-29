@@ -85,7 +85,7 @@ reused.
 | `Core/CommanderFactoryCatalog.cs` (done, M5) | Factory prefabs, factory cost, faction product list, nuclear launcher warhead cost (D26, D31) |
 | `CommanderPersistence` | Serialize/restore Commander state through the save mod when present, no-op otherwise (D20) |
 | `CommanderCashFlowFeed` | The scrolling transaction feed, `MessageFeed`-style (D21) |
-| `UI/CommanderHudLayout.cs` + `CommanderTopBar.cs` + `CommanderMinimap.cs` + `CommanderSelectionCard.cs` + `CommanderCommandCard.cs` (done, UI-1) | The docked HUD: fixed layout, info bar with alerts, minimap, selection card, contextual command card |
+| `UI/CommanderHudLayout.cs` + `CommanderTopBar.cs` + `CommanderMinimap.cs` + `CommanderSelectionCard.cs` + `CommanderCommandCard.cs` (done, UI-1; `CommanderMinimap.cs` was deleted in U5, the docked tactical map replaced it) | The docked HUD: fixed layout, info bar with alerts, selection card, contextual command card |
 | `UI/CommanderBuildMenu.cs` + `Core/CommanderBuildService.cs` (done, UI-2) | Build sidebar, ghost placement, progress and pause reason on the factory card |
 
 ## Keep unchanged
