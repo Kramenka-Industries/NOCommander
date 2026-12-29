@@ -60,8 +60,6 @@ internal sealed class CommanderWorldMarkerRenderer
             DrawMarker(camera, rallyPoint, "RALLY", new Color(0.95f, 0.78f, 0.22f, 0.9f));
         }
 
-        DrawCarryIndicators(camera);
-
         // Order-confirmation markers (UI-3): RECYCLE, REINFORCE and any other short-lived order feedback.
         IReadOnlyList<CommanderOrderMarkerService.Marker> orderMarkers = CommanderOrderMarkerService.Active;
         for (int i = 0; i < orderMarkers.Count; i++)
@@ -78,60 +76,6 @@ internal sealed class CommanderWorldMarkerRenderer
         }
     }
 
-
-    /// <summary>
-    /// The transport status tag above every hauler with an active carry (M17, O51): LOADING / UNLOADING with the
-    /// progress percentage, or TOWING / CARRYING with the payload's name. Read from the synced state, so host and
-    /// client show the same indicator.
-    /// </summary>
-    private static void DrawCarryIndicators(Camera camera)
-    {
-        CommanderState? state = CommanderStateService.LocalState;
-        if (state == null || state.Carries.Count == 0)
-        {
-            return;
-        }
-
-        for (int i = 0; i < state.Carries.Count; i++)
-        {
-            CommanderCarryEntry carry = state.Carries[i];
-            if (carry.HaulerUnitId == 0u
-                || !new PersistentID { Id = carry.HaulerUnitId }.TryGetUnit(out Unit hauler)
-                || hauler == null
-                || hauler.disabled)
-            {
-                continue;
-            }
-
-            string name = string.IsNullOrEmpty(carry.PayloadName) ? "payload" : carry.PayloadName;
-            string label;
-            Color color;
-            switch ((CommanderCarryStage)carry.Stage)
-            {
-                case CommanderCarryStage.Approaching:
-                    label = $"LOAD  {name}";
-                    color = new Color(0.5f, 0.9f, 0.55f, 0.9f);
-                    break;
-                case CommanderCarryStage.Loading:
-                    label = $"LOADING  {name}  {Mathf.Clamp01(carry.Progress):P0}";
-                    color = new Color(0.95f, 0.8f, 0.25f, 0.95f);
-                    break;
-                case CommanderCarryStage.Unloading:
-                    label = $"UNLOADING  {name}  {Mathf.Clamp01(carry.Progress):P0}";
-                    color = new Color(0.95f, 0.55f, 0.25f, 0.95f);
-                    break;
-                default:
-                    label = carry.Mode == (byte)CommanderCarryMode.Container
-                        ? $"CARRYING  {name}"
-                        : $"TOWING  {name}";
-                    color = new Color(0.55f, 0.85f, 0.95f, 0.9f);
-                    break;
-            }
-
-            GlobalPosition tagPosition = (hauler.transform.position + Vector3.up * 7f).ToGlobalPosition();
-            DrawMarker(camera, tagPosition, label, color);
-        }
-    }
 
     /// <summary>
     /// A unit's order queue (M11-A, M11-B): the head is labelled with its kind (MOVE / ATTACK / FIRE POS / MOVE FAST)

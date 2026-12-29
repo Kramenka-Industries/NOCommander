@@ -246,10 +246,11 @@ containers:
     STOP cancels an in-progress load/unload handling but never drops the attached payload by accident.
   - `RELOCATE` on a payload remains a one-click convenience: it finds the nearest idle hauler of the right class and
     queues `LOAD` + `UNLOAD` at the clicked point.
-- **Indicators:** the world tag over a hauler reads `LOAD <name>`, `LOADING <name> 42%`, `TOWING <name>`,
-  `CARRYING <name>` or `UNLOADING <name> 42%`; the selection card has a `TRANSPORT` line and the command-card cell
-  shows a progress bar while handling. The carries are synced (hauler id, payload id, mode, stage, progress, payload
-  name) so host and clients show the same state and render the same attached payload.
+- **Indicators:** the attached payload itself is the in-world indication (no 3D label is drawn over the hauler): a
+  trailer behind the tractor, a container on the flatbed. The unit card carries a `TRANSPORT` line (`LOADING <name>
+  42%`, `UNLOADING <name> 42%`, `TOWING <name>` or `CARRYING <name>`) and the command-card cell shows the handling
+  progress bar. The carries are synced (hauler id, payload id, mode, stage, progress, payload name) so host and
+  clients show the same state and render the same attached payload.
 - **Spinning fix:** a newly spawned or unloading tractor/flatbed is stopped with the base game's own hold/stop call
   and is never sent a destination equal to its own position; a driving hauler is explicitly released from hold before
   its destination is written.

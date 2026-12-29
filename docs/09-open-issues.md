@@ -61,7 +61,7 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
 | O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
 | O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **FIXED** (M15: the YAML class catalog, class-matched haulers, paired spawns with a carry job, and the LOAD / UNLOAD cell; revised in M17/O51 to keep the payload visible and make LOAD/UNLOAD queued orders) |
-| O51 | Trailer intersects the tractor and is flung by physics; the container is invisible while transported and no indicator names the payload; LOAD/UNLOAD are not shift-queueable; right-clicking an empty hauler on a matching payload should load it (fast-moving if out of reach); a loaded hauler should have an UNLOAD command clicked onto a terrain point; newly spawned/unloading tractors and flatbeds spin in place | mobile emplacements, order queue, input, UI | **FIXED** (M17: visible frozen attachment behind/on the hauler, synced carry indicators, LOAD/UNLOAD order kinds with Shift-append, direct right-click load, UNLOAD target pick onto the terrain, and the hold/self-destination spin fix) |
+| O51 | Trailer intersects the tractor and is flung by physics; the container is invisible while transported and no indicator names the payload; LOAD/UNLOAD are not shift-queueable; right-clicking an empty hauler on a matching payload should load it (fast-moving if out of reach); a loaded hauler should have an UNLOAD command clicked onto a terrain point; newly spawned/unloading tractors and flatbeds spin in place | mobile emplacements, order queue, input, UI | **FIXED** (M17: visible frozen attachment behind/on the hauler, unit-card carry note, LOAD/UNLOAD order kinds with Shift-append, direct right-click load, UNLOAD target pick onto the terrain, and the hold/self-destination spin fix) |
 
 ---
 
@@ -1330,9 +1330,9 @@ fix that too."
   it by the body separation, runs the 10 s unload and leaves the payload on the clicked spot. Shift+right click
   appends both to the queue. `RELOCATE` now queues `LOAD` + `UNLOAD`; paired spawns attach immediately and queue
   `UNLOAD` to the destination.
-- **Indicators**: synced `CommanderState.Carries` drives a world tag over the hauler (`LOAD`, `LOADING 42%`,
-  `TOWING name`, `CARRYING name`, `UNLOADING 42%`), a `TRANSPORT` line on the selection card and a progress bar on
-  the command-card cell.
+- **Indicators**: the attached payload is visible in the world (no 3D label over the hauler); synced
+  `CommanderState.Carries` drives a `TRANSPORT` line on the unit card (`LOADING 42%`, `TOWING name`, `CARRYING
+  name`, `UNLOADING 42%`) and a progress bar on the command-card cell.
 - **Spin fix**: a spawned hauler is no longer created held; load/unload hold uses `SetHoldPosition(true)` /
   `StopImmediately` and never sends the hauler a destination equal to its own position; driving explicitly releases
   hold before the destination is written.

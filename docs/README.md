@@ -73,7 +73,7 @@ several (O45, D52).
 fixed (O41, O42). **M15 is delivered**: a tractor pulls a listed trailer and a flatbed carries a listed container from the editable
 `classes.yml` list, and payloads spawn with their hauler (O48, D53). **M17 is delivered**: the carried payload stays
 visible and frozen behind the tractor / on the flatbed (never intersecting or flung), `LOAD` / `UNLOAD` are
-shift-queueable orders with synced status indicators, right-clicking an empty hauler on a matching payload loads it
+shift-queueable orders with a synced status note on the unit card (no 3D label over the hauler), right-clicking an empty hauler on a matching payload loads it
 (fast-moving by road when out of reach), and spawned/unloading haulers no longer spin in place (O51, D56, protocol 17).
 **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
 

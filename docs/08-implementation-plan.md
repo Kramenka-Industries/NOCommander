@@ -58,7 +58,7 @@ synced state model and its transport come first, because every later service is 
 | M14 | Rapid reinforcement: holding Shift while placing a reinforcement point keeps the same reserve unit selected so the next right click places another one (O45) | **done** | Reinforcement placement works; placing several units at once costs a panel re-pick per unit | D50, U16, D52 |
 | M15 | Trailer towing and container transport: a tractor pulls trailer-like units, a flatbed loads and carries container-like units; both classes come from an editable YAML list, and a spawned trailer/container arrives paired with its hauler so the depot apron stays clear (O48) | **done** | The RELOCATE/trailer flow existed; it only knew the `manpower == 0` trailer heuristic and accepted either hauler | D8, D28, D53 |
 | M16 | Fix pass: REVERSE backs a unit toward the point instead of spinning in place (O46), and owned artillery FIRE POS / ATTACK work from stand-off range without depending on `MobileArtilleryAI` (O47) | planned | The play-test after M14/M15 reported both; they block core wargame orders on artillery and every vehicle | D54, D55 |
-| M17 | Visible payload transport: trailers ride behind the tractor, containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD become shift-queueable orders with indicators (protocol 17); no spin on spawn/unload (O51) | **done** | The M15 carry despawned the payload (invisible, no indication) and the placement still intersected the hauler, so physics flung it; LOAD/UNLOAD were contextual side actions, not queueable | D53, D56 |
+| M17 | Visible payload transport: trailers ride behind the tractor, containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD become shift-queueable orders with a unit-card status note (protocol 17); no spin on spawn/unload (O51) | **done** | The M15 carry despawned the payload (invisible, no indication) and the placement still intersected the hauler, so physics flung it; LOAD/UNLOAD were contextual side actions, not queueable | D53, D56 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -732,7 +732,7 @@ spawned or unloading tractors/flatbeds also spun in place.
 | Carry state | `Net/CommanderState.cs`, `Net/CommanderNet.cs` | protocol **17**: `CommanderCarryEntry` (hauler id, payload id, mode, stage, progress, payload name) in `CommanderState.Carries`, plus the order kinds `Load` (7) and `Unload` (8) |
 | Carry service | `Units/CommanderMobileEmplacementService.cs` | keeps the attachment records, the 10 s load/unload timers, the server-side payload hold/release and the carry sync. The old remove/restore job is gone: the payload stays alive with its ammo, radar and ownership. `BeginLoadOrder`, `TryStartLoading`, `TryStartUnloading`, `AttachPayloadNow`, `CancelHandlingForOrder` and `SetDownPayloadSafely` are the queue's hooks |
 | Queue integration | `Core/CommanderOrderQueueService.cs`, `Core/CommanderOrderTargetService.cs`, `Units/CommanderMoveService.cs`, `Core/CommanderInputController.cs` | `LOAD` and `UNLOAD` are normal queue heads (Shift appends). `LOAD` fast-moves on roads to the payload when out of reach, handles 10 s and attaches; `UNLOAD` drives past the drop point by the body separation, handles 10 s and sets the payload on the clicked spot. Right-clicking a matching payload with an empty hauler queues `LOAD` directly; the ninth grid cell is `LOAD`/`UNLOAD` (`L`) and uses the order-target pick. RELOCATE queues `LOAD` + `UNLOAD`; a paired spawn attaches at once and queues `UNLOAD` to the dispense destination |
-| Indicators | `Units/CommanderWorldMarkerRenderer.cs`, `UI/CommanderSelectionCard.cs`, `UI/CommanderCommandCard.cs` | world tag over the hauler (`LOAD` / `LOADING 42%` / `TOWING name` / `CARRYING name` / `UNLOADING 42%`), a `TRANSPORT` line on the selection card, and the grid cell shows a progress bar while loading/unloading |
+| Indicators | `UI/CommanderSelectionCard.cs`, `UI/CommanderCommandCard.cs` | a `TRANSPORT` line on the unit card (`LOADING 42%` / `TOWING name` / `CARRYING name` / `UNLOADING 42%`) and a progress bar on the grid cell while handling; the visible attached payload is the world indication, no 3D label is drawn over the hauler |
 | Spin fix | `Core/CommanderPairedSpawnService.cs`, `Units/CommanderMobileEmplacementService.cs`, `Core/CommanderOrderQueueService.cs` | a spawned hauler is no longer held at spawn; handling calls `SetHoldPosition(true)` (`StopImmediately`) and never writes a destination equal to its own position; driving releases hold before writing the destination |
 
 Design decisions and risks: the payload stays a live object instead of being despawned (D56), so its identity and
@@ -743,12 +743,13 @@ LOAD or UNLOAD that cannot reach its point within the queue timeout (240 s) is r
 the payload. Tests are the in-game acceptance below; no automated tests exist for scene objects.
 
 Acceptance (in game): right-click a trailer with an empty tractor selected from far away: the tractor fast-moves by
-road to it, shows `LOADING` with progress, attaches it visibly behind itself and shows `TOWING <name>`; the trailer
-never intersects or gets flung. The same with a flatbed and a container shows the container on the flatbed and
-`CARRYING <name>`. Select the loaded tractor, press `UNLOAD` (`L`), right-click a terrain point: the tractor drives
-past the point, shows `UNLOADING` progress and leaves the trailer on the spot; Shift+right click queues it behind a
-MOVE. Dispense a trailer/container: the hauler spawns without spinning, drives off with the payload visible and sets
-it down at the destination. Host and client see the same attached payload and indicator.
+road to it, shows `LOADING` with progress on its unit card, attaches it visibly behind itself and the unit card
+reads `TOWING <name>`; the trailer never intersects or gets flung. The same with a flatbed and a container shows the
+container on the flatbed and `CARRYING <name>` on the card. Select the loaded tractor, press `UNLOAD` (`L`),
+right-click a terrain point: the tractor drives past the point, shows `UNLOADING` progress and leaves the trailer on
+the spot; Shift+right click queues it behind a MOVE. Dispense a trailer/container: the hauler spawns without
+spinning, drives off with the payload visible and sets it down at the destination. Host and client see the same
+attached payload and card note.
 
 ## M16 planned - fix pass: REVERSE and artillery fire control (O46, O47)
 

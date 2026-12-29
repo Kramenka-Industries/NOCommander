@@ -40,7 +40,7 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D53 | Trailer and container classes | A YAML list (`trailers:`, `containers:`) decides what a tractor pulls and what a flatbed carries; a spawned payload arrives with its hauler; `LOAD` / `UNLOAD` are queueable orders on the ninth grid cell (revised in D56/M17) |
 | D54 | REVERSE drives the body | REVERSE must actually move the unit backwards at reverse speed (the M11-H rigidbody drive reported as stuck) |
 | D55 | Artillery fires without the base AI | An owned indirect-fire piece is recognised by its weapon data and fires FIRE POS / ATTACK from stand-off range even without `MobileArtilleryAI` |
-| D56 | Visible payload transport and queued LOAD / UNLOAD | Trailers ride behind the tractor and containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD are shift-queueable orders with indicators, and the attached payload is never despawned |
+| D56 | Visible payload transport and queued LOAD / UNLOAD | Trailers ride behind the tractor and containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD are shift-queueable orders with a unit-card status note (no 3D label - the attached payload is the indication), and the attached payload is never despawned |
 
 ## Decisions in detail
 
@@ -835,9 +835,10 @@ Consequences (M17, O51):
   runs the same placement from the synced carry entry.
 - **The carried state is synced** (`CommanderState.Carries`, protocol 17): hauler id, payload id, mode
   (trailer/container), stage (approaching/loading/carried/unloading), progress and the payload's display name. The
-  world tag, selection card and command-card progress bar all read it, so a client sees the same `LOADING` /
-  `UNLOADING` / `TOWING` / `CARRYING <name>` indicator as the host. This also covers "container invisible with no
-  indication": the container is rendered on the flatbed and named.
+  unit card's `TRANSPORT` line and the command-card progress bar read it, so a client sees the same `LOADING` /
+  `UNLOADING` / `TOWING` / `CARRYING <name>` note as the host. No 3D label is drawn over the hauler: the visible
+  attached payload itself is the world indication. This also covers "container invisible with no indication": the
+  container is rendered on the flatbed and named on the card.
 - **`LOAD` and `UNLOAD` are order-queue kinds** (`CommanderOrderKind.Load` / `Unload`), not contextual side
   actions. `LOAD` names the payload in `TargetUnitId`; out of reach it drives on the road network (fast move) and
   attaches after a 10 s handling step. `UNLOAD` drives the hauler past the clicked drop point by the body

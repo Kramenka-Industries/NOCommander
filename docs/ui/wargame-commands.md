@@ -130,8 +130,9 @@ Orders fall into two tiers.
 - **The ninth grid cell carries the hauler command** (M17, O51): on a selected tractor/flatbed it reads `LOAD` while
   empty and `UNLOAD` while carrying, uses the same right-click target pick as the other console orders and is
   Shift-queueable; while the 10 s load/unload runs it shows `LOADING 42%` / `UNLOADING 42%` with a progress bar.
-  The world indicator over the hauler reads `LOAD <name>`, `LOADING <name> 42%`, `TOWING <name>`,
-  `CARRYING <name>` or `UNLOADING <name> 42%`, and the selection card repeats it on a `TRANSPORT` line.
+  The unit card shows the transport note on a `TRANSPORT` line (`LOADING <name> 42%`, `TOWING <name>`,
+  `CARRYING <name>` or `UNLOADING <name> 42%`); no 3D label is drawn over the hauler, the attached payload itself
+  is the world indication.
 - **Payload classes** (M15/M17, O48/O51): a tractor handles a listed trailer and a flatbed a listed container; the
   lists are the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A
   payload dispensed from a depot arrives **already attached** to its hauler (which spawns in front of the depot

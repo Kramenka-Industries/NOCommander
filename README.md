@@ -90,7 +90,7 @@ to cycle by type, `Ctrl+1-0` / `1-0` for ten control groups) and order them with
 - Trailers are towed behind a tractor and containers ride on a flatbed, kept visible and frozen while attached so
   they never intersect or get flung: with an empty hauler selected, right-click the payload to **LOAD** it (it
   fast-moves there by road when out of reach), and with a loaded hauler use **UNLOAD** then right-click the drop
-  point. Both are Shift-queueable orders with loading/unloading indicators. **RELOCATE** remains the one-click
+  point. Both are Shift-queueable orders; the unit card shows the loading/unloading or towing/carrying note. **RELOCATE** remains the one-click
   payload move.
 
 ## Camera and map
