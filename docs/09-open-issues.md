@@ -45,6 +45,15 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O32 | The mouse schema: middle button never selects or opens menus, the wheel only scrolls and tilts with a modifier, a middle double click resets the camera to the birds-eye view, left selects, right orders | input, camera, docs | **FIXED** (M11-W: the tilt + birds-eye camera, the wheel no longer selects a unit, the base radial menu is kept shut, and the schema is documented in [ui/wargame-commands.md](ui/wargame-commands.md)) |
 | O33 | The Commander camera should be more top-down, a higher angle | camera | **FIXED** (M11-W revision: the standard command perspective is 78 degrees, the tilt still goes down to 20) |
 | O34 | A builder should be able to repair still-operational buildings too, like units | repair | **FIXED** (M11-V revision: the mod's own damage test decides, and the base game's repair is turned on for a prefab that never flagged itself repairable) |
+| O35 | Order-panel targets react to the left mouse button instead of the right one the schema names | input, schema | **FIXED** (M12-A: right click confirms an order target, ESC cancels, the same cell/hotkey toggles the pick off; also applied to the reinforce target and the trailer RELOCATE destination) |
+| O36 | The tactical map is outside the order path: right-click on the docked map never issues a move, the fullscreen map is not routed, a picked order cannot be pointed on the map, and a map right-click cannot attack an enemy icon | map, input | **OPEN** (plan M12-B) |
+| O37 | Left click on a tactical-map icon does not select into the Commander selection | map, selection | **OPEN** (plan M12-C) |
+| O38 | `B` is not a global build key (card-cell hotkey only, and the card is hidden with no selection) | hotkeys | **OPEN** (plan M12-D) |
+| O39 | The contextual row keeps three cells and silently drops the rest (DISBAND is always added before REPAIR/RESUPPLY/RELOCATE) | command card | **OPEN** (plan M12-D) |
+| O40 | `Space` semantics differ from the schema text (tap/hold) and the contextual hotkeys were not documented | camera, docs | **OPEN** (plan M12-E; the contextual hotkeys are documented in M12-A) |
+| O41 | `README.md` still advertises Air Command, Supply Heli, SAM sites, pinning, the road toggle and AI hand-back - all deleted in M6/M11 | docs | **OPEN** (plan M12-F) |
+| O42 | Stale statements across the design docs (schema cross-check OPEN states, `CommanderMinimap.cs`, "LMB send", "hover + wheel follows") | docs | **OPEN** (plan M12-F) |
+| O43 | Base-game mouse defaults (Rewired Map/Hold, uGUI over the HUD) not verifiable from the assemblies | verification | **OPEN** (plan M12-F, in-game check) |
 
 ---
 
@@ -889,6 +898,58 @@ was.
 
 ---
 
+## O35 - Order targets confirm on the left button instead of the right one
+
+**Owner report:** "Orders clicked on the order panel still react to left mouse button to set the target on the 3d map
+instead of right mouse as detailed in docs."
+
+**Cause:** the D50 table said "Left ... confirm a placement or a target" and the pick modes were written to it: a
+console order armed on `PrimaryAction`, confirmed on `PrimaryAction.IsUp()` and cancelled on `SecondaryAction.IsDown()`
+- the opposite of the order button. Quick reinforce did the same, and the trailer RELOCATE destination was confirmed
+by a left click with no right-click cancel at all.
+
+**Fixed in M12-A** (`Core/CommanderOrderTargetService.cs`, `Core/CommanderReinforceService.cs`,
+`Core/CommanderInputController.cs`, `Units/CommanderMobileEmplacementService.cs`, `UI/CommanderCommandCard.cs`,
+`UI/CommanderReinforceMenu.cs`):
+- an order picked on the console (cell or hotkey) now confirms with a fresh **right** click; the left click that
+  picked the cell can never confirm and a left click during a pick does nothing; ESC cancels, and pressing the same
+  cell (or hotkey) again takes the pick back (`CommanderOrderTargetService.Toggle`);
+- the same for the quick-reinforce target (and ship launch point) and for the trailer RELOCATE destination (which
+  also gains the missing ESC cancel);
+- the ghost and panel texts read `RMB send  ESC cancel  SHIFT queues` (reinforce: `RMB send  ESC cancel`);
+- the schema's mouse contract now separates a **placement** (left click: building ghost, flare, rally point) from an
+  **order target** (right click: console orders, reinforce, relocate), with a pick-mode table;
+- the contextual-row hotkeys (`B`, `C`, `P`, `T`, `G`) are documented in the schema, and the stale "a building hit in
+  the last 30 seconds cannot be repaired" sentence from O31 is corrected to the O34 behaviour.
+
+---
+
+## M12 audit - command-schema discrepancies (O35-O43)
+
+A read of the authoritative schema ([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract
+against the code, after the M11-W mouse pass. Each row was checked in the source; the slices that fix them are
+planned in [08-implementation-plan.md](08-implementation-plan.md) (M12-A..M12-F).
+
+| # | Discrepancy | Evidence in the code | Slice |
+| --- | --- | --- | --- |
+| O35 | A console order picked on the card is confirmed with the **left** button and cancelled with the right one; the ghost says `LMB send RMB cancel` | `CommanderOrderTargetService.Tick` armed on `PrimaryAction`, `CommanderInputController.Tick` confirmed on `PrimaryAction.IsUp()` and cancelled on `SecondaryAction.IsDown()` | **M12-A done** |
+| O35 | The quick-reinforce target is the same (left confirm, right cancel) although it sends a unit to a point | `CommanderReinforceService.Tick` / `TryConfirmFromScreen`, `CommanderReinforceMenu.DrawTargetGhost` (`LMB send RMB/ESC cancel`) | **M12-A done** |
+| O35 | The trailer RELOCATE destination is confirmed by a **left** click and has no right-click cancel at all - a right click during the pick issues a move order instead | `CommanderInputController.HandlePrimaryClick` (before M12-A) called `mobileEmplacementService.TrySetDestinationFromWorld`; `TickActive` cancelled on the Cancel binding only | **M12-A done** |
+| O36 | Right click on the **docked** tactical map never reaches the map order handler: `Tick` returns on the `tacticalMapService.ContainsScreenPoint(mouse)` guard before the `IsCursorInMapRectangle()` branch | `CommanderInputController.Tick` lines ~76 vs ~81-86 (`HandleMapSecondaryClick` unreachable while the map is open) | M12-B |
+| O36 | The **fullscreen** map (`M`) is not routed through the Commander order path at all: `HandleMapSecondaryClick` requires `tacticalMapService.IsOpen`, and the base game's own `DynamicMap.MapControls` (select / jump / waypoint `GetMouseButtonDown(1)` path) handles the clicks instead | `CommanderTacticalMapService.IsOpen`, `CommanderTacticalMapControlsPatch` | M12-B |
+| O36 | A **picked order cannot be pointed on the map**: the guard above returns before the pick branches, and both confirms only `TryRaycastWorldPosition` (no map projection) | `CommanderInputController.Tick` (pick branches after the map guard), `CommanderOrderTargetService.TryConfirmFromScreen`, `CommanderReinforceService.TryConfirmFromScreen` | M12-B |
+| O36 | Right click on the map only projects a **move**: a hostile icon under the map cursor cannot be attacked from the map | `HandleMapSecondaryClick` -> `CommanderMoveService.TryIssueMapMoveOrder` | M12-B |
+| O37 | Left click on a map icon does not select: the base game's `UnitMapIcon.ClickIcon` / `DynamicMap.SelectFromMap` select the base-game icon only, nothing calls `CommanderSelectionService.SelectUnit`; the map's left click is the camera jump | `CommanderTacticalMapService.Tick` (`cameraJumpTracker`), no Harmony patch on the icon select path (only colour/scale/airbase patches in `CommanderTacticalMapPatches`) | M12-C |
+| O38 | `B` (BUILD) is not global: the hard-coded `B` badge lives on the card's BUILD cell, shown only for a selected builder, and the card is hidden with no selection (U14 says "BUILD is a global `B`") | `CommanderCommandCard.BuildUnitCells` (`AddContext(... "B" ...)`), `CommanderBuildMenu.Toggle` callers | M12-D |
+| O39 | The contextual row caps at three cells and `AddDisbandCell` always adds one (even disabled, before REPAIR / RESUPPLY / RELOCATE), so a fourth cell is silently invisible | `CommanderCommandCard.AddContext` (`if (contextCells.Count >= ContextSlots) return;`), `BuildUnitCells` order | M12-D |
+| O40 | `Space` does not match the schema: a tap jumps to the last alert when one exists (else centres) and a hold >= 0.45 s jumps too (only toggling follow when there is no alert) | `CommanderCameraFollowService.HandleSpaceShortcut`, `TryJumpToLastAlert` | M12-E |
+| O40 | The authoritative schema listed only the console orders; the contextual-row hotkeys (`B`, `C`, `P`, `T`, `G`) and the pick-mode buttons were undocumented | `CommanderCommandCard` badges vs `docs/ui/wargame-commands.md` | **M12-A (docs)** |
+| O41 | `README.md` advertises deleted systems: Air Command (missions, loadouts, in-progress editing), Supply Heli, the SAM-site builder ("Experimental"), pinning, the road toggle, AI hand-back, radar coverage, aircraft reserve/refund | root `README.md` vs M6 (D17, D33) and M11-G | M12-F |
+| O42 | Stale statements: the schema cross-check table still says ATTACK "OPEN O5", FIRE POS "broken OPEN O3", REVERSE "OPEN O8" and lists "hover unit + wheel = follow zoom" as done; `08` references `UI/CommanderMinimap.cs` (deleted in U5) and several "LMB send"/"left click sends" lines; `ui/commander-ui-design.md` U15 still lists the wheel-follow and U16 the left-click reinforce discipline | `docs/09-open-issues.md` cross-check table, `docs/08-implementation-plan.md`, `docs/ui/commander-ui-design.md` | M12-F |
+| O43 | Base-game mouse defaults that could still react to the middle button (Rewired "Map" / "ToggleHoldSelectedUnits" / "Cancel" bindings, uGUI elements drawn over the HUD) cannot be verified from the assemblies | `ExtraUiInput.Update` (Rewired only), no patch on those actions | M12-F (in-game) |
+
+---
+
 ## Suggested order
 
 Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implementation-plan.md) (D41):
@@ -915,5 +976,5 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
 Every schema item and every owner report (O1-O32) is delivered: M11 is complete, the M11-M fix pass (O15-O19),
 M11-N (O20), M11-O (O21), M11-P (O22), M11-Q (O23), M8 (O24, O25), the M11-P revision (O26) and the
 post-M11-Q owner passes M11-R/M11-S (O27, O28), M11-T (O29), M11-U (O30), M11-V (O31), M11-W (O32) and its
-camera-angle revision (O33) plus the M11-V revision (O34) followed the play-tests after M11-J/M11-K, and the
-open-issue list is closed.
+camera-angle revision (O33), the M11-V revision (O34) and the schema audit M12 (O35 fixed; O36-O43 planned as
+M12-B..M12-F) followed the play-tests after M11-J/M11-K.

@@ -19,6 +19,9 @@ internal sealed class CommanderMobileEmplacementService
     private readonly HashSet<GroundVehicle> reservedHaulers = new();
 
     private PendingRelocation? pendingRelocation;
+
+    /// <summary>True once the right button was pressed after the relocation pick began (M12-A: right click confirms).</summary>
+    private bool destinationArmed;
     private float nextUpdateAt;
     private float statusUntil;
     private string statusText = string.Empty;
@@ -37,6 +40,27 @@ internal sealed class CommanderMobileEmplacementService
     }
 
     internal bool AwaitingDestination => pendingRelocation != null;
+
+    /// <summary>True once a fresh right press happened while awaiting the destination (the confirming click).</summary>
+    internal bool DestinationArmed => destinationArmed;
+
+    /// <summary>
+    /// Per-frame while a destination is being picked (M12-A): arms the confirm on a fresh right press, and the ESC /
+    /// Cancel binding drops the pick. Called by the input controller before it handles anything else.
+    /// </summary>
+    internal void TickDestinationPick()
+    {
+        if (pendingRelocation == null)
+        {
+            destinationArmed = false;
+            return;
+        }
+
+        if (CommanderSettings.SecondaryAction.IsDown())
+        {
+            destinationArmed = true;
+        }
+    }
     internal string StatusText => Time.unscaledTime <= statusUntil ? statusText : string.Empty;
 
     internal void Activate()
@@ -47,12 +71,14 @@ internal sealed class CommanderMobileEmplacementService
     internal void Deactivate()
     {
         pendingRelocation = null;
+        destinationArmed = false;
         statusText = string.Empty;
     }
 
     internal void ResetSession()
     {
         pendingRelocation = null;
+        destinationArmed = false;
         jobs.Clear();
         reservedHaulers.Clear();
         statusText = string.Empty;
@@ -65,9 +91,21 @@ internal sealed class CommanderMobileEmplacementService
     {
         if (AwaitingDestination && CommanderGameInput.CancelDown)
         {
-            pendingRelocation = null;
-            SetStatus("Trailer relocation cancelled.");
+            CancelRelocation();
         }
+    }
+
+    /// <summary>Drops a relocation pick that has not been placed yet (ESC / Cancel while awaiting the destination).</summary>
+    internal void CancelRelocation()
+    {
+        if (pendingRelocation == null && !destinationArmed)
+        {
+            return;
+        }
+
+        pendingRelocation = null;
+        destinationArmed = false;
+        SetStatus("Trailer relocation cancelled.");
     }
 
     internal void TickPersistent()
@@ -160,8 +198,9 @@ internal sealed class CommanderMobileEmplacementService
         }
 
         pendingRelocation = new PendingRelocation(trailer, tractor);
+        destinationArmed = false;
         availabilityTrailer = null;
-        SetStatus("Click the new emplacement position in the 3D world. The game's Cancel binding cancels.");
+        SetStatus("Right-click the new emplacement position in the 3D world. ESC cancels.");
     }
 
     internal bool TrySetDestinationFromWorld(Vector2 screenPosition)
@@ -179,6 +218,7 @@ internal sealed class CommanderMobileEmplacementService
         }
 
         pendingRelocation = null;
+        destinationArmed = false;
         if (pending.Trailer == null || pending.Trailer.disabled || pending.Tractor == null || pending.Tractor.disabled)
         {
             SetStatus("The trailer or tractor is no longer available.");

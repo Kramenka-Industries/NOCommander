@@ -4,10 +4,12 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The target-click step of the console orders ATTACK, FIRE POS and MOVE FAST (M11-B, D40/U15): the player presses
-/// the order's key (or its card cell), the cursor becomes the order's target - a point, or a fixed-size area for
-/// FIRE POS - and a fresh left click sends it. It follows the same click discipline as building placement and
-/// quick reinforce (U16): one press arms, a separate click confirms, RMB or ESC cancels.
+/// The target-click step of the console orders ATTACK, FIRE POS, MOVE FAST, FAST ATTACK and REVERSE (M11-B, D40/U15):
+/// the player presses the order's key (or its card cell), the cursor becomes the order's target - a point, or a
+/// fixed-size area for FIRE POS - and a fresh <b>right click</b> sends it. The right button is the order button
+/// (D50, M12-A): left keeps selecting, right issues the order, ESC cancels the pick, and pressing the order's key or
+/// cell again cancels it too. The click that arms the mode can never be the confirming one (U16 discipline: the
+/// confirm needs a fresh right press after the mode began).
 /// Client-side only: the order itself travels as a <c>QueueOrder</c> intent and the server resolves and queues it.
 /// </summary>
 internal sealed class CommanderOrderTargetService
@@ -36,7 +38,7 @@ internal sealed class CommanderOrderTargetService
 
     internal CommanderOrderKind PendingKind => pendingKind;
 
-    /// <summary>True once the primary button was pressed after the mode began (the unit click that picked the card must not place).</summary>
+    /// <summary>True once the right button was pressed after the mode began (the left click that picked the card must not send).</summary>
     internal bool ClickArmed => clickArmed;
 
     /// <summary>Area radius of a FIRE POS order in metres; 0 for the point orders.</summary>
@@ -47,6 +49,27 @@ internal sealed class CommanderOrderTargetService
     internal GlobalPosition Point { get; private set; }
 
     /// <summary>Begins (or switches) the target-click mode for one console order.</summary>
+    /// <summary>
+    /// The card cell / hotkey of an order (M12-A): arms the target mode, or cancels it when that order is already
+    /// waiting for its point - the cell stays lit while it is the pending one, so pressing it again is the obvious
+    /// way to take it back.
+    /// </summary>
+    internal void Toggle(CommanderOrderKind kind)
+    {
+        if (kind == 0)
+        {
+            return;
+        }
+
+        if (pendingKind == kind)
+        {
+            Cancel();
+            return;
+        }
+
+        Begin(kind);
+    }
+
     internal void Begin(CommanderOrderKind kind)
     {
         if (kind == 0)
@@ -78,7 +101,7 @@ internal sealed class CommanderOrderTargetService
             return;
         }
 
-        if (CommanderSettings.PrimaryAction.IsDown())
+        if (CommanderSettings.SecondaryAction.IsDown())
         {
             clickArmed = true;
         }
@@ -91,7 +114,7 @@ internal sealed class CommanderOrderTargetService
     }
 
     /// <summary>
-    /// Left click while awaiting a target: send the order for the current selection. The unit list is read at
+    /// Right click while awaiting a target: send the order for the current selection. The unit list is read at
     /// confirm time, so the selection frozen by the mode is exactly what gets the order.
     /// </summary>
     internal bool TryConfirmFromScreen(Vector2 screenPosition)
@@ -170,11 +193,11 @@ internal sealed class CommanderOrderTargetService
         }
         else if (pendingKind == CommanderOrderKind.FirePos)
         {
-            label = $"{name}  {AreaRadius:0} m  |  LMB send  RMB cancel  SHIFT queues";
+            label = $"{name}  {AreaRadius:0} m  |  RMB send  ESC cancel  SHIFT queues";
         }
         else
         {
-            label = $"{name}  |  LMB send  RMB cancel  SHIFT queues";
+            label = $"{name}  |  RMB send  ESC cancel  SHIFT queues";
         }
 
         Color color = pendingKind switch

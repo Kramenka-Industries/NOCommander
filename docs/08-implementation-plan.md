@@ -48,6 +48,12 @@ synced state model and its transport come first, because every later service is 
 | M11-U | Right-click a builder on a destroyed structure rebuilds it: the ruin list derived from the synced owned buildings, the `RebuildStructure` intent and a build order with the selected builder (O30) | **done** | Owner request; a destroyed structure had no identity left in the world | D50 |
 | M11-V | Right-click a builder on a damaged friendly structure repairs it: a pinned repair target driven by the base game's own repair tick (O31) | **done** | Owner request; a builder with a move order no longer repaired anything | D50 |
 | M11-W | The mouse contract: left selects and navigates, right orders, the middle button is camera only (drag rotates, double click = birds-eye), the wheel zooms and tilts with a modifier and never selects; the radial menu is kept shut (O32) | **done** | Owner request to standardize and document the mouse schema | D50 |
+| M12-A | Order pick modes on the right button: console orders, quick reinforce and trailer RELOCATE confirm with a right click, ESC cancels, the same cell/hotkey toggles the pick off (O35); schema and D50 reworded, contextual hotkeys documented | **done** | The owner reported the order panel still confirming on the left button | D50 |
+| M12-B | Tactical-map order routing: right-click move and attack from the docked and the fullscreen map, picked orders pointable on the map, base-game map waypoints kept out (O36) | planned | The map is outside the order path today (`Tick` returns before the map branch) | D50 |
+| M12-C | Tactical-map selection: left click on a friendly icon selects it into the Commander selection (Shift toggles, Ctrl same type), empty map click keeps the camera jump (O37) | planned | U5 and the schema say units can be selected on the map | D50 |
+| M12-D | Hotkey fixes: `B` as a global build key, contextual row overflow (no silently dropped cell), card hotkey audit (O38, O39) | planned | Docs promise a global `B` and the row drops a fourth cell | D41 |
+| M12-E | `Space` semantics decided and aligned (follow vs alert jump), camera doc pass (O40) | planned | Code and schema text disagree | D41, D50 |
+| M12-F | Doc sweep: root README rewritten for the current mod, stale statements in 07/08/09/ui docs removed (O41, O42), in-game check of the base-game mouse defaults (O43) | planned | Several documents still describe deleted systems | - |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -478,6 +484,79 @@ strip, tactical map, build menu, radar/spawn/naval service, and the CMD launcher
 No protocol change (14). **Acceptance (in game).** Enter Commander mode in Cold Front: the top bar with cash, caps
 and the feed, the selection card and the command card (on a selection), the bottom group strip, the tactical map and
 the build menu all show as they do in Escalation.
+
+## M12 planned - command-schema alignment (audit O35-O43)
+
+The M12 audit (O35-O43 in [09-open-issues.md](09-open-issues.md)) compared the authoritative schema
+([ui/wargame-commands.md](ui/wargame-commands.md)) and the D50 mouse contract with the code. M12-A is delivered; the
+rest is planned in the order below. Each slice is small and independent.
+
+### M12-A delivered - order pick modes on the right button (O35)
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Order target | `Core/CommanderOrderTargetService.cs`, `Core/CommanderInputController.cs` | arms on a fresh right press, confirms on its release, ESC cancels, left clicks never confirm; `Toggle` on the card cell/hotkey takes the pick back |
+| Reinforce target | `Core/CommanderReinforceService.cs`, `UI/CommanderReinforceMenu.cs` | same right-click confirm, ESC cancel, ghost text updated |
+| RELOCATE destination | `Units/CommanderMobileEmplacementService.cs`, `Core/CommanderInputController.cs` | its own pick branch: fresh right click places the trailer, ESC cancels (it had no right-click cancel at all and a right click issued a move) |
+| Ghost texts | `Core/CommanderOrderTargetService.cs` | `RMB send  ESC cancel  SHIFT queues` |
+| Schema | `docs/ui/wargame-commands.md` | pick-mode table (placement = left, order target = right), contextual-row hotkeys, the O34 repair wording |
+
+No protocol change. **Acceptance (in game).** Select tanks, press `Q` (or click ATTACK): the ghost says
+`RMB send  ESC cancel  SHIFT queues`; a left click does nothing; a right click sends the order; pressing `Q` again or
+ESC cancels. Pick a reserve unit in the reinforce panel and right-click the ground: the unit dispenses and drives
+there. Select a trailer, `RELOCATE`, right-click the spot; ESC cancels the pick.
+
+### M12-B - the tactical map joins the order path (O36)
+
+Today `CommanderInputController.Tick` returns on the `tacticalMapService.ContainsScreenPoint(mouse)` guard before the
+`IsCursorInMapRectangle()` branch that calls `HandleMapSecondaryClick`, so a map right-click never issues a move; the
+fullscreen map (`M`) is not routed at all (`IsOpen` is false), a picked order cannot be pointed on the map (the same
+guard returns before the pick branches, and both confirms only world-raycast), and a map right-click can only
+project a move, never an attack on a hostile icon.
+
+| Piece | Where | Note |
+| --- | --- | --- |
+| Guard order | `Core/CommanderInputController.cs` | check the pick modes (order target, reinforce, relocate) **before** the map guard, and let their confirm accept a map-cursor projection when the cursor is inside the map rectangle: `DynamicMap.TryGetCursorCoordinates` gives the point, one point for ground and water alike (a map pixel carries no split) |
+| Map order routing | `Core/CommanderInputController.cs`, `Map/CommanderTacticalMapService.cs` | one `HandleMapRightClick(map)`: hostile icon under the cursor = attack order (`TryIssueAttackUnitOrder`), otherwise the move order; used by the docked map **and** the fullscreen map (route on `IsFullscreenOpen` too) |
+| Base-game waypoints | `Map/CommanderTacticalMapPatches.cs` | block the base game's own map waypoint path (`DynamicMap.MapControls` right click with base icons selected) while Commander mode is on, so a map right-click can never queue a base-game waypoint behind the mod's back |
+| Picked order on the map | `Core/CommanderOrderTargetService.cs`, `Core/CommanderReinforceService.cs` | the ghost follows the map cursor too (project the map point for the marker/area circle) |
+
+Acceptance: with the docked map open, select tanks, right-click open ground on the map -> they move; right-click a
+red icon -> attack; press `Q` then right-click the map -> the attack-move target is set; `M` (fullscreen) behaves the
+same; no base-game blue waypoint chain appears.
+
+### M12-C - map selection (O37)
+
+A left click on a friendly icon runs the base game's `UnitMapIcon.ClickIcon` (base icon highlight) and the map's left
+click is the camera jump; nothing reaches `CommanderSelectionService`. Bridge it: a `MapIcon` click with the left
+button feeds `SelectUnit(unit, additive: Shift)` / `SelectUnitsOfTypeOnScreen` (Ctrl), only for units the selection
+rules accept, while an empty map click keeps the camera jump. Acceptance: click a friendly icon on the docked map ->
+selection card and console show it; Shift+click a second icon -> both selected (or toggled off).
+
+### M12-D - hotkeys (O38, O39)
+
+- `B` becomes a real global binding (a `KeyboardShortcut` in Settings, checked in the input/overlay tick) that toggles
+  the build menu, so it works with no selection; the card cell keeps its `B` badge.
+- the contextual row: stop adding a disabled DISBAND placeholder (add the cell only when it can act) so REPAIR and
+  RESUPPLY are never pushed out; document the three-slot order (BUILD, RADAR, DISBAND) and the overflow rule.
+- audit the card hotkey set against the settings bindings for collisions (`T` FIRE POS vs TASK FACTORY, `G` REVERSE
+  vs SET RALLY, `C` RADAR, `P` PAUSE) and record the contexts in the schema.
+
+### M12-E - `Space` (O40)
+
+Decide between the documented behaviour (tap = jump to the last flare / unit loss, hold = follow) and the code's
+(tap = jump when an alert exists else centre; hold >= 0.45 s = the same). Recommended: keep the code and reword the
+schema, because the alert jump is the more valuable use and there is no alert most of the time. Update the schema.
+
+### M12-F - documents (O41, O42, O43)
+
+- rewrite the root `README.md` for the current mod (economy, factories and the reserve, depots, the console schema,
+  builders, the mouse contract); drop Air Command, Supply Heli, the SAM-site tool, pinning, the road toggle, AI
+  hand-back, radar coverage and the aircraft reserve;
+- fix the stale statements listed in O42 (the schema cross-check table states, `CommanderMinimap.cs`, the "LMB send"
+  lines, the U15 wheel-follow bullet, the U16 reinforce click discipline);
+- play-test check for O43: middle button in the world and over the HUD opens nothing, the base game's own map key and
+  hold bindings do not react to it.
 
 ## M11-T..M11-W delivered - the artillery arc, the builder right-clicks and the mouse contract (O29-O32)
 

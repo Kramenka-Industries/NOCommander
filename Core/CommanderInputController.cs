@@ -104,18 +104,19 @@ internal sealed class CommanderInputController
             return;
         }
 
-        // Console-order target mode (M11-B): ATTACK / FIRE POS / MOVE FAST take the next left click as their target,
-        // RMB or ESC cancels, and the press that armed the mode cannot be the confirming click (U16 discipline).
+        // Console-order target mode (M11-B): the order's key or cell arms it, a fresh RIGHT click on the world point
+        // sends the order (M12-A, D50: the right button is the order button), ESC cancels, and the left click that
+        // picked the card can never confirm.
         CommanderOrderTargetService? orderTarget = CommanderOrderTargetService.Instance;
         if (orderTarget?.IsAwaitingTarget == true)
         {
             orderTarget.Tick();
-            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            if (CommanderGameInput.CancelDown)
             {
                 orderTarget.Cancel();
             }
-            else if (CommanderSettings.PrimaryAction.IsUp()
-                && orderTarget.ClickArmed
+            else if (orderTarget.ClickArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
                 && !overlayUi.ContainsScreenPoint(mousePosition))
             {
                 orderTarget.TryConfirmFromScreen(mousePosition);
@@ -124,21 +125,40 @@ internal sealed class CommanderInputController
             return;
         }
 
-        // Quick reinforce target mode (UI-3) owns the mouse the same way placement does: one fresh press selects
-        // the target, ESC/RMB cancels, and the selecting click cannot also confirm (debounced).
+        // Quick reinforce target mode (UI-3) owns the mouse the same way: one fresh right press places the target,
+        // ESC cancels, and the click that picked the card cannot also confirm (M12-A).
         CommanderReinforceService? reinforce = CommanderReinforceService.Instance;
         if (reinforce?.IsAwaitingTarget == true)
         {
             reinforce.Tick();
-            if (CommanderSettings.SecondaryAction.IsDown() || CommanderGameInput.CancelDown)
+            if (CommanderGameInput.CancelDown)
             {
                 reinforce.Cancel();
             }
-            else if (CommanderSettings.PrimaryAction.IsUp()
-                && reinforce.ClickArmed
+            else if (reinforce.ClickArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
                 && !overlayUi.ContainsScreenPoint(mousePosition))
             {
                 reinforce.TryConfirmFromScreen(mousePosition);
+            }
+
+            return;
+        }
+
+        // Trailer relocation pick (M11 mobile emplacements, M12-A): the relocation moves a unit, so it is an order -
+        // a fresh right click places the new emplacement position and ESC cancels.
+        if (mobileEmplacementService.AwaitingDestination)
+        {
+            mobileEmplacementService.TickDestinationPick();
+            if (CommanderGameInput.CancelDown)
+            {
+                mobileEmplacementService.CancelRelocation();
+            }
+            else if (mobileEmplacementService.DestinationArmed
+                && CommanderShortcutInput.IsUp(CommanderSettings.SecondaryAction)
+                && !overlayUi.ContainsScreenPoint(mousePosition))
+            {
+                mobileEmplacementService.TrySetDestinationFromWorld(mousePosition);
             }
 
             return;
@@ -330,12 +350,6 @@ internal sealed class CommanderInputController
     {
         if (overlayUi.ContainsScreenPoint(mousePosition))
         {
-            return;
-        }
-
-        if (mobileEmplacementService.AwaitingDestination)
-        {
-            mobileEmplacementService.TrySetDestinationFromWorld(mousePosition);
             return;
         }
 

@@ -554,41 +554,42 @@ internal sealed class CommanderCommandCard
             enabled: hasCommandable);
 
         // Console orders (M11-B, D40/U15): ATTACK Q, FIRE POS T, MOVE FAST F. Each one asks for a target point at the
-        // cursor (FIRE POS a fixed-size area) and Shift+send queues it behind the current orders.
+        // cursor (FIRE POS a fixed-size area), the point is set with a right click (M12-A, D50) and Shift+send queues
+        // it behind the current orders. Pressing the same cell (or hotkey) again takes the pick back.
         bool hasGround = hasCommandable && HasCommandableGroundUnit();
         Add(
             "ATTACK",
             "Q",
-            "Attack-move: advance to the point, stop and engage anything spotted on the way, resume when clear, hold position on arrival (Q). Shift sends it as the next queued order.",
-            () => orderTargetService.Begin(CommanderOrderKind.Attack),
+            "Attack-move: advance to the point, stop and engage anything spotted on the way, resume when clear, hold position on arrival (Q). Right-click the target; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.Attack),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.Attack);
         Add(
             "FIRE POS",
             "T",
-            "Designate a fixed 80 m area: the unit moves into the circle, holds and engages there (T). Shift sends it as the next queued order.",
-            () => orderTargetService.Begin(CommanderOrderKind.FirePos),
+            "Designate a fixed 80 m area: the unit moves into the circle, holds and engages there (T). Right-click the target; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.FirePos),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.FirePos);
         Add(
             "MOVE FAST",
             "F",
-            "Fast road move to the point: travel by the base game's road network instead of across country (F). Shift sends it as the next queued order.",
-            () => orderTargetService.Begin(CommanderOrderKind.MoveFast),
+            "Fast road move to the point: travel by the base game's road network instead of across country (F). Right-click the target; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.MoveFast),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.MoveFast);
         Add(
             "FAST ATTACK",
             "R",
-            "Fast attack-move: travel by the road network like MOVE FAST, and stop and engage anything spotted on the way, resuming when clear (R). Shift sends it as the next queued order.",
-            () => orderTargetService.Begin(CommanderOrderKind.FastAttack),
+            "Fast attack-move: travel by the road network like MOVE FAST, and stop and engage anything spotted on the way, resuming when clear (R). Right-click the target; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.FastAttack),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.FastAttack);
         Add(
             "REVERSE",
             "G",
-            "Back toward the point keeping the hull forward (G): the unit backs up at reverse speed and only turns its tail toward the point, so it never has to swing round. Shift sends it as the next queued order.",
-            () => orderTargetService.Begin(CommanderOrderKind.Reverse),
+            "Back toward the point keeping the hull forward (G): the unit backs up at reverse speed and only turns its tail toward the point, so it never has to swing round. Right-click the target; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.Reverse),
             enabled: hasGround,
             selected: orderTargetService.PendingKind == CommanderOrderKind.Reverse);
 

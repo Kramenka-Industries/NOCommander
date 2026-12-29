@@ -21,10 +21,25 @@ The three buttons have exactly one job each. This is the standard for every scre
 
 | Button | Meaning | Never does |
 |---|---|---|
-| **Left** | Select and deselect (world and minimap), box-select, navigate every menu, confirm a placement or a target | issue an order to a unit |
-| **Right** | Issue orders to the selected units on the map, cancel a pick mode | select or deselect anything |
+| **Left** | Select and deselect (world and minimap), box-select, navigate every menu, confirm a **placement** (building ghost, flare, rally point) | issue an order to a unit |
+| **Right** | Issue orders to the selected units on the map, **set the target of an order picked on the command panel**, cancel a placement | select or deselect anything |
 | **Middle** | Camera only: hold and drag to rotate, double click to reset to the birds-eye view | select a unit, open a menu (the base game's radial menu / weapon wheel is kept shut in Commander mode) |
 | **Wheel** | Scroll (zoom the camera); held with the **tilt modifier** (Alt by default) it tilts the camera between the flat view and the birds-eye one; over a placement ghost it turns the building | select a unit (the old hover-a-unit-and-turn-the-wheel follow cam is gone) |
+
+**Pick modes (M12-A).** A *pick mode* is a mode that waits for one click on the map. There are two kinds, and the
+button follows from what the click means:
+
+| Pick mode | Armed by | Confirm | Cancel |
+|---|---|---|---|
+| Order target: ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE | the order's cell or hotkey on the console | **Right click** the ground point | ESC, or the same cell / hotkey again |
+| Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point | ESC |
+| Trailer RELOCATE destination | the RELOCATE cell on a trailer | **Right click** the ground point | ESC |
+| Building placement ghost | a row in the build menu / `B` | **Left click** the ground point | ESC or right click |
+| Flare placement | a flare button under the map | **Left click** the map or the ground | ESC or right click |
+| Depot rally point, naval rally point | the depot / naval cell | **Left click** the map point | ESC |
+
+The click that armed a mode can never confirm it: a confirm needs a fresh press of the confirming button *after*
+the mode began.
 
 ### Selection
 
@@ -45,13 +60,15 @@ mission factory's `TASK FACTORY` / `RELEASE` switch (O27).
 ### Mouse orders (right button)
 
 - **Right click** on ground or minimap = move; **right click on an enemy** = attack.
+- **Right click** while a console order is picked on the card (or a unit is picked in the reinforce panel, or a
+  trailer is being relocated) = set that order's target point (M12-A). Left click does not confirm a picked order.
 - **Right click on a planned footprint** with a builder = that builder takes the build order.
 - **Right click with a builder on a destroyed friendly structure** = rebuild it: the same structure, the same spot
   and yaw, for its full price again (a destroyed building refunds nothing, D16). The mod remembers the Commander's
   own buildings where they stood (O30).
 - **Right click with a builder on a damaged friendly structure** = repair it: the builder drives there and the base
-  game's own repair tick (one pass every five seconds) repairs it slowly (O31). A building hit in the last 30
-  seconds cannot be repaired yet.
+  game's own repair tick (one pass every five seconds) repairs it slowly (O31, O34). Any friendly structure that still
+  stands counts, whether or not the base game marks its prefab repairable.
 - **Right-drag** = set facing ; units pivot around the drag origin.
 - **Hovering an enemy** with the cursor shows the **line of fire**:
   - Red targeting icon = you *cannot* shoot (invalid target / out of range / no line of sight / ineffective penetration), with text explaining why.
@@ -82,11 +99,30 @@ Orders fall into two tiers.
 ### Queueing and other input
 
 - **Shift** while issuing an order queues it behind current orders (e.g., move → fire pos → move again); STOP clears the whole queue.
+- **Order target**: pick the order on the console (cell or hotkey), then **right click** the point; Shift+right click
+  queues it behind the current orders; ESC or the same cell/hotkey again takes the pick back (M12-A).
+- **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a builder), `C` RADAR ON/OFF (a radar unit),
+  `P` PAUSE / RESUME (a Commander factory), `T` TASK FACTORY / RELEASE (a mission factory - the grid is empty for a
+  factory, so it never collides with FIRE POS), `G` SET RALLY / CLEAR RALLY (a depot). The merged DISBAND/DEL,
+  REPAIR and RESUPPLY cells are mouse-only.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
-  resets the camera to the birds-eye view (a second double click returns to the standard perspective), the FOLLOW cell
-  under the minimap or holding **Space** enters the follow camera. **Space** jumps the camera to the last flare or
-  friendly unit loss.
+  resets the camera to the birds-eye view (a second double click returns to the standard perspective), and the
+  FOLLOW / CENTER / POV cells on the strip under the tactical map enter the follow camera. **Space** serves the
+  follow and the alert jump: see the note below.
 - **Flares**: four types (ATTACK, DEFENCE, HELP, custom message) fired from buttons under the minimap; they pop a smoke flare with a message on the map and audio-alert all teammates.
 - **Artillery** fires a lobbed arc (45 degrees or more) whenever a steep solution exists, on ATTACK as well as on
   FIRE POS, so rounds climb over buildings and terrain instead of hitting them (O29).
 
+### Known schema drift (M12 audit)
+
+The full list of places where the code and this schema disagree is tracked as O35-O43 in
+[../09-open-issues.md](../09-open-issues.md), with the implementation plan in
+[../08-implementation-plan.md](../08-implementation-plan.md) (M12-A..M12-F). The open ones are:
+
+- right-click on the docked tactical map does not reach the order path, the fullscreen map is not routed at all, and
+  a picked order cannot be pointed on the map (O36);
+- left click on a map icon does not select into the Commander selection (O37);
+- `B` is a card-cell hotkey only, not global (O38);
+- the contextual row holds three cells and silently drops the rest (O39);
+- `Space` behaviour differs from the description above (O40);
+- the top-level README and some older sections of the other documents still describe deleted systems (O41, O42).

@@ -680,7 +680,10 @@ Consequences:
   double click snaps to the birds-eye view), the wheel scrolls and - with the tilt modifier - tilts the camera. Two
   behaviours were dropped because they broke that rule: the wheel over a friendly unit no longer selects it and
   enters the follow camera (the FOLLOW cell and Space still do), and the base game's radial menu / weapon wheel is
-  kept shut in Commander mode so a middle click can never open it.
+  kept shut in Commander mode so a middle click can never open it. **Amended in M12-A (O35):** an *order target*
+  picked on the map is confirmed with the **right** button - the left button only confirms a *placement* (building
+  ghost, flare, rally point) - so a console order, a quick-reinforce target and a trailer relocation all confirm on
+  right click, ESC cancels the pick, and pressing the order's cell or hotkey again takes the pick back.
 - **The tilt is part of the perspective** instead of a fixed pitch that snapped back: the wheel + modifier moves the
   pitch between 20 degrees and the birds-eye view (89 degrees), and a middle double click toggles the birds-eye
   view and the standard perspective. That standard perspective is **78 degrees** (revised after the play-test: the
