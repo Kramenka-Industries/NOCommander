@@ -1,8 +1,9 @@
 # 09 - Open issues (owner reports, not yet fixed)
 
-Owner reports collected after **M11-B** (ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` delivered). Each entry is the
-report, what the behaviour should be, where the code is today and what was already verified in the 0.35.4 assembly,
-so the work does not have to re-derive it.
+Owner reports collected after **M11-B** (ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` delivered), plus the
+cross-check of [ui/wargame-commands.md](ui/wargame-commands.md) against the code (the "Schema cross-check" section
+below and O8-O13). Each entry is the report, what the behaviour should be, where the code is today and what was
+already verified in the 0.35.4 assembly, so the work does not have to re-derive it.
 
 Status markers: **OPEN** - reported, not started. **SPIKE** - one probe answers the design question first.
 
@@ -15,6 +16,12 @@ Status markers: **OPEN** - reported, not started. **SPIKE** - one probe answers 
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **OPEN** |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **OPEN** |
 | O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) |
+| O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **OPEN** (+ **SPIKE**) |
+| O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **OPEN** (verify) |
+| O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **OPEN** |
+| O11 | Camera contract: arrows do not pan, middle-drag pans instead of rotating, no hover-unit-follow zoom, `Space` centres the selection instead of jumping to the last flare or unit loss | camera, input | **OPEN** (decide: schema supersedes UI-4) |
+| O12 | Unit information panel `I` (full data sheet, colour bands) is not implemented | UI (M11-D) | **OPEN** |
+| O13 | Flares are not implemented: four types, buttons under the map, smoke + map marker, message and audio alert | UI (M11-E) | **OPEN** |
 
 ---
 
@@ -180,8 +187,133 @@ unit has to be able to fire once the player orders it.
 
 ---
 
+## Schema cross-check - [ui/wargame-commands.md](ui/wargame-commands.md) vs the code
+
+Owner request: "cross check with docs/ui/wargame-commands.md, several commands are either unimplemented (like G for
+retreat backwards driving) or on the wrong hotkey (Attack-Move should be on Q but its marked as O ingame), add those
+open points to the open issues list too."
+
+Every item of the schema, with its state in the code today. `done` means implemented in M11-A/M11-B and built;
+otherwise the open-issue number is given.
+
+| Schema item | Input | State | Where / note |
+| --- | --- | --- | --- |
+| Select unit | LMB | **done** | `CommanderInputController.HandlePrimaryClick`, `CommanderSelectionService.SelectUnit` |
+| Box-select | L-drag | **done** | `HandleBoxSelection` + `SelectUnitsInScreenRect` |
+| Add / remove from selection | Shift+LMB | **done** (M11-A) | `SelectUnit(unit, additive)` toggles through `DynamicMap.DeselectIcon` |
+| Select all of same type | Ctrl+LMB | **done** (M11-A), **screen-scoped** | `SelectUnitsOfTypeOnScreen`; the schema is ambiguous about the screen - confirm in play |
+| Cycle selection by type | TAB | **done** (M11-A) | `CycleSelectionByType` |
+| Create control group | Ctrl+1-0 | **done** (M11-A) | ten slots, slot 0 = key `1` ... slot 9 = key `0` |
+| Recall control group | 1-0, Shift+Ctrl adds | **done** (M11-A) | `HandleControlGroups`, `AssignControlGroup(index, add)` |
+| RMB ground = move | RMB | **done** | `CommanderMoveService.TryIssueMoveOrder` -> `QueueOrder` |
+| **RMB on an enemy = attack** | RMB | **OPEN O6** | no hostile raycast; needs a target unit id on the queued order |
+| **RMB on the minimap = move** | RMB on map | **OPEN O10** | the tactical map only reacts to the primary button (camera jump / rally picks) |
+| **Right-drag = set facing** | right-drag | **OPEN** | M11-C; no facing order exists |
+| **Hover an enemy = line of fire** | hover | **OPEN** | M11-C; no highlight, no range/LOS/penetration test |
+| ATTACK | `Q` | **done** (M11-B), behaviour **OPEN O5** | `CommanderOrderQueueService`, `CommanderOrderTargetService`; the card is labelled `Q` (see O9 for the in-game `O`) |
+| STOP | `E` | **done** | `StopSelectedUnits` clears the queue (M11-A) |
+| FIRE POS | `T` | **done** (M11-B), broken **OPEN O3** | hold-and-engage fallback; the unit never fires, and the wheel-radius claim must go |
+| MOVE FAST | `F` | **done** (M11-B) | road override in `CommanderOrderQueueService.pathOverrides`; with O1 this becomes the only way to travel by road |
+| **REVERSE** | `G` | **OPEN O8** | not implemented at all |
+| Queue behind current orders | Shift | **done** | `CommanderIntentFlags.Append` |
+| STOP clears the whole queue | - | **done** | `RequestClearOrders` |
+| Camera: WASD pan | WASD | **done** | `CameraForward/Backward/Left/Right` |
+| **Camera: arrows pan** | arrows | **OPEN O11** | the arrow defaults were migrated to WASD by the mod's own config migration (`CommanderSettings.Initialize` `ReplaceShortcut`); arrows are unbound now |
+| Camera: wheel zoom | wheel | **done** | `CommanderCameraPatches` |
+| **Camera: middle-drag rotates** | M2-drag | **OPEN O11** | middle-drag currently **pans**, Ctrl+middle rotates (UI-4) - the schema supersedes that (D40) |
+| **Camera: hover unit + wheel = follow zoom** | wheel over unit | **OPEN O11** | not implemented; the wheel always zooms the RTS camera |
+| **Camera: Space jumps to last flare or unit loss** | Space | **OPEN O11** | `Space` is `CameraCenterFollow` today (tap = centre, hold = follow) |
+| **Unit information panel** | `I` | **OPEN O12** | M11-D; no data sheet at all |
+| **Flares (4 types, smoke, map marker, message, audio)** | buttons under the map | **OPEN O13** | M11-E; nothing exists |
+
+Camera and schema: D40 says the schema supersedes a conflicting earlier binding and an existing hotkey that collides
+is unbound rather than double-bound, so O11 is a decision-and-change item, not just a feature: middle-drag has to
+switch from panning to rotating (dragging then needs another binding or stays on `CameraDragPan` in Settings only).
+
+## O8 - REVERSE (`G`) is not implemented
+
+**Owner report (cross-check):** "several commands are either unimplemented (like G for retreat backwards driving)".
+
+**Expected (schema):** "Back toward the point while keeping the hull/front facing forward (crucial for retreating
+tanks, avoids slow turning)."
+
+**Today:** no `Reverse` order kind (`Net/CommanderState.cs` `CommanderOrderKind` has `Move, Attack, FirePos,
+MoveFast`), no console cell, `G` is unbound on a unit selection (it is the depot rally key on a depot selection).
+Ground steering lives in the job layer (`NuclearOption.Jobs.GroundVehicleFields`), and the M11-A spike already noted
+there is **no reverse entry point** found in `GroundVehicle`/`GroundVehicleFields`.
+
+**Spike first:** whether the job-layer steering can be driven backwards (negative throttle without the vehicle
+turning) from the mod, or whether the honest fallback is a facing waypoint plus a documented limitation (the unit
+turns and drives, and the hull ends up facing the direction of travel).
+
+**Work:** `CommanderOrderKind.Reverse = 6`, console cell on `G` (and decide the D40 collision question for the depot
+rally key - different selection context, so double-binding across contexts is likely acceptable, but it has to be a
+recorded decision), marker label/colour, arrival = facing the original direction.
+
+## O9 - The card marks ATTACK with `O` in game
+
+**Owner report (cross-check):** "Attack-Move should be on Q but its marked as O ingame".
+
+**Today:** the code's ATTACK cell is `Add("ATTACK", "Q", ...)` in `UI/CommanderCommandCard.cs`
+(`BuildUnitCells`) and the tooltip also says `(Q)`; the card fires cell hotkeys through
+`KeyCodeFor(hotkey)`. Nothing in the mod binds `O` (`grep` for a `"O"` cell hotkey finds none).
+
+**To verify in game:** whether the drawn corner letter is actually clipped/ambiguous (the hotkey is drawn in a
+12 px `MutedLabel` in a 14 px-tall rect over the centred button text, at `HudScale` 2), or whether the letter the
+owner read belongs to another cell (the STOP cell sits next to ATTACK and its letter is `E`). If the glyph is simply
+hard to read, the fix is presentation (draw the hotkey in a corner badge instead of overlapping the button text).
+
+## O10 - Right-clicking the map does not order a move
+
+**Expected (schema):** "Right click on ground **or minimap** = move".
+
+**Today:** `Core/CommanderInputController.HandleSecondaryClick` handles the world only; the tactical map is skipped
+by `CommanderInputController.Tick` (`tacticalMapService.ContainsScreenPoint` returns early) and the map's own
+`CommanderMapClickTracker` tracks the **primary** button for camera jumps (`CommanderTacticalMapService`), naval
+rally (`CommanderNavalPurchaseService`) and depot rally (`CommanderSpawnService`). So a right-click on the map does
+nothing.
+
+**Work:** in the map rect, a secondary click that is not consumed by a pick mode should project the cursor to a
+ground/water point (`DynamicMap.TryGetCursorCoordinates`) and issue a `QueueOrder` for the current selection, the
+same way the world click does (Shift appends). Same raycast path as O6 for an enemy icon if the map icon is hostile.
+
+## O11 - Camera contract differs from the schema
+
+**Expected (schema):** "WASD/arrows to pan, mouse wheel to zoom, middle-drag to rotate, and hovering a unit + wheel
+zooms into a follow cam. **Space** jumps the camera to the last flare or friendly unit loss."
+
+**Today:**
+- `CameraForward/Backward/Left/Right` default to `W/A/S/D`; the arrow defaults were migrated away in the 0.35
+  migration (`CommanderSettings.Initialize` `ReplaceShortcut(... UpArrow -> W ...)`), so arrows do nothing.
+- Middle-drag **pans** (`CameraDragPan = Mouse2`), Ctrl+middle rotates (`CommanderCameraPatches`), Alt+middle free
+  looks (`CameraFreeLook`). The schema says middle-drag **rotates**.
+- There is no hover-a-unit follow zoom; the wheel always zooms the RTS camera (`CameraZoomStep`).
+- `Space` is `CameraCenterFollow` (tap = centre the selection, hold = follow), not the flare/unit-loss jump - the
+  jump target only exists once flares (O13) and a unit-loss feed are addressable.
+
+**Work / decision:** per D40 the schema wins: bind the arrows in addition to WASD (`KeyboardShortcut` has one main
+key, so this is either a second binding or accepting WASD-only and amending the schema), switch middle-drag to
+rotate and move drag-pan to a modifier (or keep it as a Settings-only binding), add the hover-follow zoom, and make
+`Space` a "jump to the last alert" key once flares exist - which ties O11 to O13.
+
+## O12 - Unit information panel (`I`) is not implemented (M11-D)
+
+The schema's "Unit Information Panel": press `I` on a selected (or enemy) unit for the full data sheet (weapons with
+ground/helicopter/plane ranges, accuracy, AP/HE, suppression, rate of fire, armour, strength, size, optics, road and
+off-road speed, stealth, fuel, autonomy, stabiliser, year, type) with red/orange/green/blue colour bands. Nothing of
+it exists; `UI/CommanderSelectionCard.cs` shows only health, ammo, category, road state and the order line.
+
+## O13 - Flares are not implemented (M11-E)
+
+The schema's four flare types (ATTACK, DEFENCE, HELP, custom message) fired from buttons under the map, popping a
+smoke flare with a message on the map and audio-alerting all teammates. Nothing exists: no flare state, no map
+button, no smoke prefab or network event. Also the prerequisite for the `Space` jump in O11.
+
+---
+
 ## Suggested order
 
-O5 (the stop-and-engage mechanism) first, because O4 and O6 reuse it; then O1 (small, removes a confusing button),
-O2 (layout), O3 (needs its spike), O6 (needs the target id on the wire, which O5/O4 benefit from), O7 (needs its
-spike). Protocol changes (order target id) are protocol **11**.
+O5 (the stop-and-engage mechanism) first, because O4, O6 and O8 reuse it; then O1 (small, removes a confusing
+button), O2 (layout), O9 (verify a label), O3 (needs its spike), O6 and O10 (the same target id on the wire, which
+O5/O4 benefit from), O7 (needs its spike), O8 (REVERSE, needs its spike), O11 (camera contract, partly tied to O13),
+O12 (unit panel), O13 (flares). Protocol changes (order target id) are protocol **11**.
