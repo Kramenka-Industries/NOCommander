@@ -1149,6 +1149,25 @@ container were spawned without a hauler. Two causes, both fixed:
   payload already sits that far, yawed the way the depot ejects vehicles and snapped to the ground. Spawning it next
   to the payload put it in the same spot as the trailer, so physics flung it away and flipped it.
 
+**Third revision after the play-test (trailer intersecting the tractor, SLMMR container lost):**
+
+- **The payload is set down behind the hauler, never on top of it.** `RestoreTrailer` was called with the job's
+  destination (and the hauler parks at a staging point only 18 m away, arriving within 12 m of it), so a 10 m trailer
+  was restored intersecting the tractor - and the clipping made the physics engine throw both around. The job now
+  has `BehindTractor()`: the payload is restored `payloadLength/2 + haulerLength/2 + 6 m` behind the hauler, facing
+  its heading (`payloadLength`/`haulerLength` from the two `UnitDefinition.length` values, 4 m minimum). It is used
+  by the unload step, the release-on-player-order path and the tractor-lost path (`GetSafeRestorePosition`).
+- **A plain dispense now drives the pair along the depot's exit rail**, not "away from the map centre": the old
+  direction could point into the sea or a hillside, the hauler never arrived, and the payload - removed while
+  carried - was lost (the SLMMR-A3 SAM report: only the flatbed spawned, without the SLMMR). `ComputeClearApronPoint`
+  takes the depot, uses 90 m along its exit rail (past the 25 m eject distance and the staging point) and falls back
+  to the old outward direction only when the depot has no spawn transform or the rail points into water.
+- **A carry can no longer trap a payload**: if the hauler cannot reach its destination within 240 s
+  (`CarryTimeoutSeconds`) the payload is set down behind it where it stands and the job ends.
+- `RestoreTrailer` now logs one warning per definition when it cannot restore (`no prefab` / `no faction` /
+  `no spawner` / the spawner returned no unit), and a classified payload that is not a `GroundVehicle` is logged
+  instead of silently skipped.
+
 **Deviation from the plan:** the payload's road/direct-path handling while carried was not changed (the payload is
 removed while carried, so only the hauler travels), and the reserve panel does not add a class label beyond the
 selection card's `Trailer` / `Container` category.

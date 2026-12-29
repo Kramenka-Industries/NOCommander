@@ -14,6 +14,12 @@ internal sealed class CommanderMobileEmplacementService
     private const float UpdateIntervalSeconds = 0.5f;
     private const float StatusDurationSeconds = 5f;
 
+    /// <summary>
+    /// How long a carry may run before it is given up and the payload is set down where the hauler is (M15 revision):
+    /// a hauler that can never reach its destination must not trap the payload inside the job forever.
+    /// </summary>
+    private const float CarryTimeoutSeconds = 240f;
+
     private readonly CommanderSelectionService selectionService;
     private readonly List<RelocationJob> jobs = new();
     private readonly HashSet<GroundVehicle> reservedHaulers = new();
@@ -85,6 +91,7 @@ internal sealed class CommanderMobileEmplacementService
         availabilityTrailer = null;
         cachedHaulerAvailable = false;
         nextAvailabilityCheckAt = 0f;
+        loggedRestoreFailures.Clear();
     }
 
     internal void TickActive()
@@ -305,6 +312,7 @@ internal sealed class CommanderMobileEmplacementService
         job.CaptureTrailerState();
         RemoveTransportedTrailer(job);
         job.Stage = RelocationStage.Transporting;
+        job.StageStartedAt = Time.unscaledTime;
         jobs.Add(job);
         reservedHaulers.Add(hauler);
         CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
@@ -493,6 +501,7 @@ internal sealed class CommanderMobileEmplacementService
                 }
 
                 job.Stage = RelocationStage.Transporting;
+                job.StageStartedAt = Time.unscaledTime;
                 IssueHaulerDestination(job.Tractor, job.DeliveryStagingPoint);
                 SetStatus("Payload loaded. Hauler moving to destination.");
                 break;
@@ -508,6 +517,21 @@ internal sealed class CommanderMobileEmplacementService
                     job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
                     IssueHaulerDestination(job.Tractor, job.Tractor.GlobalPosition());
                     SetStatus("Deploying payload (10 seconds).");
+                    break;
+                }
+
+                // A destination the hauler cannot reach (blocked, across water) must never eat the payload: after the
+                // timeout the payload is set down behind the hauler where it stands (M15 revision, the SLMMR report).
+                if (Time.unscaledTime - job.StageStartedAt > CarryTimeoutSeconds)
+                {
+                    if (!RestoreTrailer(job, job.BehindTractor()))
+                    {
+                        return false;
+                    }
+
+                    CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
+                    SetStatus("The destination could not be reached; the payload was set down where the hauler stands.");
+                    return true;
                 }
                 break;
 
@@ -517,10 +541,21 @@ internal sealed class CommanderMobileEmplacementService
                     break;
                 }
 
-                if (!RestoreTrailer(job, job.Destination))
+                // The payload is set down **behind the hauler** (a trailer trails its tractor, M15 revision): placing
+                // it at the centre left it intersecting the hauler whenever the two stopped close together, and the
+                // clipping made the physics engine throw both of them around.
+                GlobalPosition restorePoint = job.Tractor != null && !job.Tractor.disabled
+                    ? job.BehindTractor()
+                    : job.Destination;
+                if (!RestoreTrailer(job, restorePoint))
                 {
                     SetStatus("Payload deployment failed; it will be restored when the order is cancelled.");
                     return false;
+                }
+
+                if (job.Tractor == null || job.Tractor.disabled)
+                {
+                    return true;
                 }
 
                 Vector3 clearDirection = job.Tractor.transform.forward;
@@ -725,9 +760,15 @@ internal sealed class CommanderMobileEmplacementService
             return true;
         }
 
-        if (!job.TrailerRemoved || job.Definition?.unitPrefab == null || job.Hq == null || NetworkSceneSingleton<Spawner>.i == null)
+        if (!job.TrailerRemoved)
         {
-            return !job.TrailerRemoved;
+            return true;
+        }
+
+        if (job.Definition?.unitPrefab == null || job.Hq == null || NetworkSceneSingleton<Spawner>.i == null)
+        {
+            LogRestoreFailure(job, job.Definition?.unitPrefab == null ? "no prefab" : job.Hq == null ? "no faction" : "no spawner");
+            return false;
         }
 
         Quaternion rotation = Quaternion.Euler(0f, job.Tractor != null ? job.Tractor.transform.eulerAngles.y : job.OriginalRotation.eulerAngles.y, 0f);
@@ -756,6 +797,7 @@ internal sealed class CommanderMobileEmplacementService
             null);
         if (restored == null)
         {
+            LogRestoreFailure(job, "the spawner returned no unit");
             return false;
         }
 
@@ -808,6 +850,22 @@ internal sealed class CommanderMobileEmplacementService
         }
 
         return true;
+    }
+
+    private static readonly HashSet<string> loggedRestoreFailures = new();
+
+    /// <summary>One warning per unit definition when a carried payload cannot be put back, so the log names it.</summary>
+    private static void LogRestoreFailure(RelocationJob job, string reason)
+    {
+        string key = job.Definition != null ? CommanderGameAccess.GetDefinitionKey(job.Definition) : job.UniqueName;
+        string signature = (key.Length > 0 ? key : "payload") + "|" + reason;
+        if (!loggedRestoreFailures.Add(signature))
+        {
+            return;
+        }
+
+        CommanderPlugin.Log.LogWarning(
+            $"Commander towing: could not restore the carried payload '{key}': {reason}.");
     }
 
     private void SetStatus(string text)
@@ -880,6 +938,7 @@ internal sealed class CommanderMobileEmplacementService
         internal string UniqueName { get; }
         internal float Skill { get; }
         internal RelocationStage Stage { get; set; }
+        internal float StageStartedAt { get; set; }
         internal float StageCompleteAt { get; set; }
         internal int[][] WeaponAmmo { get; private set; } = Array.Empty<int[]>();
         internal float[] RearmerCapacities { get; private set; } = Array.Empty<float>();
@@ -926,10 +985,36 @@ internal sealed class CommanderMobileEmplacementService
         {
             if (Tractor != null && !Tractor.disabled && TrailerRemoved)
             {
-                return Tractor.GlobalPosition();
+                return BehindTractor();
             }
 
             return LastTrailerPosition;
+        }
+
+        /// <summary>
+        /// The point behind the hauler where the payload is set down (M15 revision): a trailer trails its tractor,
+        /// it is never spawned intersecting it. The separation covers both bodies' lengths plus a margin, so the two
+        /// never overlap and the physics engine cannot throw them apart.
+        /// </summary>
+        internal GlobalPosition BehindTractor()
+        {
+            if (Tractor == null || Tractor.disabled)
+            {
+                return LastTrailerPosition;
+            }
+
+            Vector3 forward = Tractor.transform.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.01f)
+            {
+                forward = Quaternion.Euler(0f, Tractor.transform.eulerAngles.y, 0f) * Vector3.forward;
+            }
+
+            forward.Normalize();
+            float payloadLength = Definition != null ? Mathf.Max(Definition.length, 4f) : 8f;
+            float haulerLength = Tractor.definition != null ? Mathf.Max(Tractor.definition.length, 4f) : 4f;
+            float separation = payloadLength * 0.5f + haulerLength * 0.5f + 6f;
+            return (Tractor.transform.position - forward * separation).ToGlobalPosition();
         }
     }
 

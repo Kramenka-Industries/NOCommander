@@ -792,8 +792,10 @@ Consequences:
   from the moment it exists, not after a load cycle on the apron), the hauler definition falls back to every loaded
   `VehicleDefinition` when the faction roster has none, RELOCATE brings in the nearest matching hauler from
   anywhere (the manual LOAD keeps its 300 m reach), the hauler spawns **in front of the depot** (not beside the
-  payload, where physics flung it away and flipped it) and it is commandable: a player order releases the haul and
-  sets the payload down.
+  payload, where physics flung it away and flipped it), it is commandable (a player order releases the haul and sets
+  the payload down), the payload is set down **behind** the hauler at body-length separation (never intersecting it)
+  and a plain dispense drives the pair along the depot's exit rail (the old direction could point into water and lose
+  the payload).
 
 ### D54 - REVERSE is a real backing drive
 
