@@ -13,11 +13,11 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | --- | --- | --- | --- |
 | O1 | Remove the `ROAD ON` / `ROAD OFF` cell: the transport mode is implicit in the order (normal move = across country, MOVE FAST = roads) | command card, direct path | **FIXED** (M11-F) |
 | O2 | Command card needs a second row below the 3x3 grid; `BUILD` lives there when a builder is selected | HUD layout, command card | **FIXED** (M11-G; revised after play-testing: a disbanding unit takes orders, the cell reads `CANCEL`) |
-| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **OPEN** (+ **SPIKE** how a unit fires at an area) - the wheel, label and fixed radius are **FIXED** (M11-F), the firing is M11-K |
+| O3 | FIRE POS is broken: the unit drives there and never fires; the "wheel sizes the circle" claim must go (the wheel is zoom and a size change is not supported) | order queue, target mode | **FIXED** (M11-F for the wheel, label and fixed radius; M11-K for the firing, together with M11-J) |
 | O4 | New order **FAST ATTACK**: fast move (prefers roads) that stops and engages when an enemy is detected | order queue, console | **FIXED** (M11-H, `R`) |
 | O5 | ATTACK move is broken: tanks clearly engaging an enemy do not stop; they must stop and hold while engaged and resume when clear | order queue | **FIXED** (M11-F) |
 | O6 | Clicking an enemy issues a move order instead of an "Attack enemy" order | input, order queue | **FIXED** (M11-C) |
-| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **OPEN** (+ **SPIKE**) - M11-J (next) |
+| O7 | The base-game AI commander takes over Commander-built artillery and makes it auto-fire; it should only fire on a player attack order | AI suppression | **FIXED** (M11-J, spike answered from the 0.35.4 sources) |
 | O8 | **REVERSE `G`** (advanced order: back toward the point keeping the hull facing forward) is not implemented at all | order queue, steering | **SPIKE ANSWERED** (M11-H): no reverse steering exists in the base game, so REVERSE drives to the point with a documented limitation |
 | O9 | The card marks ATTACK with `O` in game; the schema (and the code) says `Q` | command card rendering | **FIXED** (M11-G, hotkey corner badge) |
 | O10 | Right-clicking the **tactical map** does not issue a move order (schema: "right click on ground or minimap = move") | map input | **FIXED** (M11-C) |
@@ -92,13 +92,23 @@ size but wheel is already used for zooming and a size change is not supported."
 **Expected:** the designated area is a **barrage target**: the unit shelling it, not just parking in it. The radius is
 not user-sized from the mouse wheel.
 
-**Today:** FIRE POS is the hold-and-engage fallback (`Net/CommanderState.cs` `CommanderOrderKind.FirePos`,
-`Core/CommanderOrderQueueService.cs` `ApplyArrival` sets hold position on arrival, the area is reached when the unit
-is inside the radius). `Core/CommanderOrderTargetService.cs` sizes the area with the mouse wheel and its ghost label
-says `WHEEL size`; the wheel is also the camera zoom binding, so both compete.
+**Today (fixed in M11-K):** the FIRE POS area is a barrage target - the unit shells the nearest enemy the faction
+has observed inside its 80 m circle. Before M11-K it was only the hold-and-engage fallback
+(`Net/CommanderState.cs` `CommanderOrderKind.FirePos`, `Core/CommanderOrderQueueService.cs` `ApplyArrival`): it
+parked in the circle and, because a Commander-built artillery piece's base-game AI left its turrets stowed, never
+fired at all. `Core/CommanderOrderTargetService.cs` sized the area with the mouse wheel and its ghost label said
+`WHEEL size` (removed in M11-F).
 
 **Wheel and label fixed in M11-F:** the area is a fixed 80 m - no wheel handling, no `WHEEL size` label, and the
-card tooltip says so. Only the firing half is left (M11-K).
+card tooltip says so.
+
+**Firing half fixed in M11-K** (`Core/CommanderArtilleryService.cs`): a FIRE POS head order the unit has reached
+assigns the nearest hostile unit the faction's `trackingDatabase` has observed inside the circle and inside the
+piece's gun range as the station target (`WeaponStation.SetStationTargets` plus `Unit.RpcSetStationTargets`), and
+clears it when the area is empty or the order ends. Manual aiming cannot be the barrage: `Turret.FixedUpdate` aims
+along `manualVector` and returns **before** the firing check whenever `Turret.manual` is set, and the target search
+routines bail out in manual mode too, so a manual turret never shoots. See O7 below for the full spike answer and
+for the fire-discipline gate that keeps the area target from being wiped every assessment interval.
 
 **Verified in the 0.35.4 assembly (from the M11-B spike):**
 
@@ -204,8 +214,9 @@ player commander build artillery should only fire on a player issued attack comm
 **Expected:** artillery the Commander built is the Commander's: the base-game AI must not move it or make it fire on
 its own; it only fires when the player gives an attack order (ATTACK, FIRE POS, FAST ATTACK or the O6 attack).
 
-**Today:** nothing suppresses the base-game AI for Commander-owned units. `CommanderOwnershipService` tracks ownership
-(used for kill rewards, caps and colours) but no AI service checks it.
+**Today (fixed in M11-J):** the base-game artillery AI is parked for Commander-owned artillery and the piece only
+fires under a player's attack order. `CommanderOwnershipService` tracks ownership (used for kill rewards, caps and
+colours); the artillery rule reads it through `CommanderArtilleryService`.
 
 **Verified (0.35.4):**
 
@@ -217,15 +228,34 @@ its own; it only fires when the player gives an attack order (ATTACK, FIRE POS, 
 - The firing itself is `Turret.FixedUpdate` -> `WeaponStation.Fire(attachedUnit, target)` once the turret has a
   target; the same turret targeting the FIRE POS spike uses.
 
-**Spike needed:** where "the standard AI commander overtakes" comes from - which of (a) `MobileArtilleryAI` on the
-unit, (b) a faction-level AI issuing destinations (which would also show as a foreign destination clearing our
-queue through `CommanderOrderQueueService.NotifyDestinationApplied`), (c) turret fire-support acquisition with no Commander order.
-Then suppress it for Commander-owned artillery only: likely a Harmony prefix that disables `MobileArtilleryAI` for
-Commander-owned units (`CommanderOwnershipService` / `CommanderGameAccess.IsCommanderOwned`), and leaving the
-turret's normal targeting to be driven by the Commander's attack orders.
+**Spike answered (0.35.4 sources, not a probe - the decompiled game code answers all three):**
 
-**Risk:** suppressing the component must not leave the turret stowed (`StowTurrets(true)` in `OnInitialize`) - the
-unit has to be able to fire once the player orders it.
+- **(a) `MobileArtilleryAI` on the unit is the mover**: `Awake` hooks `Unit.onInitialize`; the server-side
+  `MobileArtilleryAI_OnInitialize` calls `vehicle.StowTurrets(true)` and starts `TargetSearch`. `TargetSearch` waits
+  5-6 s, then goes to `Attack` when the vehicle holds position (unstowing the turrets and calling `StopImmediately`
+  in its loop) or to `DestinationSearch` -> `TryFindNewDestination` -> `vehicle.ReturnToRoad(destination)`, which is
+  a plain `UnitCommand.SetDestination`. `Reload` re-stows and `SeekRearm` drives to a rearmer. **No faction-level AI
+  issues destinations to these vehicles** (option b is empty: the only external `UnitCommand.SetDestination` callers
+  in the assembly are the unit AI components themselves, the repairer, the wreck collector, the tactical map and the
+  base-game mission objectives).
+- **(c) is the shooter**: the AI never calls `Fire`. With the turrets unstowed, `Turret.ChooseTarget` (fed by
+  `FireSupportTargetSearch`, `DatalinkTargetSearch` or the unit's target detectors) picks a target the faction
+  tracks inside the firing cone and `Turret.FixedUpdate` fires at it once `timeOnTarget > lockTime`, the station is
+  ready and the target is in range. So *stowing* is why an artillery piece does not shoot and *unstowing* is what
+  makes it auto-fire - which is exactly the owner's report.
+- **Fixed in M11-J** (`Core/CommanderArtilleryService.cs`, `Units/CommanderArtilleryPatches.cs`): a
+  `MobileArtilleryAI_OnInitialize` prefix skips the base-game start for an owned unit, and a 0.25 s server pass parks
+  `MobileArtilleryAI.currentState` on a value (99) no state-machine loop matches and calls `StowTurrets(false)` - the
+  pass is what actually stops the AI, because a freshly spawned unit is registered *after* the game has already
+  started it. A `Turret.ChooseTarget` prefix blocks the base game's target search (and the `RpcSetStationTargets` it
+  broadcasts) unless the unit's head order is an engage order (`CommanderOrderQueueService.HasEngageOrder`: ATTACK,
+  FAST ATTACK or an attack on a named unit), and `Turret.SetTargetFromController` (the `FireControl` distribution
+  path) is gated the same way; with no order the station targets are cleared so the piece holds fire,
+  and a parked piece with no queued order holds its position. FIRE POS assigns its own area target instead (O3,
+  M11-K), which is why the base game's search also stays blocked for that order.
+- **Risk retired:** the turrets are never left stowed - `StowTurrets(false)` runs on the prefix path and on every
+  pass - so a piece ordered to ATTACK or FIRE POS can actually shoot. Unowned base-game artillery never matches the
+  ownership check and keeps behaving as the game intends.
 
 ---
 
@@ -448,10 +478,12 @@ Recorded as the M11 remaining slices in [08-implementation-plan.md](08-implement
    unit id, the O11 camera contract landed with it (protocol **13**).
 5. ~~**M11-D**~~ - **delivered**: O12 (the `I` unit panel, game data only).
 6. ~~**M11-E**~~ - **delivered**: O13 (flares, protocol **14**) and the `Space` jump of O11.
-7. **M11-J** - O7 (artillery AI suppression, spike first) - next.
-8. **M11-K** - O3's firing half, using M11-J's station-target findings.
+7. ~~**M11-J**~~ - **delivered**: O7 (the artillery AI is parked for Commander-owned pieces and their turrets only
+   acquire a target under an attack order). The spike was answered from the 0.35.4 sources: `MobileArtilleryAI` is
+   the mover, the turret's own target search is the shooter.
+8. ~~**M11-K**~~ - **delivered** with M11-J: O3's firing half, the FIRE POS area assigns the nearest observed enemy
+   inside its circle as the station target.
 9. ~~**M11-L**~~ - **delivered**: O14 (a player order releases a builder from its build order, plus the
    stuck-builder timeout).
 
-Every schema item and every owner report is delivered except the two artillery ones: **M11-J** (artillery
-ownership, O7) and **M11-K** (the FIRE POS barrage, O3), which share one spike.
+Every schema item and every owner report (O1-O14) is delivered: M11 is complete and the open-issue list is closed.

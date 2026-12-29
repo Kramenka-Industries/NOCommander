@@ -1,6 +1,6 @@
 # 08 - Implementation plan
 
-Both question rounds are answered ([07-decisions.md](07-decisions.md), D1-D40). This document turns them into an
+Both question rounds are answered ([07-decisions.md](07-decisions.md), D1-D42). This document turns them into an
 ordered implementation plan and defines the **next step** in enough detail to start on it.
 
 The ordering follows the dependency the decisions created: D2 (client and server from day one) means the
@@ -24,23 +24,19 @@ synced state model and its transport come first, because every later service is 
 | M8 | Ground logistics resupply | pending | Ammo/fuel trucks and the rearmer mission system | D8 |
 | M9 | Builder-built construction | **done** | Build time proportional to cost, emplacements, the 5 km builder-assignment range with closest-site preference and the per-builder `Repairer` rate as build speed (see the M9 remainder delivered) | D11 (goal), D15, D28 |
 | M10 | Persistence | pending | Needs the finished state model and the `nocampaign` extension point | D20, D34 |
-| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **almost done** | Every schema feature is delivered (M11-A, B, C, D, E, F, G, H, L). Left: the two owner reports outside the schema - artillery ownership (M11-J) and the FIRE POS barrage (M11-K), planned together below | D8, D40, D41 |
+| M11 | Wargame command schema ([ui/wargame-commands.md](ui/wargame-commands.md)): console ATTACK/STOP/FIRE POS/MOVE FAST/FAST ATTACK/REVERSE, shift-queue, enemy attack, right-drag facing, line-of-fire, `I` unit panel, four flare types; supersedes conflicting UI-4 bindings | **done** | Every schema feature is delivered (M11-A, B, C, D, E, F, G, H, L) plus the two owner reports outside the schema: artillery ownership (M11-J) and the FIRE POS barrage (M11-K) | D8, D40, D41, D42 |
 | M11-A | Order queue foundation + input cleanup (**M11-A1** input contract, **M11-A2** order queue) | **done** | Every other M11 order is a queued sequence, and the UI-4 unit hotkeys collided with the schema | D40, U15 |
 | M11-B | Basic console orders: ATTACK `Q`, FIRE POS `T`, MOVE FAST `F` (FIRE POS shipped as the hold-and-engage area fallback) | **done** | The three basic orders ride on the M11-A queue | D40, U15 |
 | M9 remainder | Builder assignment range (5 km, closest site) + per-builder `Repairer` build speed | **done** | Closed M9 before the order-behaviour slice | D11, D28 |
 | M11-F | Order behaviour: ATTACK holds while engaged and resumes when clear; the road toggle is deleted and the transport mode is set per order (O5, O1); FIRE POS radius fixed (O3 part) | **done** | The pause/resume mechanism every later order reuses, and it frees the grid slot the console layout needs | D40, D41 |
 | M11-G | Console layout: 3 wide by 4 tall card, contextual row (BUILD, RADAR ON/OFF, merged DISBAND/DEL with a 5 s destroy grace), hotkey badge (O2, O9); protocol **12** with the `CANCEL` cancel window | **done** | FAST ATTACK and REVERSE have no slot in a 3x3 grid once the console holds six orders | D40, D41 |
 | M11-H | Advanced console orders: FAST ATTACK `R`, REVERSE `G` (O4, O8) - the last two console orders | **done** | Reuses M11-F's pause/resume and the road override; REVERSE's steering spike found no reverse entry point | D40, D41 |
-| M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | pending | The order target unit id is the piece O6 and O10 share | D40, D41 |
-| M11-D | `I` unit information panel, game data only (O12) | **done** | Reused the weapon reader M11-C built | D40, D41 |
-| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message, audio, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | Makes the `Space` jump target addressable | D40, D41 |
-| M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **next** | Spike first; its station-target findings are what M11-K needs | D40 |
-| M11-K | FIRE POS as a real barrage (O3) | pending | Runs after M11-J because both answer the same turret/weapon-station question | D40, D41 |
+| M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **done** | The order target unit id is the piece O6 and O10 share and the wire piece of the slice; the camera contract landed with it | D40, D41 |
+| M11-D | `I` unit information panel, colour-banded and **game data only** (O12) | **done** | Independent UI slice; it promoted the M11-C weapon reader to a shared one | D40, D41 |
+| M11-E | Flares: four types, synced events, map buttons, smoke + marker, message and audio alert, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
+| M11-J | Commander artillery ownership: the base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **done** | The spike answered who drives and who fires the piece, which is what M11-K then reused | D40, D42 |
+| M11-K | FIRE POS as a real barrage (O3) | **done** | Built with M11-J: the area assigns the nearest observed enemy inside the circle as the station target | D40, D41, D42 |
 | M11-L | A player order releases a builder from its build order, plus a stuck-builder timeout (O14) | **done** | Small and independent, and the owner was blocked by it in play | D40 |
-| M11-C | Mouse targeting + camera: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire, arrows pan, middle-drag rotate, hover follow zoom (O6, O10, O11); protocol **13** | **done** | Everything left in the schema that is not a separate panel; the order target unit id is the wire piece | D40, D41 |
-| M11-D | `I` unit information panel: the `I` key opens a data sheet for the selected or hovered unit, colour-banded and **game data only** (O12) | **done** | Independent UI slice; it promoted the M11-C weapon reader to a shared one | D40, D41 |
-| M11-E | Flares: four types from buttons under the map, synced flare events, smoke + map marker, teammate message and audio alert, and `Space` jumps to the last alert (O13, O11); protocol **14** | **done** | The last schema feature; it also finishes O11 by giving `Space` something to jump to | D40, D41 |
-| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery (O7) | **next** | Last owner report without a slice built; its station-target spike is also what M11-K needs | D40 |
 
 M1-M2 are the first working slice: a Commander who claims the role, has a wallet that ticks up, and a cash-flow
 feed. It validates the riskiest decision (D2) before nine services are built on it.
@@ -184,7 +180,7 @@ FIRE POS wheel claim (O3) went with them because it was the same kind of thing -
 | Transport mode per order | `Core/CommanderOrderQueueService.cs`, `Units/CommanderDirectPathService.cs` | the mode is applied when a head is handed to the unit and cleared when the entry ends: MOVE FAST travels by the base game's road network, every other ground order cuts across country. The `pathOverrides` map and the "remember what the unit had" restore are gone - the queue is the only writer and the unit keeps no setting of its own |
 | Road toggle deleted | `UI/CommanderCommandCard.cs`, `Units/CommanderDirectPathService.cs` | the `ROAD ON/OFF` cell, its tooltip and `ToggleFocusedUnit` are deleted (D33); `CommanderDirectPathService` loses its selection dependency and its re-apply helper, keeping only the per-order set and the `PathfindingAgent.Pathfind` patch |
 | Transport mode on the card | `UI/CommanderSelectionCard.cs` | the `road auto/blocked` segment describes the removed setting, so it is replaced: the order line reads `ORDER  MOVE FAST  |  roads` or `ORDER  ATTACK  |  cross-country`, derived from the synced head kind so host and client agree |
-| FIRE POS radius fixed | `Core/CommanderOrderTargetService.cs`, `UI/CommanderCommandCard.cs` | the wheel sizing (and the camera-zoom conflict), the `WHEEL size` ghost label and the tooltip sentence are gone; the area is a fixed 80 m, the ghost reads `LMB send  RMB cancel  SHIFT queues`. The firing half of O3 is still M11-K |
+| FIRE POS radius fixed | `Core/CommanderOrderTargetService.cs`, `UI/CommanderCommandCard.cs` | the wheel sizing (and the camera-zoom conflict), the `WHEEL size` ghost label and the tooltip sentence are gone; the area is a fixed 80 m, the ghost reads `LMB send  RMB cancel  SHIFT queues`. The firing half of O3 landed in M11-K |
 | Order write guard | `Core/CommanderOrderQueueService.cs` | `WithIssueGuard(unit, ...)` wraps every destination write this service owns (head apply, pause stop, arrival stop), so the `ServerSetDestination` patch never reads one of ours as a foreign order |
 
 Acceptance (in game): attack-move a tank column through an enemy - the tanks stop, hold and shoot for as long as
@@ -375,51 +371,40 @@ message do the same in their own colour and text; a teammate sees all of it. `Sp
 flare or unit loss, and still centres the selection when nothing newer exists. A late joiner sees the active flares
 from the snapshot.
 
-## Next milestone - M11-J
+## M11-J and M11-K delivered - Commander artillery ownership and the FIRE POS barrage (O7, O3)
 
-The last owner report without a slice (O7): the base-game artillery AI must not move or auto-fire Commander-built
-artillery. M11-J carries the spike that also unblocks M11-K (FIRE POS as a real barrage), and the plan is spelled
-out in [M11-J plan](#m11-j-plan-commander-artillery-ownership-and-the-fire-pos-barrage-o7-o3).
+The last two owner reports, and the last slices of M11. Both were answered by one reading of the 0.35.4 sources
+(`MobileArtilleryAI.cs`, `Turret.cs`, `WeaponStation.cs`, `Unit.cs`); the wire protocol is unchanged, so it stays at
+**14**.
 
-### M11-J plan - Commander artillery ownership, and the FIRE POS barrage (O7, O3)
+### The spike answer (O7, and the FIRE POS question)
 
-Two owner reports that share one question: how the mod makes a turret shoot, and who is allowed to drive it.
+| Question | Answer in 0.35.4 |
+| --- | --- |
+| Who moves the artillery? | **`MobileArtilleryAI` on the unit itself** (option a). `Awake` hooks `Unit.onInitialize`; the server-side `MobileArtilleryAI_OnInitialize` calls `vehicle.StowTurrets(true)` and starts `TargetSearch`, whose state machine drives the vehicle (`DestinationSearch` -> `TryFindNewDestination` -> `vehicle.ReturnToRoad`), unstows the turrets in `Attack`/`DriveToDestination` and stows them again in `Reload`. Nothing else in the assembly issues destinations to these vehicles: no faction-level AI (option b is empty). |
+| Who fires it? | **Not the AI** - the turret's own target search (option c). With the turrets unstowed, `Turret.ChooseTarget` (fed by `FireSupportTargetSearch` / `DatalinkTargetSearch` / detector scans) picks the best target the faction tracks inside the firing cone and `Turret.FixedUpdate` fires at it once `timeOnTarget > lockTime`, the station is ready and the target is in range. |
+| Can a FIRE POS barrage be a manual aim? | **No.** `Turret.FixedUpdate` aims along `manualVector` when `manual` is set and then returns **before** the firing check, and `FireSupportTargetSearch` / `DatalinkTargetSearch` / `Turret_OnDetectTarget` / `Turret_OnCompleteScan` all bail out in manual mode. Manual aiming stops acquisition; it can never shoot. |
+| Can a gun fire with a null target? | Not through the turret: the firing check needs a live `target` (`target != null && !target.disabled`). The only supported way to make a piece shoot at an area is to **assign a target unit** as the station target: `WeaponStation.SetStationTargets(ReadOnlySpan<PersistentID>)` (which is `Turret.SetTarget(id, stationIndex)` + `Weapon.SetTarget(unit)`), broadcast by `Unit.RpcSetStationTargets`. |
+| Is the server's own RPC applied locally? | No. `Unit.RpcSetStationTargets` is a `[ClientRpc]` sent with `includeServer: false`, so on a dedicated server the call does not reach the server's own turret. `Turret.ChooseTarget` therefore sets its own `target` field directly and only broadcasts the choice - the mod does the same: `SetStationTargets` locally plus the RPC for the clients. |
 
-**Step 0 - the spike (one probe answers both).** Which of these is "the base-game AI commander overtakes the
-artillery":
-(a) `MobileArtilleryAI` on the unit itself (M11-B: a self-starting component whose state machine
-(`TargetSearch`, `DestinationSearch`, `DrivingToDestination`, `Attack`, `Reload`, `Rearm`) drives the vehicle and
-stows/unstows the turrets),
-(b) a faction-level AI issuing destinations (which would also show as a foreign destination clearing the queue
-through `CommanderOrderQueueService.NotifyDestinationApplied`), or
-(c) turret fire-support acquisition with no Commander order at all (`Turret_OnDetectTarget` /
-`FireSupportTargetSearch`).
+### What was built
 
-Probe: spawn an artillery unit, log every `UnitCommand.ServerSetDestination` on it (the mod's destination patch is
-already there) with the caller, log which AI component is on the prefab, and see which one moves and fires it. Then
-suppress exactly that for Commander-owned units (`CommanderOwnershipService.TryGetOwner`): a Harmony prefix on
-`MobileArtilleryAI` for owned units, or a hold-position plus stow policy, whichever the probe justifies - and
-**never leaving the turret stowed** (the risk the issue names: `MobileArtilleryAI_OnInitialize` calls
-`StowTurrets(true)`).
+| Piece | Where | Note |
+| --- | --- | --- |
+| AI parked, never stowed | `Core/CommanderArtilleryService.cs`, `Units/CommanderArtilleryPatches.cs` | `MobileArtilleryAI_OnInitialize` prefix for owned units (skips `StowTurrets(true)` and the state machine), plus a 0.25 s server pass that parks `MobileArtilleryAI.currentState` on a value (99) no state-machine loop matches and calls `StowTurrets(false)` every pass - a freshly spawned unit is registered *after* the game has already started its AI, so the pass is what actually stops it. Nothing reads `MobileArtilleryAI` from outside, so parking the state is the whole suppression. |
+| Fire discipline | `Units/CommanderArtilleryPatches.cs`, `Core/CommanderOrderQueueService.cs` | `Turret.ChooseTarget` prefix: for a Commander-owned artillery piece the base game's target search (and the `RpcSetStationTargets` it broadcasts) only runs while the head order is an engage order (`HasEngageOrder`: ATTACK, FAST ATTACK or an attack on a named unit); the `FireControl` path (`Turret.SetTargetFromController`) is gated by the same rule. The candidate list is cleared while the search is blocked, so detector contacts do not accumulate. With no order the station targets are cleared and the turret holds fire. Unowned base-game artillery is never touched. |
+| FIRE POS barrage (M11-K) | `Core/CommanderArtilleryService.cs` | when the unit has reached a FIRE POS head order (`TryGetHeadOrder`, inside its 80 m circle) the service picks the nearest hostile unit the faction's `trackingDatabase` has **observed** inside the circle and inside the piece's gun range, and pushes it onto every weapon station (`WeaponStation.SetStationTargets` + `Unit.RpcSetStationTargets`). Re-picked as the area changes; cleared when the order ends or nothing is left in the circle. The `ChooseTarget` block is what makes this stick: the base game's search would otherwise broadcast "no target" every 2 s and wipe the area target. |
+| Holding position | `Core/CommanderArtilleryService.cs` | a parked piece with no queued order holds its position (the base game's `SetHoldPosition`, which the order queue clears again when it applies the next head), so the piece stays where the player put it. |
+| Ownership read | `Core/CommanderOwnershipService.cs` | `CopyOwnedUnitIds` exposes the server registry so the artillery pass can iterate owned units by type. |
 
-**Then the FIRE POS barrage (O3, M11-K) - the same question from the other side.** With the AI out of the way, a
-FIRE POS order has to make the unit shoot at the area:
-1. aim the turret at the point (`Turret.SetManual(true)` + `SetVector(direction)`) and call
-   `WeaponStation.Fire(owner, null)` / `Weapon.Fire(owner, null, velocity, station, aimpoint)` for guns - does a gun
-   fire with a null target? or
-2. assign the nearest **detected** enemy inside the area as the station target
-   (`WeaponStation.SetStationTargets(ReadOnlySpan<PersistentID>)` / `Turret.SetTargetFromController` /
-   `Unit.RpcSetStationTargets`), with the area only choosing which target and where the unit parks.
+**Acceptance (in game).** A Commander-built artillery piece stays where it is, never drives off on its own and does
+not fire until the player gives it an ATTACK or FIRE POS order; an unowned base-game artillery unit still behaves as
+the game intends. FIRE POS sends the piece into its circle and it shells the nearest detected enemy inside it (and
+stops when the circle is empty or the order ends); STOP or a MOVE ends the fire. A client sees the same turret
+targets.
 
-Whichever the probe supports, FIRE POS has to end up shooting when there is something to shoot at; the
-hold-and-engage fallback stays for when there is nothing.
-
-**Risk.** The suppression must not stop the player's own ATTACK / FIRE POS orders from firing, and must be limited
-to Commander-owned artillery - unowned base-game artillery keeps behaving as the game intends.
-
-**Acceptance (in game).** A Commander-built artillery piece stays where it was ordered and does not fire until the
-player gives it an ATTACK or FIRE POS order; an unowned artillery unit still behaves as the game intends; FIRE POS
-makes the unit actually shell the circle when there is a target in it.
+**Next.** With M11 closed, the milestone table resumes at M7's remainder (ship disband/recycle), then M8 ground
+logistics (D8) and M10 persistence (D20, D34). The temporary F6-F11 debug harness stays until the last cleanup.
 
 ### M11-D, M11-E, M11-J, M11-K
 
@@ -427,8 +412,8 @@ makes the unit actually shell the circle when there is a target in it.
 | --- | --- | --- |
 | M11-D | `I` unit information panel with colour bands | **delivered**, see the M11-D section at the top (the field inventory is there too) |
 | M11-E | Four flare types from buttons under the map, synced flare events, smoke + map marker, message and audio alert; `Space` jumps to the last flare or unit loss | **delivered**, see the M11-E section at the top |
-| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | **planned in full above** (the spike, the FIRE POS barrage it unblocks, the risk) |
-| M11-K | FIRE POS as a real barrage | the spike M11-J already needs: aim the turret at the point and fire with a null target, or assign the nearest detected enemy inside the circle as the station target. Either way the unit shoots when there is something to shoot at |
+| M11-J | The base-game artillery AI must not move or auto-fire Commander-built artillery | **delivered**, see the M11-J/M11-K section above |
+| M11-K | FIRE POS as a real barrage | **delivered** with M11-J: the area assigns the nearest detected enemy inside the circle as the station target |
 
 
 ## M1 delivered
@@ -943,9 +928,9 @@ Decisions taken while building:
 
 ### Still after UI-3
 
-- `UI-4` is delivered; **M11-A, M11-B, the M9 remainder, M11-F, M11-G, M11-H, M11-L, M11-C, M11-D and M11-E are delivered; M11-J is next** - see the sections
-  at the top of this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband
-  remains), then M8 logistics, M10 persistence, M11 wargame command schema (see below).
+- `UI-4` is delivered; **M11 is complete** (M11-A, B, C, D, E, F, G, H, J, K, L) - see the sections at the top of
+  this document; M9 is closed, M7 naval production is partial (shipyard/launch done, ship disband remains), then
+  M8 logistics and M10 persistence.
 - The temporary `F6-F11` debug harness remains until the last cleanup.
 
 ## UI-4 delivered - fixed-perspective RTS camera and order hotkeys
@@ -1052,18 +1037,19 @@ hotkey that collides with a new wargame hotkey is unbound rather than double-bou
 | M11-C | Mouse targeting: RMB enemy attack, RMB minimap move, right-drag facing, hover line-of-fire with reason text; camera arrows + WASD pan, middle-drag rotate (drag-pan deleted), hover follow zoom (O6, O10, O11); protocol 13 | **delivered**, see the M11-C section at the top |
 | M11-D | `I` unit information panel: colour bands, **game data only** - no curated or invented fields (O12) | **delivered**, see the M11-D section at the top |
 | M11-E | Flares: four types, synced flare events, map buttons, smoke + marker, teammate message/audio alert, `Space` jump to the last alert; acceptance pass and docs cleanup (O13, O11); protocol 14 | **delivered**, see the M11-E section at the top |
-| M11-J | Commander artillery ownership: suppress the base-game artillery AI for Commander-built artillery (O7) | planned, spike first |
-| M11-K | FIRE POS as a real barrage (O3) | planned, after M11-J |
+| M11-J | Commander artillery ownership: suppress the base-game artillery AI for Commander-built artillery (O7) | **delivered**, see the M11-J/M11-K section at the top |
+| M11-K | FIRE POS as a real barrage (O3) | **delivered** with M11-J |
 
-### Open spikes before coding
+### Spikes (all answered)
 
-1. **FIRE POS**: whether `Turret.SetManual`/`manualVector` plus `WeaponStation` firing can aim at a ground circle;
-   fallback is a hold-and-engage area order.
-2. **REVERSE / right-drag facing**: whether `GroundVehicle` job steering exposes reverse/facing without rewriting its
-   physics; fallback is a facing waypoint and documented limitation.
-3. **Flare visuals**: choose a game particle/prefab or mod-created smoke/flare marker synced through Commander state.
-4. **Unit info data**: fields such as year, stabilizer, autonomy may need a curated table where the game exposes no
-   value.
+1. **FIRE POS** (M11-K): manual aiming cannot fire at all - `Turret.FixedUpdate` returns before the firing check in
+   manual mode - so the area assigns the nearest *observed* enemy inside the circle as the station target. See the
+   M11-J/M11-K section at the top.
+2. **REVERSE / right-drag facing** (M11-H, M11-C): the base game has no reverse/facing entry point, so the mod drives
+   the hull itself (`CommanderReverseService`, `CommanderFacingService`).
+3. **Flare visuals** (M11-E): 0.35.4 has no signal-flare prefab, so the base game's own contact smoke and hit-marker
+   sound are used.
+4. **Unit info data** (M11-D): no curated table - the panel shows only the fields the game data has.
 
 ## M9 partial delivered - builder construction time and earthworks
 

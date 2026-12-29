@@ -519,7 +519,30 @@ Consequences:
   [08-implementation-plan.md](08-implementation-plan.md): M11-F order behaviour (O5, O1), M11-G console layout (O2,
   O9), M11-H advanced orders (O4, O8), M11-C mouse targeting and camera (O6, O10, O11), M11-D unit panel (O12),
   M11-E flares and the `Space` jump (O13, O11), M11-J artillery ownership (O7), M11-K FIRE POS (O3) and M11-L the
-  builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built.
+  builder release (O14), with the M9 remainder closing M9 before them. M11-F, M11-G and the M9 remainder are built;
+  M11-J and M11-K (D42) are built, so M11 and the whole open-issue list are closed.
+
+### D42 - Commander artillery fires only on a player's order
+
+> "Also the standard AI commander overtakes the artillery and makes it auto shoot, prevent that, a player commander
+> build artillery should only fire on a player issued attack command." / "Fire position seems bugged, the unit just
+> drives there and never fires, it also states wheel for size but wheel is already used for zooming and a size
+> change is not supported."
+
+Consequences:
+
+- **A Commander-built artillery piece belongs to the Commander.** The base game's `MobileArtilleryAI` is parked for
+  it (`currentState` on a value no state-machine loop matches) and its turrets are never left stowed - the stow is
+  what stops a piece from firing at all. Unowned base-game artillery keeps its AI.
+- **Fire only on a player-issued attack order.** The turret's own target search (`Turret.ChooseTarget`, which is
+  what fires a piece) may only pick a target while the unit's head order is ATTACK, FAST ATTACK or an attack on a
+  named unit; without one the station targets are cleared and the piece holds fire. A parked piece with no queued
+  order holds its position.
+- **FIRE POS is a barrage, not a manual aim.** `Turret.FixedUpdate` never fires in manual mode, so the area is a
+  *station target*: the nearest enemy the faction has observed inside the circle and inside the piece's gun range is
+  assigned to the weapon stations (`WeaponStation.SetStationTargets` plus the game's own
+  `Unit.RpcSetStationTargets`), and cleared when the area is empty or the order ends.
+- **No wire change**: the station targets travel through the base game's own RPC, so the protocol stays at **14**.
 
 ## Deletion policy
 

@@ -4,12 +4,12 @@ This folder describes the **target state** for the NOCommander mod after the bal
 a ground-and-sea force commander with a real economy instead of a cheat-style unit dispenser.
 
 The redesign is mostly built. Both question rounds are answered and recorded as D1-D39, plus D40 (wargame command
-schema). Milestones M1 (synced state model and network layer), M2 (economy core), M3 (caps, reserve, building
-registry, production cost/time rules), M4 (depot dispensing from the reserve, disband/recycle), M5 (factory
-construction, single-product production into the reserve, tasking mission factories, nuclear launcher warheads) and
-M6 (the aircraft and SAM-site stacks and their UI are deleted: -40 files, -16.8k lines) are built, with a temporary
-F6-F11 debug harness (Shift for the second action on each key; F12 is avoided because Steam uses it for
-screenshots). The UI pass is built: **UI-1** (fixed docked HUD - top bar with alerts, selection card, contextual
+schema), D41 (the M11 open-issue rulings) and D42 (artillery ownership and the FIRE POS barrage). Milestones M1
+(synced state model and network layer), M2 (economy core), M3 (caps, reserve, building registry, production
+cost/time rules), M4 (depot dispensing from the reserve, disband/recycle), M5 (factory construction, single-product
+production into the reserve, tasking mission factories, nuclear launcher warheads) and M6 (the aircraft and
+SAM-site stacks and their UI are deleted: -40 files, -16.8k lines) are built, with a temporary F6-F11 debug harness
+(Shift for the second action on each key; F12 is avoided because Steam uses it for screenshots). The UI pass is built: **UI-1** (fixed docked HUD - top bar with alerts, selection card, contextual
 command card, group strip), **UI-2** (build flow with ghost placement and the production readout), **UI-3**
 (feedback, quick reinforce, planned-build selection and command ergonomics) and **UI-4** (fixed-perspective RTS
 camera and the Q/E/T/F/G order hotkeys, superseded on unit selections by M11). **M7 is partial**: shipyard ship
@@ -32,12 +32,14 @@ delivered** too: right-click an enemy is an attack order, right-click the map is
 hovered enemy shows the line of fire, the arrows pan with WASD, middle-drag rotates and hovering a unit + wheel
 enters the follow camera. **M11-D is delivered**: the `I` unit information panel - weapons, platform, colour bands,
 game data only. **M11-E is delivered**: four flare types from buttons under the map (map ring, world beacon, game
-smoke, audio alert) and `Space` jumping the camera to the last flare or unit loss. **Next**: M11-J/K (artillery
-ownership and the FIRE POS barrage), the last two owner reports. Owner reports collected after M11-B (the road button, the second
-command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click attack, artillery auto-fire) and the schema
-cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click, the camera contract, the unit panel, the
-flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered in D41. The UI target and its decisions
-are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
+smoke, audio alert) and `Space` jumping the camera to the last flare or unit loss. **M11-J and M11-K are delivered**:
+Commander-built artillery no longer has the base game's `MobileArtilleryAI` drive it or its turret auto-fire - it
+fires only under a player's attack order - and FIRE POS is a real barrage that assigns the nearest observed enemy
+inside its circle as the station target. That closes M11 and the whole owner-report list. Owner reports collected
+after M11-B (the road button, the second command-card row, FIRE POS, FAST ATTACK, ATTACK stopping, right-click
+attack, artillery auto-fire) and the schema cross-check (REVERSE `G`, the ATTACK/`Q` card label, map right-click,
+the camera contract, the unit panel, the flares) are tracked in [09-open-issues.md](09-open-issues.md) and answered
+in D41/D42. The UI target and its decisions are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 
 | Document | Purpose |
 | --- | --- |
@@ -49,7 +51,7 @@ are in [ui/commander-ui-design.md](ui/commander-ui-design.md).
 | [06-code-impact-map.md](06-code-impact-map.md) | Which mod files are deleted, rewritten, added or kept. |
 | [07-decisions.md](07-decisions.md) | Decision log D1-D39 with the owner's answers and their consequences. |
 | [08-implementation-plan.md](08-implementation-plan.md) | Milestones, what M1 delivered, and the remaining work. |
-| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O13). |
+| [09-open-issues.md](09-open-issues.md) | Owner-reported bugs and changes collected after M11-B, the cross-check of the wargame command schema against the code, with the code locations and the verified base-game facts (O1-O14, all fixed). |
 | [ui/wargame-commands.md](ui/wargame-commands.md) | Authoritative wargame command schema (supersedes earlier control/hotkey decisions where they conflict). |
 
 Status markers used across the documents:
