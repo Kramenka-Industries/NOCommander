@@ -79,6 +79,7 @@ reused.
 | `Core/CommanderProductionService.cs` (done, M5) | Per-factory single product, charge on completion, pause, completion into the reserve (D7, D10, D32) |
 | `Core/CommanderFactoryPatches.cs` (done, M5) | Prefix on `Factory.Produce` for Commander-owned and tasked factories (D39) |
 | `Core/CommanderConstructionService.cs` (done, M5 instant; M9 adds the builder and build time) | Placement validity, factory + product order, `Spawner.SpawnBuilding` (D11) |
+| `Units/CommanderCarryVisualService.cs` (done, M17) | Keeps a transported trailer/container visible and frozen behind / on its hauler from the synced carry entries (O51, D56) |
 | `Core/CommanderDisbandService.cs` (done, M4) | Drive to depot, recycle, 50% of the price paid, cap slot release (D16) |
 | `CommanderNavalService` | Mod-owned ship production, naval reserve, sea spawn point launch (D9) |
 | `Core/CommanderDepotService.cs` (done, M4) | Reserve -> `VehicleDepot.TrySpawnVehicle`, ownership registration, failed-spawn recovery (D25) |

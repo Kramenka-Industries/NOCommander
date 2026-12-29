@@ -5,28 +5,40 @@ using UnityEngine;
 
 namespace NuclearOptionCommander;
 
+/// <summary>
+/// Trailer towing and container transport (M17, O51, D53 revision): the editable class catalog decides which
+/// payloads are trailers and which are containers, and each payload is attached to its matching hauler as a
+/// visible carried object (a trailer behind the tractor, a container on top of the flatbed). The payload stays
+/// alive in the world but frozen while attached, so it never intersects the hauler or gets thrown around by
+/// physics. The order queue drives LOAD and UNLOAD as ordinary queueable commands; this service owns the
+/// attachment records, the 10 s handling timers and the synced carry entries the HUD and visuals read.
+/// </summary>
 internal sealed class CommanderMobileEmplacementService
 {
-    private const float TractorRange = 300f;
-    private const float ArrivalDistance = 12f;
-    private const float StagingDistance = 18f;
-    private const float HandlingSeconds = 10f;
+    /// <summary>How close a hauler has to be to start a LOAD without driving first, in metres.</summary>
+    internal const float LoadReachMeters = 30f;
+
+    /// <summary>Where a LOAD order parks a distant hauler relative to the payload, in metres.</summary>
+    private const float PickupOffsetMeters = 14f;
+
+    /// <summary>Extra distance past the drop point the hauler parks at so it stays clear of the unloaded payload.</summary>
+    private const float UnloadClearanceMeters = 6f;
+
+    /// <summary>How long a load or an unload takes, in seconds.</summary>
+    internal const float HandlingSeconds = 10f;
+
     private const float UpdateIntervalSeconds = 0.5f;
     private const float StatusDurationSeconds = 5f;
 
-    /// <summary>
-    /// How long a carry may run before it is given up and the payload is set down where the hauler is (M15 revision):
-    /// a hauler that can never reach its destination must not trap the payload inside the job forever.
-    /// </summary>
-    private const float CarryTimeoutSeconds = 240f;
-
     private readonly CommanderSelectionService selectionService;
-    private readonly List<RelocationJob> jobs = new();
-    private readonly HashSet<GroundVehicle> reservedHaulers = new();
+    private readonly Dictionary<uint, CarryRecord> recordsByHauler = new();
+    private readonly Dictionary<uint, CarryRecord> recordsByPayload = new();
+    private readonly List<CarryRecord> recordScratch = new();
+    private readonly HashSet<FactionHQ> syncedCarryHqs = new();
+    private readonly Dictionary<FactionHQ, List<CommanderCarryEntry>> carryGroups = new();
+    private readonly List<FactionHQ> hqScratch = new();
 
     private PendingRelocation? pendingRelocation;
-
-    /// <summary>True once the right button was pressed after the relocation pick began (M12-A: right click confirms).</summary>
     private bool destinationArmed;
     private float nextUpdateAt;
     private float statusUntil;
@@ -34,7 +46,6 @@ internal sealed class CommanderMobileEmplacementService
     private GroundVehicle? availabilityTrailer;
     private bool cachedHaulerAvailable;
     private float nextAvailabilityCheckAt;
-
     private bool issuingInternalHaulerCommand;
 
     internal static CommanderMobileEmplacementService? Instance { get; private set; }
@@ -49,6 +60,8 @@ internal sealed class CommanderMobileEmplacementService
 
     /// <summary>True once a fresh right press happened while awaiting the destination (the confirming click).</summary>
     internal bool DestinationArmed => destinationArmed;
+
+    internal string StatusText => Time.unscaledTime <= statusUntil ? statusText : string.Empty;
 
     /// <summary>
     /// Per-frame while a destination is being picked (M12-A): arms the confirm on a fresh right press, and the ESC /
@@ -67,7 +80,6 @@ internal sealed class CommanderMobileEmplacementService
             destinationArmed = true;
         }
     }
-    internal string StatusText => Time.unscaledTime <= statusUntil ? statusText : string.Empty;
 
     internal void Activate()
     {
@@ -85,13 +97,17 @@ internal sealed class CommanderMobileEmplacementService
     {
         pendingRelocation = null;
         destinationArmed = false;
-        jobs.Clear();
-        reservedHaulers.Clear();
+        recordsByHauler.Clear();
+        recordsByPayload.Clear();
+        recordScratch.Clear();
+        syncedCarryHqs.Clear();
+        carryGroups.Clear();
+        hqScratch.Clear();
         statusText = string.Empty;
         availabilityTrailer = null;
         cachedHaulerAvailable = false;
         nextAvailabilityCheckAt = 0f;
-        loggedRestoreFailures.Clear();
+        CommanderCarryVisualService.ResetSession();
     }
 
     internal void TickActive()
@@ -115,33 +131,62 @@ internal sealed class CommanderMobileEmplacementService
         SetStatus("Payload relocation cancelled.");
     }
 
+    /// <summary>Server tick: advances the 10 s load/unload handling timers and mirrors the carries into state.</summary>
     internal void TickPersistent()
     {
+        if (!CommanderStateService.IsServer)
+        {
+            return;
+        }
+
         if (!CommanderScheduler.IsDue(ref nextUpdateAt, UpdateIntervalSeconds))
         {
             return;
         }
 
-        for (int i = jobs.Count - 1; i >= 0; i--)
+        recordScratch.Clear();
+        recordScratch.AddRange(recordsByHauler.Values);
+        for (int i = 0; i < recordScratch.Count; i++)
         {
-            RelocationJob job = jobs[i];
-            if (!UpdateJob(job))
+            CarryRecord record = recordScratch[i];
+            if (record.Hauler == null || record.Hauler.disabled)
             {
+                if (record.Attached && record.Payload != null && !record.Payload.disabled)
+                {
+                    ReleasePayloadOnServer(record.Payload);
+                }
+
+                RemoveRecord(record);
+                SetStatus("The hauler was lost; the payload was released where it stood.");
                 continue;
             }
 
-            if (job.Tractor != null && !job.Tractor.disabled)
+            if (record.Payload == null || record.Payload.disabled)
             {
-                CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
+                RemoveRecord(record);
+                SetStatus("The payload was lost; the hauler is free again.");
+                continue;
             }
-            reservedHaulers.Remove(job.Tractor!);
-            jobs.RemoveAt(i);
+
+            if (record.Stage == CommanderCarryStage.Loading && Time.unscaledTime >= record.StageCompleteAt)
+            {
+                CompleteLoading(record);
+                continue;
+            }
+
+            if (record.Stage == CommanderCarryStage.Unloading && Time.unscaledTime >= record.StageCompleteAt)
+            {
+                CompleteUnloading(record);
+            }
         }
+
+        // Always mirror: progress advances between stage changes and an emptied list has to clear on the client.
+        PushCarriesToState();
     }
 
     /// <summary>
     /// True when this unit is a payload the towing system can move: a trailer-like or container-like unit per the
-    /// editable class lists (M15, D53) - the old <c>manpower == 0</c> heuristic is no longer the authority.
+    /// editable class lists (M15, D53) and friendly to the local player.
     /// </summary>
     internal bool IsMoveablePayload(Unit? unit)
     {
@@ -153,6 +198,13 @@ internal sealed class CommanderMobileEmplacementService
     internal bool IsMoveableTrailer(Unit? unit)
     {
         return IsMoveablePayload(unit);
+    }
+
+    /// <summary>True when the unit's definition is a trailer or container, independent of faction (server checks).</summary>
+    internal static bool IsPayloadUnit(Unit? unit)
+    {
+        return unit is GroundVehicle vehicle
+            && CommanderUnitClassCatalog.IsPayload(vehicle.definition as VehicleDefinition);
     }
 
     /// <summary>The payload class of a selected unit: Trailer, Container or None (M15).</summary>
@@ -170,198 +222,382 @@ internal sealed class CommanderMobileEmplacementService
     }
 
     /// <summary>The class of payload this hauler can carry: trailers for a tractor, containers for a flatbed.</summary>
-    private static CommanderUnitClass HaulerPayloadClass(Unit hauler)
+    internal static CommanderUnitClass HaulerPayloadClass(Unit hauler)
     {
         return hauler.definition is VehicleDefinition definition && CommanderUnitClassCatalog.IsFlatbed(definition)
             ? CommanderUnitClass.Container
             : CommanderUnitClass.Trailer;
     }
 
-    /// <summary>
-    /// True while this hauler holds a payload and waits for the player (the `Carried` stage the manual LOAD leaves
-    /// it in): the UNLOAD cell shows then. While a job is driving a payload somewhere (a paired spawn, RELOCATE) the
-    /// hauler is busy and the cell stays hidden (M15).
-    /// </summary>
-    internal bool IsCarrying(Unit? hauler)
+    /// <summary>True when the hauler and the payload are the right pair (tractor/trailer or flatbed/container).</summary>
+    internal static bool CanHaulPayload(Unit? hauler, Unit? payload)
     {
-        return hauler is GroundVehicle vehicle && IsWaitingWithPayload(vehicle);
-    }
-
-    /// <summary>
-    /// A player order was given to a hauler the towing service is driving (M15 revision, owner report: the tractor a
-    /// paired spawn brought in could not be ordered anywhere): the haul is released and the payload, if it was being
-    /// carried, is set down where the hauler stands. A hauler that merely waits with a payload (the manual LOAD's
-    /// `Carried` stage) is already the player's to drive and keeps its payload. Returns true when a haul was
-    /// released.
-    /// </summary>
-    internal bool ReleaseForPlayerOrder(uint unitId)
-    {
-        if (unitId == 0u)
+        if (hauler is not GroundVehicle haulerVehicle
+            || payload is not GroundVehicle payloadVehicle
+            || !IsHaulerUnit(haulerVehicle)
+            || !IsPayloadUnit(payloadVehicle))
         {
             return false;
         }
 
-        for (int i = jobs.Count - 1; i >= 0; i--)
+        CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(payloadVehicle.definition as VehicleDefinition);
+        return payloadClass != CommanderUnitClass.None
+            && CommanderUnitClassCatalog.CanHaul(haulerVehicle.definition, payloadClass);
+    }
+
+    /// <summary>The current stage of a hauler's active carry, if it has one (M17, O51).</summary>
+    internal bool TryGetStage(GroundVehicle? hauler, out CommanderCarryStage stage)
+    {
+        if (hauler != null && recordsByHauler.TryGetValue(hauler.persistentID.Id, out CarryRecord record))
         {
-            RelocationJob job = jobs[i];
-            if (job.Tractor == null || job.Tractor.persistentID.Id != unitId)
-            {
-                continue;
-            }
-
-            if (job.Stage == RelocationStage.Carried)
-            {
-                // Loaded by hand and waiting for the player: the order just drives it, payload and all.
-                return false;
-            }
-
-            if (job.TrailerRemoved)
-            {
-                RestoreTrailer(job, job.GetSafeRestorePosition());
-            }
-
-            if (job.Tractor != null && !job.Tractor.disabled)
-            {
-                CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
-            }
-
-            reservedHaulers.Remove(job.Tractor!);
-            jobs.RemoveAt(i);
-            SetStatus("The haul was cancelled; the payload was set down where the hauler stood.");
+            stage = record.Stage;
             return true;
         }
 
+        stage = default;
         return false;
     }
 
-    /// <summary>True when a matching payload stands within the hauler's reach and can be loaded right now.</summary>
-    internal bool HasMatchingPayloadInReach(Unit? hauler)
+    /// <summary>True while this hauler has a payload physically attached (towed or carried).</summary>
+    internal bool IsCarrying(Unit? hauler)
     {
-        if (hauler is not GroundVehicle haulerVehicle || !IsHaulerUnit(haulerVehicle) || IsRelocating(haulerVehicle)
-            || reservedHaulers.Contains(haulerVehicle))
+        return hauler is GroundVehicle vehicle
+            && recordsByHauler.TryGetValue(vehicle.persistentID.Id, out CarryRecord record)
+            && record.Attached;
+    }
+
+    /// <summary>True while this hauler has a LOAD or UNLOAD handling timer in progress.</summary>
+    internal bool IsHandling(Unit? hauler)
+    {
+        return hauler is GroundVehicle vehicle
+            && recordsByHauler.TryGetValue(vehicle.persistentID.Id, out CarryRecord record)
+            && (record.Stage == CommanderCarryStage.Loading || record.Stage == CommanderCarryStage.Unloading);
+    }
+
+    /// <summary>The attached payload of a hauler, if any.</summary>
+    internal bool TryGetCarriedPayload(Unit? hauler, out GroundVehicle payload)
+    {
+        payload = null!;
+        if (hauler is not GroundVehicle vehicle
+            || !recordsByHauler.TryGetValue(vehicle.persistentID.Id, out CarryRecord record)
+            || !record.Attached)
         {
             return false;
         }
 
-        return TryFindPayload(haulerVehicle, out _);
+        payload = record.Payload;
+        return payload != null && !payload.disabled;
+    }
+
+    /// <summary>True while this payload is in any active carry (approaching, loading, attached or unloading).</summary>
+    internal bool IsPayloadBusy(Unit? payload)
+    {
+        return payload is GroundVehicle vehicle && recordsByPayload.ContainsKey(vehicle.persistentID.Id);
+    }
+
+    /// <summary>True while this hauler has any active load/unload record.</summary>
+    internal bool IsHaulerBusy(Unit? hauler)
+    {
+        return hauler is GroundVehicle vehicle && recordsByHauler.ContainsKey(vehicle.persistentID.Id);
     }
 
     /// <summary>
-    /// The manual LOAD half of the pair (M15, O48): the selected hauler picks up the nearest payload of its class
-    /// within reach and waits with it - no destination, so it can then be driven anywhere with a normal move order
-    /// and set down with UNLOAD.
+    /// Server validation of a LOAD order before it is queued (M17, O51): a matching hauler with no current payload
+    /// and a free trailer/container of the hauler's class. An out-of-range pair is allowed - the order fast-moves
+    /// the hauler to the payload first.
     /// </summary>
-    internal void BeginLoad()
+    internal bool CanQueueLoad(FactionHQ? hq, Unit? hauler, Unit? payload, out string error)
     {
-        if (NetworkManagerNuclearOption.i == null || !NetworkManagerNuclearOption.i.Server.Active)
+        if (hq == null || hauler is not GroundVehicle haulerVehicle || !IsHaulerUnit(haulerVehicle))
         {
-            SetStatus("Towing is host-only.");
-            return;
+            error = "Select a tractor or flatbed first.";
+            return false;
         }
 
-        Unit? selected = selectionService.FocusedSelection;
-        if (selected is not GroundVehicle hauler || !IsHaulerUnit(hauler))
+        if (payload is not GroundVehicle payloadVehicle || !IsPayloadUnit(payloadVehicle))
         {
-            SetStatus("Select a friendly tractor or flatbed first.");
-            return;
+            error = "That is not a trailer or container.";
+            return false;
         }
 
-        if (IsRelocating(hauler))
+        if (!CommanderGameAccess.IsFriendlyUnit(payloadVehicle, hq))
         {
-            SetStatus("This hauler already has a towing order.");
-            return;
+            error = "That payload is not yours.";
+            return false;
         }
 
-        if (!TryFindPayload(hauler, out GroundVehicle payload))
+        if (!CanHaulPayload(haulerVehicle, payloadVehicle))
         {
-            SetStatus(CommanderUnitClassCatalog.HaulerFamilyName(HaulerPayloadClass(hauler)) == "Flatbed"
-                ? "No container-like payload within 300 m for this flatbed."
-                : "No trailer-like payload within 300 m for this tractor.");
-            return;
+            CommanderUnitClass payloadClass = CommanderUnitClassCatalog.Classify(payloadVehicle.definition as VehicleDefinition);
+            error = $"A {CommanderUnitClassCatalog.HaulerFamilyName(payloadClass)} cannot load that payload.";
+            return false;
         }
 
-        var job = new RelocationJob(payload, hauler, null);
-        jobs.Add(job);
-        reservedHaulers.Add(hauler);
-        CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
-        IssueHaulerDestination(hauler, job.PickupStagingPoint);
+        if (recordsByHauler.ContainsKey(haulerVehicle.persistentID.Id))
+        {
+            error = "That hauler is already carrying or handling a payload.";
+            return false;
+        }
+
+        if (recordsByPayload.ContainsKey(payloadVehicle.persistentID.Id))
+        {
+            error = "That payload already has a hauler.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>Server validation of an UNLOAD order before it is queued (M17, O51).</summary>
+    internal bool CanQueueUnload(FactionHQ? hq, Unit? hauler, bool allowPendingLoad, out string error)
+    {
+        if (hq == null || hauler is not GroundVehicle haulerVehicle || !IsHaulerUnit(haulerVehicle))
+        {
+            error = "Select a loaded tractor or flatbed first.";
+            return false;
+        }
+
+        if (IsCarrying(haulerVehicle) || allowPendingLoad)
+        {
+            error = string.Empty;
+            return true;
+        }
+
+        error = "That hauler is not carrying a trailer or container.";
+        return false;
+    }
+
+    /// <summary>
+    /// Server: opens the approach record for a LOAD order (M17, O51) - the indicator shows the hauler driving to
+    /// the payload until the 10 s load starts. Returns false when the pair is no longer valid.
+    /// </summary>
+    internal bool BeginLoadOrder(FactionHQ? hq, GroundVehicle hauler, Unit? payload)
+    {
+        if (payload is GroundVehicle existingPayload
+            && recordsByHauler.TryGetValue(hauler.persistentID.Id, out CarryRecord existing)
+            && ReferenceEquals(existing.Payload, existingPayload)
+            && !existing.Attached)
+        {
+            return true;
+        }
+
+        if (!CanQueueLoad(hq, hauler, payload, out _) || payload is not GroundVehicle payloadVehicle)
+        {
+            return false;
+        }
+
+        var record = new CarryRecord
+        {
+            Hauler = hauler,
+            Payload = payloadVehicle,
+            PayloadClass = CommanderUnitClassCatalog.Classify(payloadVehicle.definition as VehicleDefinition),
+            Mode = CommanderUnitClassCatalog.IsFlatbed(hauler.definition as VehicleDefinition)
+                ? CommanderCarryMode.Container
+                : CommanderCarryMode.Trailer,
+            Stage = CommanderCarryStage.Approaching,
+            Attached = false,
+        };
+        recordsByHauler[hauler.persistentID.Id] = record;
+        recordsByPayload[payloadVehicle.persistentID.Id] = record;
+        PushCarriesToState();
+        return true;
+    }
+
+    /// <summary>Server: starts the 10 s load handling step for an existing approach record.</summary>
+    internal bool TryStartLoading(GroundVehicle hauler, out GroundVehicle payload)
+    {
+        payload = null!;
+        if (!recordsByHauler.TryGetValue(hauler.persistentID.Id, out CarryRecord record)
+            || record.Attached
+            || record.Payload == null
+            || record.Payload.disabled)
+        {
+            return false;
+        }
+
+        payload = record.Payload;
+        record.Stage = CommanderCarryStage.Loading;
+        record.StageStartedAt = Time.unscaledTime;
+        record.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
+        HoldHauler(hauler);
         SetStatus($"{CommanderGameAccess.GetUnitLabel(hauler)} is loading the {CommanderGameAccess.GetUnitLabel(payload)}.");
+        PushCarriesToState();
+        return true;
     }
 
-    /// <summary>
-    /// Server: puts a freshly spawned payload (trailer or container) straight onto its hauler and starts the carry
-    /// to the destination - the payload is **towed / carried from the moment it exists** (owner report after the M15
-    /// play-test: a payload spawned free on the apron is immobile and useless). The payload is captured and removed
-    /// here (no 10 s load at the depot), the job starts in the transporting stage and the hauler drives off; the
-    /// payload is restored at the destination by the normal unload step. Returns false when the pair could not be
-    /// formed, so the caller leaves the payload where it is.
-    /// </summary>
-    internal bool StartLoadedCarryJob(GroundVehicle payload, GroundVehicle hauler, GlobalPosition destination)
+    /// <summary>Server: starts the 10 s unload handling step for a loaded hauler at a clicked earth point.</summary>
+    internal bool TryStartUnloading(GroundVehicle hauler, GlobalPosition destination)
     {
-        if (payload == null || hauler == null || payload.disabled || hauler.disabled)
+        if (!recordsByHauler.TryGetValue(hauler.persistentID.Id, out CarryRecord record) || !record.Attached)
         {
             return false;
         }
 
-        if (IsRelocating(payload) || IsRelocating(hauler))
-        {
-            return false;
-        }
-
-        var job = new RelocationJob(payload, hauler, destination);
-        job.CaptureTrailerState();
-        RemoveTransportedTrailer(job);
-        job.Stage = RelocationStage.Transporting;
-        job.StageStartedAt = Time.unscaledTime;
-        jobs.Add(job);
-        reservedHaulers.Add(hauler);
-        CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
-        IssueHaulerDestination(hauler, job.DeliveryStagingPoint);
+        record.Stage = CommanderCarryStage.Unloading;
+        record.StageStartedAt = Time.unscaledTime;
+        record.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
+        record.UnloadSpot = destination;
+        HoldHauler(hauler);
+        SetStatus($"{CommanderGameAccess.GetUnitLabel(hauler)} is unloading the {CommanderGameAccess.GetUnitLabel(record.Payload)}.");
+        PushCarriesToState();
         return true;
     }
 
     /// <summary>
-    /// The manual UNLOAD half (M15, O48): sets the payload the hauler is carrying down on the hauler's current spot
-    /// (the same 10 s handling step as RELOCATE), then releases the hauler.
+    /// Server: puts a freshly spawned payload straight onto its hauler (M17, paired spawn) - attached from the
+    /// moment it exists, no 10 s load on the apron.
     /// </summary>
-    internal void BeginUnload()
+    internal bool AttachPayloadNow(GroundVehicle payload, GroundVehicle hauler)
     {
-        if (NetworkManagerNuclearOption.i == null || !NetworkManagerNuclearOption.i.Server.Active)
+        if (payload == null || hauler == null || payload.disabled || hauler.disabled
+            || !CanHaulPayload(hauler, payload)
+            || recordsByHauler.ContainsKey(hauler.persistentID.Id)
+            || recordsByPayload.ContainsKey(payload.persistentID.Id))
         {
-            SetStatus("Towing is host-only.");
+            return false;
+        }
+
+        var record = new CarryRecord
+        {
+            Hauler = hauler,
+            Payload = payload,
+            PayloadClass = CommanderUnitClassCatalog.Classify(payload.definition as VehicleDefinition),
+            Mode = CommanderUnitClassCatalog.IsFlatbed(hauler.definition as VehicleDefinition)
+                ? CommanderCarryMode.Container
+                : CommanderCarryMode.Trailer,
+            Stage = CommanderCarryStage.Carried,
+            Attached = true,
+        };
+        recordsByHauler[hauler.persistentID.Id] = record;
+        recordsByPayload[payload.persistentID.Id] = record;
+        HoldPayload(payload);
+        PushCarriesToState();
+        return true;
+    }
+
+    /// <summary>
+    /// Called when an order is replaced, cleared or taken over by a foreign destination (M17): a load still in
+    /// progress is cancelled cleanly and an unload in progress returns to the carried state (the payload stays
+    /// attached, so a player order never makes the hauler drop it by accident).
+    /// </summary>
+    internal void CancelHandlingForOrder(uint haulerUnitId)
+    {
+        if (haulerUnitId == 0u
+            || !recordsByHauler.TryGetValue(haulerUnitId, out CarryRecord record))
+        {
             return;
         }
 
-        Unit? selected = selectionService.FocusedSelection;
-        if (selected is not GroundVehicle hauler)
+        if (!record.Attached)
         {
+            RemoveRecord(record);
+            SetStatus("The load was cancelled.");
+            PushCarriesToState();
             return;
         }
 
-        for (int i = 0; i < jobs.Count; i++)
+        if (record.Stage == CommanderCarryStage.Unloading)
         {
-            RelocationJob job = jobs[i];
-            if (ReferenceEquals(job.Tractor, hauler) && job.Stage == RelocationStage.Carried)
-            {
-                job.Destination = hauler.GlobalPosition();
-                job.DeliveryStagingPoint = hauler.GlobalPosition();
-                job.Stage = RelocationStage.Unloading;
-                job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
-                IssueHaulerDestination(hauler, hauler.GlobalPosition());
-                SetStatus("Unloading payload (10 seconds).");
-                return;
-            }
+            record.Stage = CommanderCarryStage.Carried;
+            record.StageCompleteAt = 0f;
+            SetStatus($"{CommanderGameAccess.GetUnitLabel(record.Hauler)} stops unloading; the payload stays loaded.");
+            PushCarriesToState();
         }
+    }
+
+    /// <summary>
+    /// Server: sets an attached payload down where the hauler is (unload timeout or stray cleanup). Returns true
+    /// when a payload was put down.
+    /// </summary>
+    internal bool SetDownPayloadSafely(GroundVehicle hauler)
+    {
+        if (!recordsByHauler.TryGetValue(hauler.persistentID.Id, out CarryRecord record) || !record.Attached)
+        {
+            return false;
+        }
+
+        if (record.Payload == null || record.Payload.disabled)
+        {
+            RemoveRecord(record);
+            PushCarriesToState();
+            return false;
+        }
+
+        Vector3 behind = CommanderCarryVisualService.BehindHauler(hauler, record.Payload);
+        PlaceAndRelease(record.Payload, behind, Quaternion.Euler(0f, hauler.transform.eulerAngles.y, 0f));
+        RemoveRecord(record);
+        SetStatus("The destination could not be reached; the payload was set down beside the hauler.");
+        PushCarriesToState();
+        return true;
+    }
+
+    /// <summary>The approach point a LOAD order drives a distant hauler to (near the payload, on the hauler's side).</summary>
+    internal static GlobalPosition GetLoadApproachPoint(GroundVehicle hauler, GroundVehicle payload)
+    {
+        Vector3 payloadPosition = payload.transform.position;
+        Vector3 direction = hauler.transform.position - payloadPosition;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.01f)
+        {
+            direction = payload.transform.forward;
+            direction.y = 0f;
+        }
+
+        direction.Normalize();
+        Vector3 approach = payloadPosition + direction * PickupOffsetMeters;
+        approach = SnapToGround(approach, payloadPosition.y);
+        return approach.ToGlobalPosition();
+    }
+
+    /// <summary>
+    /// Where an UNLOAD order parks the hauler (M17, O51): past the drop point by the body separation, so the
+    /// attached trailer behind it (or the container lifted off its deck) lands exactly on the clicked spot and the
+    /// hauler stays clear instead of overlapping it.
+    /// </summary>
+    internal static GlobalPosition GetUnloadStagingPoint(GroundVehicle hauler, GroundVehicle payload, GlobalPosition destination)
+    {
+        // Extra clearance past the body separation so the hauler's arrival tolerance can never leave it overlapping
+        // the payload when the payload is set down on the clicked spot (M17, O51).
+        float separation = Mathf.Max(6f, CommanderCarryVisualService.ComputeSeparation(hauler, payload)) + UnloadClearanceMeters;
+        Vector3 destinationLocal = destination.ToLocalPosition();
+        Vector3 approach = destinationLocal - hauler.transform.position;
+        approach.y = 0f;
+        if (approach.sqrMagnitude < 0.01f)
+        {
+            approach = hauler.transform.forward;
+            approach.y = 0f;
+        }
+
+        approach.Normalize();
+        Vector3 staging = destinationLocal + approach * separation;
+        staging = SnapToGround(staging, destinationLocal.y);
+        return staging.ToGlobalPosition();
+    }
+
+    private static Vector3 SnapToGround(Vector3 localPosition, float fallbackY)
+    {
+        Vector3 probe = new(localPosition.x, fallbackY, localPosition.z);
+        if (Physics.Raycast(
+            probe + Vector3.up * 250f,
+            Vector3.down,
+            out RaycastHit hit,
+            1000f,
+            PhysicsLayers.StaticsMask,
+            QueryTriggerInteraction.Ignore))
+        {
+            return hit.point;
+        }
+
+        return probe;
     }
 
     internal bool IsRelocating(Unit? trailer)
     {
-        for (int i = 0; i < jobs.Count; i++)
+        if (trailer is GroundVehicle vehicle && (recordsByPayload.ContainsKey(vehicle.persistentID.Id)
+                || recordsByHauler.ContainsKey(vehicle.persistentID.Id)))
         {
-            if (ReferenceEquals(jobs[i].Trailer, trailer))
-            {
-                return true;
-            }
+            return true;
         }
 
         return pendingRelocation != null && ReferenceEquals(pendingRelocation.Trailer, trailer);
@@ -389,7 +625,7 @@ internal sealed class CommanderMobileEmplacementService
     {
         if (NetworkManagerNuclearOption.i == null || !NetworkManagerNuclearOption.i.Server.Active)
         {
-            SetStatus("Mobile emplacements are host-only.");
+            SetStatus("Towing is host-only.");
             return;
         }
 
@@ -427,7 +663,6 @@ internal sealed class CommanderMobileEmplacementService
             return false;
         }
 
-        // A click on a map projects its world point (M12-B), so the new emplacement can be placed from the map too.
         if (!CommanderGameAccess.TryResolveOrderPoint(screenPosition, out GlobalPosition destination))
         {
             SetStatus("No valid terrain position was found.");
@@ -442,141 +677,53 @@ internal sealed class CommanderMobileEmplacementService
             return true;
         }
 
-        RelocationJob job = new(pending.Trailer, pending.Tractor, destination);
-        jobs.Add(job);
-        reservedHaulers.Add(pending.Tractor);
-        CommanderGameAccess.SetUnitHoldPosition(pending.Tractor, hold: true);
-        IssueHaulerDestination(pending.Tractor, job.PickupStagingPoint);
-        SetStatus($"{CommanderGameAccess.GetUnitLabel(pending.Tractor)} dispatched to load the payload.");
-        return true;
-    }
-
-    private bool UpdateJob(RelocationJob job)
-    {
-        if (job.Tractor == null || job.Tractor.disabled)
+        FactionHQ? hq = pending.Tractor.NetworkHQ ?? CommanderGameAccess.GetLocalHq();
+        uint haulerId = pending.Tractor.persistentID.Id;
+        uint payloadId = pending.Trailer.persistentID.Id;
+        GlobalPosition payloadPosition = pending.Trailer.transform.GlobalPosition();
+        string loadError = string.Empty;
+        if (hq == null
+            || !CommanderOrderQueueService.TryQueueOrders(
+                hq,
+                new[] { haulerId },
+                CommanderOrderKind.Load,
+                payloadPosition,
+                hasGroundDestination: true,
+                default,
+                hasWaterDestination: false,
+                0f,
+                append: false,
+                payloadId,
+                out loadError))
         {
-            RestoreTrailer(job, job.GetSafeRestorePosition());
-            SetStatus("Relocation failed: tractor lost. The trailer was restored.");
+            SetStatus(string.IsNullOrEmpty(loadError) ? "The relocation could not be queued." : loadError);
             return true;
         }
 
-        switch (job.Stage)
+        if (!CommanderOrderQueueService.TryQueueOrders(
+                hq,
+                new[] { haulerId },
+                CommanderOrderKind.Unload,
+                destination,
+                hasGroundDestination: true,
+                default,
+                hasWaterDestination: false,
+                0f,
+                append: true,
+                0u,
+                out string unloadError))
         {
-            case RelocationStage.ApproachingPickup:
-                if (job.Trailer == null || job.Trailer.disabled)
-                {
-                    SetStatus("Relocation cancelled: payload unavailable.");
-                    return true;
-                }
-
-                if (HasArrived(job.Tractor, job.PickupStagingPoint))
-                {
-                    job.Stage = RelocationStage.Loading;
-                    job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
-                    IssueHaulerDestination(job.Tractor, job.Tractor.GlobalPosition());
-                    SetStatus("Loading payload (10 seconds).");
-                }
-                break;
-
-            case RelocationStage.Loading:
-                if (job.Trailer == null || job.Trailer.disabled)
-                {
-                    SetStatus("Relocation cancelled: payload unavailable.");
-                    return true;
-                }
-
-                if (Time.unscaledTime < job.StageCompleteAt)
-                {
-                    break;
-                }
-
-                job.CaptureTrailerState();
-                RemoveTransportedTrailer(job);
-                if (!job.HasDestination)
-                {
-                    // Manual LOAD (M15): the hauler keeps the payload until the player finds a spot and picks UNLOAD.
-                    job.Stage = RelocationStage.Carried;
-                    SetStatus($"{CommanderGameAccess.GetUnitLabel(job.Tractor)} is carrying the payload. Move it and UNLOAD, or RELOCATE it.");
-                    break;
-                }
-
-                job.Stage = RelocationStage.Transporting;
-                job.StageStartedAt = Time.unscaledTime;
-                IssueHaulerDestination(job.Tractor, job.DeliveryStagingPoint);
-                SetStatus("Payload loaded. Hauler moving to destination.");
-                break;
-
-            case RelocationStage.Carried:
-                // Waiting for the player: a normal move order drives the hauler around, UNLOAD sets the payload down.
-                break;
-
-            case RelocationStage.Transporting:
-                if (HasArrived(job.Tractor, job.DeliveryStagingPoint))
-                {
-                    job.Stage = RelocationStage.Unloading;
-                    job.StageCompleteAt = Time.unscaledTime + HandlingSeconds;
-                    IssueHaulerDestination(job.Tractor, job.Tractor.GlobalPosition());
-                    SetStatus("Deploying payload (10 seconds).");
-                    break;
-                }
-
-                // A destination the hauler cannot reach (blocked, across water) must never eat the payload: after the
-                // timeout the payload is set down behind the hauler where it stands (M15 revision, the SLMMR report).
-                if (Time.unscaledTime - job.StageStartedAt > CarryTimeoutSeconds)
-                {
-                    if (!RestoreTrailer(job, job.BehindTractor()))
-                    {
-                        return false;
-                    }
-
-                    CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
-                    SetStatus("The destination could not be reached; the payload was set down where the hauler stands.");
-                    return true;
-                }
-                break;
-
-            case RelocationStage.Unloading:
-                if (Time.unscaledTime < job.StageCompleteAt)
-                {
-                    break;
-                }
-
-                // The payload is set down **behind the hauler** (a trailer trails its tractor, M15 revision): placing
-                // it at the centre left it intersecting the hauler whenever the two stopped close together, and the
-                // clipping made the physics engine throw both of them around.
-                GlobalPosition restorePoint = job.Tractor != null && !job.Tractor.disabled
-                    ? job.BehindTractor()
-                    : job.Destination;
-                if (!RestoreTrailer(job, restorePoint))
-                {
-                    SetStatus("Payload deployment failed; it will be restored when the order is cancelled.");
-                    return false;
-                }
-
-                if (job.Tractor == null || job.Tractor.disabled)
-                {
-                    return true;
-                }
-
-                Vector3 clearDirection = job.Tractor.transform.forward;
-                clearDirection.y = 0f;
-                if (clearDirection.sqrMagnitude < 0.1f)
-                {
-                    clearDirection = Vector3.forward;
-                }
-                CommanderGameAccess.SetUnitHoldPosition(job.Tractor, hold: false);
-                IssueHaulerDestination(job.Tractor,
-                    (job.Tractor.transform.position + clearDirection.normalized * 25f).ToGlobalPosition());
-                SetStatus("Payload deployed. Hauler released.");
-                return true;
+            SetStatus(string.IsNullOrEmpty(unloadError) ? "The relocation unload could not be queued." : unloadError);
+            return true;
         }
 
-        return false;
+        SetStatus($"{CommanderGameAccess.GetUnitLabel(pending.Tractor)} dispatched to relocate the payload.");
+        return true;
     }
 
     /// <summary>
-    /// The idle hauler of the right class within reach of a payload: a tractor for a trailer, a flatbed for a
-    /// container (M15, D53). A hauler of the other class is refused instead of silently towing the wrong thing.
+    /// The idle hauler of the right class for a payload: a tractor for a trailer, a flatbed for a container (M15,
+    /// D53). RELOCATE brings in the nearest matching hauler wherever it stands.
     /// </summary>
     private bool TryFindTractor(GroundVehicle trailer, out GroundVehicle tractor)
     {
@@ -593,15 +740,14 @@ internal sealed class CommanderMobileEmplacementService
             return false;
         }
 
-        // Any distance (owner request after the M15 play-test): RELOCATE brings in the nearest matching hauler
-        // wherever it stands. The manual LOAD cell keeps its 300 m reach.
         float bestDistance = float.MaxValue;
         foreach (PersistentID unitId in hq.factionUnits)
         {
             if (!unitId.TryGetUnit(out Unit unit)
                 || unit is not GroundVehicle vehicle
                 || vehicle.disabled
-                || reservedHaulers.Contains(vehicle)
+                || recordsByHauler.ContainsKey(vehicle.persistentID.Id)
+                || CommanderOrderQueueService.HasOrders(vehicle.persistentID.Id)
                 || !CommanderUnitClassCatalog.CanHaul(vehicle.definition, payloadClass)
                 || !IsIdle(vehicle))
             {
@@ -620,77 +766,9 @@ internal sealed class CommanderMobileEmplacementService
     }
 
     /// <summary>
-    /// The nearest payload of the hauler's class within reach that is not already being towed and not itself a
-    /// hauler (M15). Used by the manual LOAD cell.
-    /// </summary>
-    private bool TryFindPayload(GroundVehicle hauler, out GroundVehicle payload)
-    {
-        payload = null!;
-        FactionHQ? hq = CommanderGameAccess.GetLocalHq();
-        if (hq?.factionUnits == null)
-        {
-            return false;
-        }
-
-        CommanderUnitClass wanted = HaulerPayloadClass(hauler);
-        float bestDistance = float.MaxValue;
-        foreach (PersistentID unitId in hq.factionUnits)
-        {
-            if (!unitId.TryGetUnit(out Unit unit)
-                || unit is not GroundVehicle vehicle
-                || vehicle.disabled
-                || ReferenceEquals(vehicle, hauler)
-                || reservedHaulers.Contains(vehicle)
-                || CommanderUnitClassCatalog.Classify(vehicle.definition as VehicleDefinition) != wanted
-                || IsRelocating(vehicle))
-            {
-                continue;
-            }
-
-            float distance = CommanderGameAccess.HorizontalDistance(vehicle.transform.position, hauler.transform.position);
-            if (distance <= TractorRange && distance < bestDistance)
-            {
-                bestDistance = distance;
-                payload = vehicle;
-            }
-        }
-
-        return payload != null;
-    }
-
-    internal static bool IsReservedHauler(Unit? unit)
-    {
-        return Instance != null
-            && unit is GroundVehicle vehicle
-            && Instance.reservedHaulers.Contains(vehicle)
-            && !Instance.IsWaitingWithPayload(vehicle);
-    }
-
-    /// <summary>
-    /// True while the hauler stands loaded and waits for the player (M15, O48): the manual LOAD left it carrying a
-    /// payload, so the player owns its moves (drive anywhere, then UNLOAD) instead of the job driving it.
-    /// </summary>
-    private bool IsWaitingWithPayload(GroundVehicle hauler)
-    {
-        for (int i = 0; i < jobs.Count; i++)
-        {
-            RelocationJob job = jobs[i];
-            if (ReferenceEquals(job.Tractor, hauler) && job.Stage == RelocationStage.Carried)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// True when a destination order on this command component must be swallowed because the
-    /// vehicle is a hauler this service drives itself. Called from a Harmony prefix on
-    /// <c>UnitCommand.SetDestination</c>, which the base game invokes from AI code paths
-    /// (<c>RearmVehicleAI.LeaveDepot</c>) that can outlive the command component: a destroyed or
-    /// never-attached command must read as "not a reserved hauler" instead of throwing, and the
-    /// prefix must never abort the vanilla call.
+    /// True when a destination order on this command component must be swallowed because the hauler is in the
+    /// middle of the mod's load/unload handling (M17). The order queue's own destination writes happen while
+    /// driving, not while handling, so the player can still order a loaded hauler around.
     /// </summary>
     internal static bool ShouldBlockDestination(UnitCommand? command)
     {
@@ -700,26 +778,97 @@ internal sealed class CommanderMobileEmplacementService
             return false;
         }
 
-        // NetworkBehaviour derives from UnityEngine.Object, so this also covers a component that
-        // was destroyed while its vehicle's AI kept running.
         if (command == null)
         {
             return false;
         }
 
-        return IsReservedHauler(command.GetComponent<Unit>());
+        return service.IsHandling(command.GetComponent<Unit>());
     }
 
-    private void IssueHaulerDestination(GroundVehicle hauler, GlobalPosition destination)
+    private void HoldHauler(GroundVehicle hauler)
     {
         issuingInternalHaulerCommand = true;
         try
         {
-            hauler.UnitCommand?.SetDestination(destination, playerCommand: false);
+            CommanderGameAccess.SetUnitHoldPosition(hauler, hold: true);
         }
         finally
         {
             issuingInternalHaulerCommand = false;
+        }
+    }
+
+    private static void HoldPayload(GroundVehicle payload)
+    {
+        CommanderGameAccess.SetUnitHoldPosition(payload, hold: true);
+        payload.SetWheelsLocked(true);
+    }
+
+    private static void ReleasePayloadOnServer(GroundVehicle payload)
+    {
+        if (payload == null || payload.disabled)
+        {
+            return;
+        }
+
+        CommanderGameAccess.SetUnitHoldPosition(payload, hold: false);
+        payload.SetWheelsLocked(false);
+    }
+
+    private static void CompleteLoading(CarryRecord record)
+    {
+        record.Attached = true;
+        record.Stage = CommanderCarryStage.Carried;
+        record.StageStartedAt = Time.unscaledTime;
+        record.StageCompleteAt = 0f;
+        HoldPayload(record.Payload);
+        Instance?.SetStatus(
+            $"{CommanderGameAccess.GetUnitLabel(record.Hauler)} loaded the {CommanderGameAccess.GetUnitLabel(record.Payload)}.");
+    }
+
+    private static void CompleteUnloading(CarryRecord record)
+    {
+        GroundVehicle hauler = record.Hauler;
+        GroundVehicle payload = record.Payload;
+        Quaternion rotation = Quaternion.Euler(0f, hauler != null ? hauler.transform.eulerAngles.y : 0f, 0f);
+        Instance?.PlaceAndRelease(payload, ResolveGroundPayloadPosition(payload, record.UnloadSpot), rotation);
+        Instance?.RemoveRecord(record);
+        Instance?.SetStatus(
+            $"{CommanderGameAccess.GetUnitLabel(payload)} set down by the {CommanderGameAccess.GetUnitLabel(hauler)}.");
+    }
+
+    private void PlaceAndRelease(GroundVehicle payload, Vector3 position, Quaternion rotation)
+    {
+        CommanderCarryVisualService.PlacePayloadBeforeRelease(payload, position, rotation);
+        ReleasePayloadOnServer(payload);
+    }
+
+    private static Vector3 ResolveGroundPayloadPosition(GroundVehicle payload, GlobalPosition spot)
+    {
+        Vector3 local = spot.ToLocalPosition();
+        Vector3 ground = local;
+        if (Physics.Raycast(
+            local + Vector3.up * 250f,
+            Vector3.down,
+            out RaycastHit hit,
+            1000f,
+            PhysicsLayers.StaticsMask,
+            QueryTriggerInteraction.Ignore))
+        {
+            ground = hit.point;
+        }
+
+        float spawnOffsetY = payload.definition != null ? payload.definition.spawnOffset.y : 0f;
+        return ground + Vector3.up * spawnOffsetY;
+    }
+
+    private void RemoveRecord(CarryRecord record)
+    {
+        recordsByHauler.Remove(record.Hauler.persistentID.Id);
+        if (record.Payload != null)
+        {
+            recordsByPayload.Remove(record.Payload.persistentID.Id);
         }
     }
 
@@ -734,138 +883,150 @@ internal sealed class CommanderMobileEmplacementService
             || CommanderGameAccess.HorizontalDistance(vehicle.transform.position, command.ToLocalPosition()) <= 20f;
     }
 
-    private static bool HasArrived(GroundVehicle vehicle, GlobalPosition destination)
+    /// <summary>Server: copies the attached carries so the carry visual service can place them this frame.</summary>
+    internal void CopyAttachedCarries(List<CommanderCarryEntry> into)
     {
-        return CommanderGameAccess.HorizontalDistance(vehicle.transform.position, destination.ToLocalPosition()) <= ArrivalDistance
-            && Mathf.Abs(vehicle.speed) <= 2f;
+        into.Clear();
+        foreach (CarryRecord record in recordsByHauler.Values)
+        {
+            if (!record.Attached)
+            {
+                continue;
+            }
+
+            into.Add(CreateEntry(record));
+        }
     }
 
-    private static void RemoveTransportedTrailer(RelocationJob job)
+    private CommanderCarryEntry CreateEntry(CarryRecord record)
     {
-        GroundVehicle? trailer = job.Trailer;
-        if (trailer == null)
+        float progress = 0f;
+        if (record.Stage == CommanderCarryStage.Loading || record.Stage == CommanderCarryStage.Unloading)
+        {
+            float duration = Mathf.Max(0.01f, record.StageCompleteAt - record.StageStartedAt);
+            progress = Mathf.Clamp01((Time.unscaledTime - record.StageStartedAt) / duration);
+        }
+
+        return new CommanderCarryEntry
+        {
+            HaulerUnitId = record.Hauler.persistentID.Id,
+            PayloadUnitId = record.Payload != null ? record.Payload.persistentID.Id : 0u,
+            Mode = (byte)record.Mode,
+            Stage = (byte)record.Stage,
+            Progress = progress,
+            PayloadName = record.Payload != null ? CommanderGameAccess.GetUnitLabel(record.Payload) : string.Empty,
+        };
+    }
+
+    /// <summary>Mirrors every active carry into its faction's synced state (M17, O51) for the HUD and the clients.</summary>
+    private void PushCarriesToState()
+    {
+        if (!CommanderStateService.IsServer)
         {
             return;
         }
 
-        job.LastTrailerPosition = trailer.GlobalPosition();
-        UnityEngine.Object.Destroy(trailer.gameObject);
-        job.Trailer = null;
+        foreach (KeyValuePair<FactionHQ, List<CommanderCarryEntry>> pair in carryGroups)
+        {
+            pair.Value.Clear();
+        }
+
+        hqScratch.Clear();
+        foreach (CarryRecord record in recordsByHauler.Values)
+        {
+            if (record.Hauler == null || record.Payload == null)
+            {
+                continue;
+            }
+
+            FactionHQ? hq = record.Hauler.NetworkHQ ?? record.Payload.NetworkHQ;
+            if (hq == null || hq.faction == null)
+            {
+                continue;
+            }
+
+            if (!carryGroups.TryGetValue(hq, out List<CommanderCarryEntry> list))
+            {
+                list = new List<CommanderCarryEntry>();
+                carryGroups[hq] = list;
+            }
+
+            if (syncedCarryHqs.Add(hq))
+            {
+                hqScratch.Add(hq);
+            }
+
+            list.Add(CreateEntry(record));
+        }
+
+        // Include faction HQ keys that already had a carry list, so an emptied list clears on the client.
+        foreach (FactionHQ hq in syncedCarryHqs)
+        {
+            if (!hqScratch.Contains(hq))
+            {
+                hqScratch.Add(hq);
+            }
+        }
+
+        for (int i = 0; i < hqScratch.Count; i++)
+        {
+            FactionHQ hq = hqScratch[i];
+            if (hq == null || hq.faction == null)
+            {
+                syncedCarryHqs.Remove(hq!);
+                continue;
+            }
+
+            carryGroups.TryGetValue(hq, out List<CommanderCarryEntry>? entries);
+            if (entries == null || entries.Count == 0)
+            {
+                if (!CommanderStateService.TryGetState(hq, out CommanderState emptyState) || emptyState.Carries.Count == 0)
+                {
+                    continue;
+                }
+
+                emptyState.Carries.Clear();
+                emptyState.Revision++;
+                CommanderStateService.NotifyChanged(hq);
+                continue;
+            }
+
+            CommanderState state = CommanderStateService.StateFor(hq);
+            if (CarryListsEqual(state.Carries, entries))
+            {
+                continue;
+            }
+
+            state.Carries.Clear();
+            state.Carries.AddRange(entries);
+            state.Revision++;
+            CommanderStateService.NotifyChanged(hq);
+        }
     }
 
-    private static bool RestoreTrailer(RelocationJob job, GlobalPosition position)
+    private static bool CarryListsEqual(List<CommanderCarryEntry> a, List<CommanderCarryEntry> b)
     {
-        if (job.Trailer != null && !job.Trailer.disabled)
+        if (a.Count != b.Count)
         {
-            return true;
-        }
-
-        if (!job.TrailerRemoved)
-        {
-            return true;
-        }
-
-        if (job.Definition?.unitPrefab == null || job.Hq == null || NetworkSceneSingleton<Spawner>.i == null)
-        {
-            LogRestoreFailure(job, job.Definition?.unitPrefab == null ? "no prefab" : job.Hq == null ? "no faction" : "no spawner");
             return false;
         }
 
-        Quaternion rotation = Quaternion.Euler(0f, job.Tractor != null ? job.Tractor.transform.eulerAngles.y : job.OriginalRotation.eulerAngles.y, 0f);
-        Vector3 requestedLocal = position.ToLocalPosition();
-        Vector3 groundLocal = requestedLocal - Vector3.up * job.Definition.spawnOffset.y;
-        if (Physics.Raycast(
-            requestedLocal + Vector3.up * 250f,
-            Vector3.down,
-            out RaycastHit groundHit,
-            1000f,
-            PhysicsLayers.StaticsMask,
-            QueryTriggerInteraction.Ignore))
+        for (int i = 0; i < a.Count; i++)
         {
-            groundLocal = groundHit.point;
-        }
-
-        GroundVehicle restored = NetworkSceneSingleton<Spawner>.i.SpawnVehicle(
-            job.Definition.unitPrefab,
-            (groundLocal + Vector3.up * job.Definition.spawnOffset.y).ToGlobalPosition(),
-            rotation,
-            Vector3.zero,
-            job.Hq,
-            job.UniqueName,
-            job.Skill,
-            holdPosition: true,
-            null);
-        if (restored == null)
-        {
-            LogRestoreFailure(job, "the spawner returned no unit");
-            return false;
-        }
-
-        int stationCount = Mathf.Min(restored.weaponStations.Count, job.WeaponAmmo.Length);
-        for (int i = 0; i < stationCount; i++)
-        {
-            WeaponStation station = restored.weaponStations[i];
-            int[] savedAmmo = job.WeaponAmmo[i];
-            int weaponCount = Mathf.Min(station.Weapons.Count, savedAmmo.Length);
-            for (int weaponIndex = 0; weaponIndex < weaponCount; weaponIndex++)
+            CommanderCarryEntry left = a[i];
+            CommanderCarryEntry right = b[i];
+            if (left.HaulerUnitId != right.HaulerUnitId
+                || left.PayloadUnitId != right.PayloadUnitId
+                || left.Mode != right.Mode
+                || left.Stage != right.Stage
+                || Mathf.Abs(left.Progress - right.Progress) > 0.005f
+                || !string.Equals(left.PayloadName, right.PayloadName, StringComparison.Ordinal))
             {
-                Weapon weapon = station.Weapons[weaponIndex];
-                if (weapon != null)
-                {
-                    weapon.ammo = Mathf.Clamp(savedAmmo[weaponIndex], 0, weapon.GetFullAmmo());
-                }
+                return false;
             }
-
-            station.AccountAmmo();
-            station.Updated();
-        }
-
-        Rearmer[] restoredRearmers = restored.GetComponentsInChildren<Rearmer>(true);
-        int rearmerCount = Mathf.Min(restoredRearmers.Length, job.RearmerCapacities.Length);
-        for (int i = 0; i < rearmerCount; i++)
-        {
-            Rearmer rearmer = restoredRearmers[i];
-            if (rearmer != null)
-            {
-                rearmer.SetCapacity(Mathf.Clamp(job.RearmerCapacities[i], 0f, rearmer.GetMaxCapacity()));
-            }
-        }
-
-        Radar[] radars = restored.GetComponentsInChildren<Radar>();
-        for (int i = 0; i < radars.Length; i++)
-        {
-            radars[i].activated = job.RadarOnline;
-            radars[i].enabled = job.RadarOnline;
-        }
-
-        job.Trailer = restored;
-        job.TrailerRemoved = false;
-        job.LastTrailerPosition = restored.GlobalPosition();
-
-        // The payload left the ownership registry while it was carried (the object is gone); put its registration
-        // and paid price back so the restored unit stays the Commander's (M15 revision).
-        if (job.Hq != null)
-        {
-            CommanderOwnershipService.Register(job.Hq, restored, job.Paid);
         }
 
         return true;
-    }
-
-    private static readonly HashSet<string> loggedRestoreFailures = new();
-
-    /// <summary>One warning per unit definition when a carried payload cannot be put back, so the log names it.</summary>
-    private static void LogRestoreFailure(RelocationJob job, string reason)
-    {
-        string key = job.Definition != null ? CommanderGameAccess.GetDefinitionKey(job.Definition) : job.UniqueName;
-        string signature = (key.Length > 0 ? key : "payload") + "|" + reason;
-        if (!loggedRestoreFailures.Add(signature))
-        {
-            return;
-        }
-
-        CommanderPlugin.Log.LogWarning(
-            $"Commander towing: could not restore the carried payload '{key}': {reason}.");
     }
 
     private void SetStatus(string text)
@@ -886,146 +1047,16 @@ internal sealed class CommanderMobileEmplacementService
         internal GroundVehicle Tractor { get; }
     }
 
-    private sealed class RelocationJob
+    private sealed class CarryRecord
     {
-        /// <summary>
-        /// A relocation job. <paramref name="destination"/> is optional (M15): a manual LOAD passes none, so the job
-        /// stops in <see cref="RelocationStage.Carried"/> after loading and the UNLOAD cell sets the payload down.
-        /// </summary>
-        internal RelocationJob(GroundVehicle trailer, GroundVehicle tractor, GlobalPosition? destination)
-        {
-            Trailer = trailer;
-            Tractor = tractor;
-            HasDestination = destination.HasValue;
-            Destination = destination ?? trailer.GlobalPosition();
-            LastTrailerPosition = trailer.GlobalPosition();
-            OriginalRotation = trailer.transform.rotation;
-            Hq = trailer.NetworkHQ;
-            Paid = CommanderOwnershipService.TryGetPaid(trailer.persistentID.Id, out float paid) ? paid : 0f;
-            Definition = trailer.definition as VehicleDefinition;
-            UniqueName = trailer.UniqueName;
-            Skill = trailer.skill;
-
-            Vector3 pickupDirection = tractor.transform.position - trailer.transform.position;
-            pickupDirection.y = 0f;
-            if (pickupDirection.sqrMagnitude < 0.1f)
-            {
-                pickupDirection = trailer.transform.forward;
-            }
-            PickupStagingPoint = (trailer.transform.position + pickupDirection.normalized * StagingDistance).ToGlobalPosition();
-
-            Vector3 destinationLocal = Destination.ToLocalPosition();
-            Vector3 deliveryDirection = tractor.transform.position - destinationLocal;
-            deliveryDirection.y = 0f;
-            if (deliveryDirection.sqrMagnitude < 0.1f)
-            {
-                deliveryDirection = -tractor.transform.forward;
-            }
-            DeliveryStagingPoint = (destinationLocal + deliveryDirection.normalized * StagingDistance).ToGlobalPosition();
-        }
-
-        internal GroundVehicle? Trailer { get; set; }
-        internal GroundVehicle Tractor { get; }
-        internal bool HasDestination { get; }
-        internal GlobalPosition Destination { get; set; }
-        internal GlobalPosition PickupStagingPoint { get; }
-        internal GlobalPosition DeliveryStagingPoint { get; set; }
-        internal GlobalPosition LastTrailerPosition { get; set; }
-        internal Quaternion OriginalRotation { get; }
-        internal FactionHQ? Hq { get; }
-        internal float Paid { get; }
-        internal VehicleDefinition? Definition { get; }
-        internal string UniqueName { get; }
-        internal float Skill { get; }
-        internal RelocationStage Stage { get; set; }
-        internal float StageStartedAt { get; set; }
-        internal float StageCompleteAt { get; set; }
-        internal int[][] WeaponAmmo { get; private set; } = Array.Empty<int[]>();
-        internal float[] RearmerCapacities { get; private set; } = Array.Empty<float>();
-        internal bool RadarOnline { get; private set; } = true;
-        internal bool TrailerRemoved { get; set; }
-
-        internal void CaptureTrailerState()
-        {
-            if (Trailer == null)
-            {
-                return;
-            }
-
-            WeaponAmmo = new int[Trailer.weaponStations.Count][];
-            for (int i = 0; i < WeaponAmmo.Length; i++)
-            {
-                WeaponStation station = Trailer.weaponStations[i];
-                WeaponAmmo[i] = new int[station.Weapons.Count];
-                for (int weaponIndex = 0; weaponIndex < station.Weapons.Count; weaponIndex++)
-                {
-                    Weapon weapon = station.Weapons[weaponIndex];
-                    WeaponAmmo[i][weaponIndex] = weapon?.ammo ?? 0;
-                }
-            }
-
-            Rearmer[] rearmers = Trailer.GetComponentsInChildren<Rearmer>(true);
-            RearmerCapacities = new float[rearmers.Length];
-            for (int i = 0; i < rearmers.Length; i++)
-            {
-                RearmerCapacities[i] = rearmers[i]?.Capacity ?? 0f;
-            }
-
-            Radar[] radars = Trailer.GetComponentsInChildren<Radar>();
-            RadarOnline = radars.Length == 0;
-            for (int i = 0; i < radars.Length; i++)
-            {
-                RadarOnline |= radars[i] != null && radars[i].activated;
-            }
-
-            TrailerRemoved = true;
-        }
-
-        internal GlobalPosition GetSafeRestorePosition()
-        {
-            if (Tractor != null && !Tractor.disabled && TrailerRemoved)
-            {
-                return BehindTractor();
-            }
-
-            return LastTrailerPosition;
-        }
-
-        /// <summary>
-        /// The point behind the hauler where the payload is set down (M15 revision): a trailer trails its tractor,
-        /// it is never spawned intersecting it. The separation covers both bodies' lengths plus a margin, so the two
-        /// never overlap and the physics engine cannot throw them apart.
-        /// </summary>
-        internal GlobalPosition BehindTractor()
-        {
-            if (Tractor == null || Tractor.disabled)
-            {
-                return LastTrailerPosition;
-            }
-
-            Vector3 forward = Tractor.transform.forward;
-            forward.y = 0f;
-            if (forward.sqrMagnitude < 0.01f)
-            {
-                forward = Quaternion.Euler(0f, Tractor.transform.eulerAngles.y, 0f) * Vector3.forward;
-            }
-
-            forward.Normalize();
-            float payloadLength = Definition != null ? Mathf.Max(Definition.length, 4f) : 8f;
-            float haulerLength = Tractor.definition != null ? Mathf.Max(Tractor.definition.length, 4f) : 4f;
-            float separation = payloadLength * 0.5f + haulerLength * 0.5f + 6f;
-            return (Tractor.transform.position - forward * separation).ToGlobalPosition();
-        }
-    }
-
-    private enum RelocationStage
-    {
-        ApproachingPickup,
-        Loading,
-        Transporting,
-        Unloading,
-
-        /// <summary>Loaded by the manual LOAD cell and waiting for the player (M15, O48): no destination set yet.</summary>
-        Carried,
+        internal GroundVehicle Hauler = null!;
+        internal GroundVehicle Payload = null!;
+        internal CommanderUnitClass PayloadClass;
+        internal CommanderCarryMode Mode;
+        internal CommanderCarryStage Stage;
+        internal bool Attached;
+        internal float StageStartedAt;
+        internal float StageCompleteAt;
+        internal GlobalPosition UnloadSpot;
     }
 }

@@ -507,6 +507,19 @@ internal static class CommanderNet
             writer.WriteUInt32(entry.TargetUnitId);
         }
 
+        int carryCount = Mathf.Min(state.Carries.Count, CommanderState.MaxCarryEntries);
+        writer.WriteUInt16((ushort)carryCount);
+        for (int i = 0; i < carryCount; i++)
+        {
+            CommanderCarryEntry entry = state.Carries[i];
+            writer.WriteUInt32(entry.HaulerUnitId);
+            writer.WriteUInt32(entry.PayloadUnitId);
+            writer.WriteByte(entry.Mode);
+            writer.WriteByte(entry.Stage);
+            writer.WriteSingle(entry.Progress);
+            writer.WriteString(CommanderState.Clamp(entry.PayloadName, CommanderState.MaxDefinitionName), CommanderState.MaxDefinitionName);
+        }
+
         int flareCount = Mathf.Min(state.Flares.Count, CommanderState.MaxFlares);
         writer.WriteByte((byte)flareCount);
         for (int i = 0; i < flareCount; i++)
@@ -684,6 +697,20 @@ internal static class CommanderNet
                 Z = reader.ReadSingle(),
                 Radius = reader.ReadSingle(),
                 TargetUnitId = reader.ReadUInt32(),
+            });
+        }
+
+        int carryCount = Mathf.Min((int)reader.ReadUInt16(), CommanderState.MaxCarryEntries);
+        for (int i = 0; i < carryCount; i++)
+        {
+            state.Carries.Add(new CommanderCarryEntry
+            {
+                HaulerUnitId = reader.ReadUInt32(),
+                PayloadUnitId = reader.ReadUInt32(),
+                Mode = reader.ReadByte(),
+                Stage = reader.ReadByte(),
+                Progress = reader.ReadSingle(),
+                PayloadName = reader.ReadString(CommanderState.MaxDefinitionName),
             });
         }
 

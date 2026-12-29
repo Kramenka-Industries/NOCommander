@@ -488,6 +488,15 @@ internal sealed class CommanderInputController
             }
         }
 
+        // Right-click with an empty tractor or flatbed on a matching trailer or container is a LOAD order (M17,
+        // O51): it fast-moves there when out of reach, and Shift queues the load behind the current orders.
+        if (CommanderMobileEmplacementService.Instance != null
+            && CommanderGameAccess.TryRaycastFriendlyUnit(mousePosition, CommanderGameAccess.GetLocalHq(), out Unit friendlyTarget)
+            && moveService.TryIssueLoadOrder(friendlyTarget))
+        {
+            return;
+        }
+
         // Right-click on an enemy is an "attack this unit" order, not a move (M11-C, O6).
         if (CommanderGameAccess.TryRaycastHostileUnit(mousePosition, CommanderGameAccess.GetLocalHq(), out Unit hostile))
         {

@@ -22,7 +22,7 @@ internal static class CommanderHudLayout
     internal const float TopBarHeight = 34f;
     internal const float Margin = 12f;
     internal const float SelectionCardWidth = 420f;
-    internal const float SelectionCardHeight = 96f;
+    internal const float SelectionCardHeight = 118f;
     internal const float CommandCardWidth = 300f;
 
     /// <summary>The 3x3 unit/order grid, which keeps its size; the contextual row is added below it.</summary>

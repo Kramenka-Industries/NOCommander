@@ -10,9 +10,9 @@ namespace NuclearOptionCommander;
 /// <para>Pairing happens at spawn, not at production: the factory still produces the payload alone into the reserve
 /// (one entry, one price), and when the payload is dispensed at a depot a hauler of the matching class is spawned
 /// with it - a tractor for a trailer-like unit, a flatbed for a container-like unit. The payload is put **on the
-/// hauler at once** (already towed / already carried, owner request after the M15 play-test: a payload that spawns
-/// free on the apron is immobile and useless until something loads it), and the hauler drives the pair to the
-/// dispense destination or clear of the apron, so the spawn point is free for the next dispense.</para>
+/// hauler at once** (already towed / already carried, M17/O51: it stays visibly attached and frozen, and an UNLOAD
+/// order drives the pair to the dispense destination or clear of the apron and sets it down), so the spawn point is
+/// free for the next dispense.</para>
 ///
 /// <para>The hauler definition comes from the faction's own vehicle roster first and falls back to every vehicle
 /// definition loaded in the mission: a mission whose faction convoy list carries no tractor (or flatbed) must still
@@ -114,7 +114,7 @@ internal static class CommanderPairedSpawnService
             hq,
             string.Empty,
             0f,
-            holdPosition: true,
+            holdPosition: false,
             null);
         if (hauler == null)
         {
@@ -126,11 +126,32 @@ internal static class CommanderPairedSpawnService
         CommanderOwnershipService.Register(hq, hauler, 0f);
 
         GlobalPosition carryDestination = destination ?? ComputeClearApronPoint(depot, payloadPosition);
-        if (CommanderMobileEmplacementService.Instance?.StartLoadedCarryJob(payloadVehicle, hauler, carryDestination) != true)
+        CommanderMobileEmplacementService? emplacement = CommanderMobileEmplacementService.Instance;
+        if (emplacement == null || !emplacement.AttachPayloadNow(payloadVehicle, hauler))
         {
             CommanderPlugin.Log.LogWarning(
                 $"Commander paired spawn: {CommanderGameAccess.GetUnitLabel(payload)} could not be loaded on its hauler.");
             return false;
+        }
+
+        // The payload is attached from the moment it exists and an UNLOAD order drives the pair off the apron and
+        // sets it down at the destination behind the depot's exit rail (M17, O51).
+        uint haulerId = hauler.persistentID.Id;
+        if (!CommanderOrderQueueService.TryQueueOrders(
+                hq,
+                new[] { haulerId },
+                CommanderOrderKind.Unload,
+                carryDestination,
+                hasGroundDestination: true,
+                default,
+                hasWaterDestination: false,
+                0f,
+                append: false,
+                0u,
+                out string queueError))
+        {
+            CommanderPlugin.Log.LogWarning(
+                $"Commander paired spawn: the unload order for {CommanderGameAccess.GetUnitLabel(payload)} could not be queued ({queueError}); it stays loaded on the hauler.");
         }
 
         CommanderPlugin.Log.LogInfo(

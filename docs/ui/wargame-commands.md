@@ -31,7 +31,8 @@ button follows from what the click means:
 
 | Pick mode | Armed by | Confirm | Cancel |
 |---|---|---|---|
-| Order target: ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE | the order's cell or hotkey on the console | **Right click** the ground point | ESC, or the same cell / hotkey again |
+| Order target: ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE, UNLOAD | the order's cell or hotkey on the console | **Right click** the ground point | ESC, or the same cell / hotkey again |
+| Load target: LOAD | the `LOAD` cell (`L`) on a selected empty hauler, or simply right-click a payload with the hauler selected | **Right click** the trailer/container | ESC, or the `LOAD` cell / `L` again |
 | Quick reinforce target, ship launch point | a row in the reinforce panel | **Right click** the ground (or water) point (hold **Shift** to keep the same unit armed and place another next, M14, O45) | ESC |
 | Trailer RELOCATE destination | the RELOCATE cell on a trailer | **Right click** the ground point | ESC |
 | Building placement ghost | a row in the build menu / `B` | **Left click** the ground point | ESC or right click |
@@ -64,6 +65,9 @@ mission factory's `TASK FACTORY` / `RELEASE` switch (O27).
 - **Right click** while a console order is picked on the card (or a unit is picked in the reinforce panel, or a
   trailer is being relocated) = set that order's target point, in the world or on a map (M12-A, M12-B). Left click
   does not confirm a picked order.
+- **Right click with an empty tractor on a trailer** (or an empty flatbed on a container) = a `LOAD` order: the
+  hauler fast-moves there by road when out of reach, loads it over 10 s and then drives with it attached (M17, O51).
+  Shift queues the load behind the current orders.
 - **Right click on a planned footprint** with a builder = that builder takes the build order.
 - **Right click with a builder on a destroyed friendly structure** = rebuild it: the same structure, the same spot
   and yaw, for its full price again (a destroyed building refunds nothing, D16). The mod remembers the Commander's
@@ -100,10 +104,12 @@ Orders fall into two tiers.
 | **MOVE FAST** | F | Road-based fast movement to the clicked point. A normal move will move across terrain. |
 | **REVERSE** | G | Back toward the point while keeping the hull/front facing forward (crucial for retreating tanks, avoids slow turning). The base game has no reverse steering, so the mod backs the unit up itself at reverse speed and only swings its tail toward the point (O8, M11-H) |
 | **FAST ATTACK** | R | Fast move that prefers roads; stops and engages when an enemy is detected, then resumes (owner addition, D41) |
+| **LOAD** | L | Empty tractor/flatbed only: pick a matching trailer/container (right-click it, or simply right-click the payload with the hauler selected). Out of reach the hauler fast-moves there by road; the 10 s load attaches the payload visibly behind the tractor / on the flatbed (M17, O51) |
+| **UNLOAD** | L | Loaded tractor/flatbed only: right-click the terrain drop point. The hauler drives clear past the spot and sets the payload down on it over 10 s (M17, O51) |
 
 ### Queueing and other input
 
-- **Shift** while issuing an order queues it behind current orders (e.g., move → fire pos → move again); STOP clears the whole queue.
+- **Shift** while issuing an order queues it behind current orders (e.g., move → fire pos → move again, load → unload); STOP clears the whole queue.
 - **Shift** while placing a reinforcement point (or ship launch point) keeps the picked unit armed, so a second right
   click places another reinforcement on a new point (M14, O45); the pick ends by itself when the reserve runs out of
   that unit, and ESC cancels it at any time.
@@ -112,24 +118,28 @@ Orders fall into two tiers.
 - **Contextual row hotkeys** (the row under the 3x3 grid): `B` BUILD (a global binding, see below), `C` RADAR ON/OFF
   (a radar unit), `P` PAUSE / RESUME (a Commander factory), `T` TASK FACTORY / RELEASE (a mission factory - the grid
   is empty for a factory, so it never collides with FIRE POS), `G` SET RALLY / CLEAR RALLY (a depot). The merged
-  DISBAND/DEL, REPAIR, RESUPPLY and LOAD / UNLOAD cells are mouse-only. Letters are only ever live inside the
-  selection that shows them: `T` is FIRE POS on a unit and TASK/RELEASE on a factory, `G` is REVERSE on a unit and
-  SET RALLY on a depot.
+  DISBAND/DEL, REPAIR and RESUPPLY cells are mouse-only; the ninth grid cell `LOAD` / `UNLOAD` uses `L`. Letters are
+  only ever live inside the selection that shows them: `T` is FIRE POS on a unit and TASK/RELEASE on a factory, `G`
+  is REVERSE on a unit and SET RALLY on a depot, `L` is LOAD/UNLOAD on a tractor or flatbed.
 - **Global keys** (independent of the selection): `B` opens and closes the build menu (`Keybinds/BuildMenu`), `I` the
   unit information panel, `U` cycles the UI, `Space` jumps to the newest alert or centres on the selection, `Tab`
   cycles the selection by type, `Ctrl+1-0` / `1-0` the control groups.
 - **The contextual row holds three cells** (M12-D): BUILD, RADAR ON/OFF and the merged DISBAND/DEL are filled first,
-  then REPAIR, RESUPPLY, RELOCATE and LOAD / UNLOAD while a slot is free; a cell that could not act is never added (a
-  disabled DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
-- **`LOAD` / `UNLOAD`** (M15, O48): one extra contextual cell on a selected hauler - `LOAD` picks up the matching
-  payload within 300 m (10 s), `UNLOAD` sets it down on the current spot (10 s); while it carries a payload the hauler
-  is driven with normal move orders. A tractor handles a listed trailer, a flatbed a listed container; the lists are
-  the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A payload
-  dispensed from a depot arrives **already towed / carried** by its hauler (which spawns in front of the depot and
-  drives it along the exit rail or to the clicked point, then sets it down behind itself); the hauler is your unit -
-  ordering it releases the haul and sets the payload down.
-  `RELOCATE` on a payload brings in the nearest idle hauler of the matching class (tractor for a trailer, flatbed
-  for a container) from anywhere on the map.
+  then REPAIR, RESUPPLY and RELOCATE while a slot is free; a cell that could not act is never added (a disabled
+  DISBAND placeholder is gone), and anything beyond the three slots is simply not drawn.
+- **The ninth grid cell carries the hauler command** (M17, O51): on a selected tractor/flatbed it reads `LOAD` while
+  empty and `UNLOAD` while carrying, uses the same right-click target pick as the other console orders and is
+  Shift-queueable; while the 10 s load/unload runs it shows `LOADING 42%` / `UNLOADING 42%` with a progress bar.
+  The world indicator over the hauler reads `LOAD <name>`, `LOADING <name> 42%`, `TOWING <name>`,
+  `CARRYING <name>` or `UNLOADING <name> 42%`, and the selection card repeats it on a `TRANSPORT` line.
+- **Payload classes** (M15/M17, O48/O51): a tractor handles a listed trailer and a flatbed a listed container; the
+  lists are the `trailers:` and `containers:` entries of `BepInEx/config/NuclearOptionCommander.classes.yml`. A
+  payload dispensed from a depot arrives **already attached** to its hauler (which spawns in front of the depot
+  without spinning and drives it along the exit rail or to the clicked point, then unloads it on the spot, or stays
+  loaded for the player's `UNLOAD`). The payload stays visible while transported - a trailer behind the tractor, a
+  container on the flatbed - and is frozen/collisionless while attached so it never intersects the hauler or gets
+  flung. `RELOCATE` on a payload queues `LOAD` + `UNLOAD` with the nearest idle hauler of the matching class from
+  anywhere on the map.
 - **Camera**: WASD/arrows pan, the wheel zooms (modifier + wheel tilts), middle-drag rotates, a **double middle click**
   **resets the view** (pan and rotation back to the standard 78 degree perspective, north-up, around the ground
   point in the middle of the screen), and the FOLLOW / CENTER / POV cells on the strip under the tactical map enter

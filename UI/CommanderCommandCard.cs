@@ -623,6 +623,8 @@ internal sealed class CommanderCommandCard
             moveService.ResumeAiForSelectedUnits,
             enabled: hasCommandable);
 
+        AddHaulerCell(focused);
+
         // There is no ROAD cell any more (O1, D41): the transport mode is implicit in the order - a plain move
         // drives across country, MOVE FAST travels by the road network - so there is nothing to toggle by hand.
 
@@ -711,28 +713,81 @@ internal sealed class CommanderCommandCard
                 enabled: !relocating && hauler);
         }
 
-        // M15, O48: the manual half of the pair - a hauler loads the payload of its class standing within reach and
-        // keeps it until the player sets it down with UNLOAD.
-        if (focused != null && CommanderMobileEmplacementService.IsHaulerUnit(focused))
+    }
+
+    /// <summary>
+    /// The ninth order-grid cell for a selected hauler (M17, O51): LOAD picks a trailer/container target, UNLOAD
+    /// picks the terrain drop point, and the cell shows the 10 s handling progress while loading or unloading.
+    /// Both are queueable console orders (Shift+right click) exactly like ATTACK or MOVE FAST.
+    /// </summary>
+    private void AddHaulerCell(Unit? focused)
+    {
+        if (focused == null || !CommanderMobileEmplacementService.IsHaulerUnit(focused))
         {
-            if (mobileEmplacementService.IsCarrying(focused))
+            return;
+        }
+
+        uint unitId = focused.persistentID.Id;
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state != null && state.TryGetCarryForHauler(unitId, out CommanderCarryEntry carry))
+        {
+            if (carry.Stage == (byte)CommanderCarryStage.Approaching)
             {
-                AddContext(
-                    "UNLOAD",
+                Add(
+                    "TO LOAD",
                     string.Empty,
-                    "Set the payload this hauler carries down on the spot (10 seconds).",
-                    mobileEmplacementService.BeginUnload,
-                    selected: true);
+                    $"Fast-moving to the {carry.PayloadName}. The 10 s load starts when the hauler arrives.",
+                    null,
+                    enabled: false);
+                return;
             }
-            else if (mobileEmplacementService.HasMatchingPayloadInReach(focused))
+
+            if (carry.Stage == (byte)CommanderCarryStage.Loading)
             {
-                AddContext(
-                    "LOAD",
+                float progress = Mathf.Clamp01(carry.Progress);
+                Add(
+                    $"LOADING {progress:P0}",
                     string.Empty,
-                    "Pick up the matching payload within 300 m (10 seconds), then drive it anywhere and UNLOAD.",
-                    mobileEmplacementService.BeginLoad);
+                    $"Loading the {carry.PayloadName} (10 seconds). The order continues when it is attached.",
+                    null,
+                    enabled: false,
+                    progress: progress);
+                return;
+            }
+
+            if (carry.Stage == (byte)CommanderCarryStage.Unloading)
+            {
+                float progress = Mathf.Clamp01(carry.Progress);
+                Add(
+                    $"UNLOADING {progress:P0}",
+                    string.Empty,
+                    $"Setting the {carry.PayloadName} down (10 seconds).",
+                    null,
+                    enabled: false,
+                    progress: progress);
+                return;
+            }
+
+            if (carry.Stage == (byte)CommanderCarryStage.Carried)
+            {
+                Add(
+                    "UNLOAD",
+                    "L",
+                    $"Set the {carry.PayloadName} down where you right-click on the terrain (10 seconds). Shift queues it behind the current orders; the hauler stops clear of the spot.",
+                    () => orderTargetService.Toggle(CommanderOrderKind.Unload),
+                    selected: orderTargetService.PendingKind == CommanderOrderKind.Unload);
+                return;
             }
         }
+
+        CommanderUnitClass payloadClass = CommanderMobileEmplacementService.HaulerPayloadClass(focused);
+        string payloadLabel = payloadClass == CommanderUnitClass.Container ? "container" : "trailer";
+        Add(
+            "LOAD",
+            "L",
+            $"Load a {payloadLabel}: left-click this cell then right-click the target (or simply right-click the target with this hauler selected). Out of reach it fast-moves there by road; Shift queues it behind the current orders.",
+            () => orderTargetService.Toggle(CommanderOrderKind.Load),
+            selected: orderTargetService.PendingKind == CommanderOrderKind.Load);
     }
 
     /// <summary>

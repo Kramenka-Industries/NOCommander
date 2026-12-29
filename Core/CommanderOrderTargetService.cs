@@ -4,7 +4,8 @@ using UnityEngine;
 namespace NuclearOptionCommander;
 
 /// <summary>
-/// The target-click step of the console orders ATTACK, FIRE POS, MOVE FAST, FAST ATTACK and REVERSE (M11-B, D40/U15):
+/// The target-click step of the console orders ATTACK, FIRE POS, MOVE FAST, FAST ATTACK, REVERSE, LOAD and
+/// UNLOAD (M11-B, D40/U15, M17/O51):
 /// the player presses the order's key (or its card cell), the cursor becomes the order's target - a point, or a
 /// fixed-size area for FIRE POS - and a fresh <b>right click</b> sends it. The right button is the order button
 /// (D50, M12-A): left keeps selecting, right issues the order, ESC cancels the pick, and pressing the order's key or
@@ -48,6 +49,11 @@ internal sealed class CommanderOrderTargetService
 
     internal GlobalPosition Point { get; private set; }
 
+    /// <summary>The payload unit a LOAD pick points at (M17, O51); 0 for every other order.</summary>
+    internal uint TargetUnitId { get; private set; }
+
+    internal string TargetName { get; private set; } = string.Empty;
+
     /// <summary>Begins (or switches) the target-click mode for one console order.</summary>
     /// <summary>
     /// The card cell / hotkey of an order (M12-A): arms the target mode, or cancels it when that order is already
@@ -80,6 +86,8 @@ internal sealed class CommanderOrderTargetService
         pendingKind = kind;
         clickArmed = false;
         HasPoint = false;
+        TargetUnitId = 0u;
+        TargetName = string.Empty;
         AreaRadius = kind == CommanderOrderKind.FirePos ? AreaRadiusMeters : 0f;
     }
 
@@ -88,6 +96,8 @@ internal sealed class CommanderOrderTargetService
         pendingKind = 0;
         clickArmed = false;
         HasPoint = false;
+        TargetUnitId = 0u;
+        TargetName = string.Empty;
         AreaRadius = 0f;
     }
 
@@ -104,6 +114,27 @@ internal sealed class CommanderOrderTargetService
         if (CommanderShortcutInput.IsDown(CommanderSettings.SecondaryAction))
         {
             clickArmed = true;
+        }
+
+        if (pendingKind == CommanderOrderKind.Load)
+        {
+            // LOAD picks a friendly trailer or container under the cursor, not a ground point (M17, O51).
+            TargetUnitId = 0u;
+            TargetName = string.Empty;
+            CommanderMobileEmplacementService? emplacement = CommanderMobileEmplacementService.Instance;
+            Unit? payloadUnit = null;
+            HasPoint = emplacement != null
+                && CommanderGameAccess.TryRaycastFriendlyUnit(Input.mousePosition, CommanderGameAccess.GetLocalHq(), out payloadUnit)
+                && payloadUnit != null
+                && emplacement.IsMoveablePayload(payloadUnit);
+            if (HasPoint && payloadUnit != null)
+            {
+                TargetUnitId = payloadUnit.persistentID.Id;
+                TargetName = CommanderGameAccess.GetUnitLabel(payloadUnit);
+                Point = payloadUnit.transform.GlobalPosition();
+            }
+
+            return;
         }
 
         // The cursor may be over the world or over a map (M12-B): the resolver hands back the map point there.
@@ -125,7 +156,23 @@ internal sealed class CommanderOrderTargetService
             return false;
         }
 
-        if (!CommanderGameAccess.TryResolveOrderPoint(screenPosition, out GlobalPosition groundPoint))
+        uint loadTargetId = 0u;
+        GlobalPosition groundPoint;
+        if (pendingKind == CommanderOrderKind.Load)
+        {
+            CommanderMobileEmplacementService? emplacement = CommanderMobileEmplacementService.Instance;
+            if (emplacement == null
+                || !CommanderGameAccess.TryRaycastFriendlyUnit(screenPosition, CommanderGameAccess.GetLocalHq(), out Unit payloadUnit)
+                || payloadUnit is not GroundVehicle payload
+                || !emplacement.IsMoveablePayload(payload))
+            {
+                return false;
+            }
+
+            loadTargetId = payload.persistentID.Id;
+            groundPoint = payload.transform.GlobalPosition();
+        }
+        else if (!CommanderGameAccess.TryResolveOrderPoint(screenPosition, out groundPoint))
         {
             return false;
         }
@@ -171,7 +218,8 @@ internal sealed class CommanderOrderTargetService
             default,
             false,
             append,
-            radius);
+            radius,
+            loadTargetId);
         return true;
     }
 
@@ -190,11 +238,21 @@ internal sealed class CommanderOrderTargetService
         string label;
         if (!HasPoint)
         {
-            label = "AIM AT THE GROUND";
+            label = pendingKind == CommanderOrderKind.Load
+                ? "LOAD  |  AIM AT A TRAILER OR CONTAINER"
+                : "AIM AT THE GROUND";
         }
         else if (pendingKind == CommanderOrderKind.FirePos)
         {
             label = $"{name}  {AreaRadius:0} m  |  RMB send  ESC cancel  SHIFT queues";
+        }
+        else if (pendingKind == CommanderOrderKind.Load)
+        {
+            label = $"LOAD {TargetName}  |  RMB send  ESC cancel  SHIFT queues";
+        }
+        else if (pendingKind == CommanderOrderKind.Unload)
+        {
+            label = "UNLOAD  |  RMB drop point  ESC cancel  SHIFT queues";
         }
         else
         {
@@ -207,6 +265,8 @@ internal sealed class CommanderOrderTargetService
             CommanderOrderKind.FirePos => new Color(0.95f, 0.8f, 0.25f, 0.95f),
             CommanderOrderKind.FastAttack => new Color(0.85f, 0.75f, 0.3f, 0.95f),
             CommanderOrderKind.Reverse => new Color(0.5f, 0.65f, 0.95f, 0.95f),
+            CommanderOrderKind.Load => new Color(0.5f, 0.9f, 0.55f, 0.95f),
+            CommanderOrderKind.Unload => new Color(0.95f, 0.7f, 0.3f, 0.95f),
             _ => new Color(0.45f, 0.9f, 0.5f, 0.95f),
         };
 

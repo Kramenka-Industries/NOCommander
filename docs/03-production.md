@@ -231,9 +231,28 @@ containers:
 - A payload **spawns with its hauler**: a listed trailer arrives with a tractor, a listed container with a flatbed,
   and the pair leaves the depot apron to the dispense destination so the spawn point stays free. The hauler is
   Commander-owned and uncharged (only the payload is paid for and held in the reserve).
-- One extra contextual command-card cell, **`LOAD` / `UNLOAD`**, appears for the tractor and for the
-  trailer/container: `LOAD` attaches a matching payload within reach, `UNLOAD` sets it down on the current spot; the
-  `RELOCATE` cell remains the one-click "load, drive to the point, unload" order.
+- **The payload stays visible while transported (M17, O51):** a trailer is placed on the ground behind the tractor
+  by the two bodies' local renderer bounds plus a 2 m gap, and a container sits on top of the flatbed's deck. The
+  payload's colliders are temporarily disabled and its rigidbody frozen (`isKinematic`, no gravity) while attached, so
+  it can never intersect the hauler or be flung by the physics engine; its own weapons and movement stay parked.
+- **`LOAD` and `UNLOAD` are ordinary queueable orders** (protocol 17):
+  - With an **empty tractor/flatbed** selected, right-click a matching trailer/container (or press the grid `LOAD`
+    cell `L` and right-click it). Out of reach the hauler **fast-moves there on the road network**, then the 10 s
+    load attaches the payload. Shift+right click appends the order to the queue.
+  - With a **loaded hauler** selected, the grid cell reads `UNLOAD` (`L`): right-click the terrain drop point and the
+    hauler drives clear of it (past it by the two bodies' separation) and sets the payload down on the clicked spot
+    over 10 s. Shift+right click queues it behind the current orders.
+  - A hauler that is driving or waiting with a payload keeps it through normal MOVE/ATTACK orders; a new order or
+    STOP cancels an in-progress load/unload handling but never drops the attached payload by accident.
+  - `RELOCATE` on a payload remains a one-click convenience: it finds the nearest idle hauler of the right class and
+    queues `LOAD` + `UNLOAD` at the clicked point.
+- **Indicators:** the world tag over a hauler reads `LOAD <name>`, `LOADING <name> 42%`, `TOWING <name>`,
+  `CARRYING <name>` or `UNLOADING <name> 42%`; the selection card has a `TRANSPORT` line and the command-card cell
+  shows a progress bar while handling. The carries are synced (hauler id, payload id, mode, stage, progress, payload
+  name) so host and clients show the same state and render the same attached payload.
+- **Spinning fix:** a newly spawned or unloading tractor/flatbed is stopped with the base game's own hold/stop call
+  and is never sent a destination equal to its own position; a driving hauler is explicitly released from hold before
+  its destination is written.
 
 ### Quick reinforce repeat placement (M14, O45, D52)
 

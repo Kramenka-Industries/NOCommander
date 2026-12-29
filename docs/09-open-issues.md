@@ -60,7 +60,8 @@ scheduled in one of the M11 remaining slices of [08-implementation-plan.md](08-i
 | O45 | Holding Shift while placing a reinforcement point should keep the reinforcement selected for rapid placement of several | quick reinforce, input | **FIXED** (M14: Shift+right click keeps the picked unit armed - ship launch points too - and the pick ends by itself when the reserve runs out) |
 | O46 | REVERSE turns the vehicle right but it never gains reverse speed and stays stuck in place | order queue, steering | **OPEN** (plan M16-A) |
 | O47 | Artillery FIRE POS still does not fire and ATTACK makes it drive into close-quarters combat (tested with the Aryx mod's Serval mortar) | order queue, artillery | **OPEN** (plan M16-B) |
-| O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **FIXED** (M15: the YAML class catalog, class-matched haulers, paired spawns with a carry job, and the LOAD / UNLOAD cell) |
+| O48 | Tractors should pull trailer-like units and flatbeds load/transport container-like units, both classes from an editable YAML list; a spawned trailer/container should arrive with its hauler so the spawn point is not clogged; one extra contextual LOAD / UNLOAD cell for tractor and trailer | mobile emplacements, depots, UI | **FIXED** (M15: the YAML class catalog, class-matched haulers, paired spawns with a carry job, and the LOAD / UNLOAD cell; revised in M17/O51 to keep the payload visible and make LOAD/UNLOAD queued orders) |
+| O51 | Trailer intersects the tractor and is flung by physics; the container is invisible while transported and no indicator names the payload; LOAD/UNLOAD are not shift-queueable; right-clicking an empty hauler on a matching payload should load it (fast-moving if out of reach); a loaded hauler should have an UNLOAD command clicked onto a terrain point; newly spawned/unloading tractors and flatbeds spin in place | mobile emplacements, order queue, input, UI | **FIXED** (M17: visible frozen attachment behind/on the hauler, synced carry indicators, LOAD/UNLOAD order kinds with Shift-append, direct right-click load, UNLOAD target pick onto the terrain, and the hold/self-destination spin fix) |
 
 ---
 
@@ -1174,6 +1175,10 @@ selection card's `Trailer` / `Container` category.
 
 No protocol change (all of it is client-side/job state on the server plus the existing spawn path).
 
+**Superseded in part by O51 / M17:** the payload is no longer removed while carried (it stays visibly attached and
+frozen), the LOAD / UNLOAD contextual side actions became standard queueable orders on the ninth grid cell, and the
+carry state is synced under protocol 17.
+
 ---
 
 ## O49 - The middle-button double click did not reset the view
@@ -1287,3 +1292,47 @@ O39 fixed, O40 fixed; O41/O42 fixed in the M12-F doc sweep, O43 left for an in-g
 recycling M13 (O44) and the rapid reinforcement placement M14 (O45) followed the play-tests after M11-J/M11-K. The
 trailer/container towing feature (O48) is planned as M15 and the REVERSE and artillery fire-control reports (O46, O47)
 as the M16 fix pass.
+
+
+---
+
+## O51 - Visible payload transport, queued LOAD / UNLOAD and the spin fix (M17)
+
+**Owner report:** "Trailer and container transport is bugged in this mod. Trailer intersects with the tractor and
+then gets flung around because of the physics engine errors, make them not intersect, the trailer should stay behind
+the tractor (like a real trailer), or if that is too difficult it should be despawned and the tractor should have a
+note that it is transporting something. Similar problem with the container and the flatbed, the container is
+invisible when transported and no indication is shown that the flatbed is transporting something, either show the
+container on the flatbed or have at least an indication that the flatbed is transporting something with its name.
+The load and unload command must be shift-queueable just like any other command. Right clicking with an empty tractor
+onto a trailer will load the trailer, right clicking with an empty flatbed onto an container will load the container
+(if not in range in both cases the tractor / flatbed will fast-move to the destination). A loaded tractor and trailer
+will have the unload command available, this can be clicked onto the target unloading point on the terrain, the
+tractor will drive there and unload the loaded object onto the spot. Both loading and unloading are shift-clickable
+to queue into a command queue with other orders. An indicator on loading and unloading will show the loading and
+unloading status. Currently newly spawned tractor and flatbeds are spinning in place, same behaviour when unloading,
+fix that too."
+
+**Fixed in M17** (`Units/CommanderCarryVisualService.cs`, `Units/CommanderMobileEmplacementService.cs`,
+`Core/CommanderOrderQueueService.cs`, `Core/CommanderOrderTargetService.cs`, `Core/CommanderInputController.cs`,
+`Units/CommanderMoveService.cs`, `UI/CommanderCommandCard.cs`, `UI/CommanderSelectionCard.cs`,
+`Units/CommanderWorldMarkerRenderer.cs`, `Net/CommanderState.cs`, `Net/CommanderNet.cs`, `D56`):
+
+- **Payload visible, never intersecting**: the carried object stays alive in the world, frozen (`isKinematic`, no
+  gravity, colliders disabled) and placed each frame by `CommanderCarryVisualService` - a trailer behind the tractor
+  at a gap computed from the two prefabs' local renderer bounds, a container on top of the flatbed deck. The old
+  destroy-and-respawn path is gone, so the payload keeps its ammo/radar/ownership and every peer renders the same
+  attachment from the synced carry entry (protocol 17).
+- **LOAD / UNLOAD are queued orders**: `CommanderOrderKind.Load` (7) and `Unload` (8). Right-clicking a matching
+  trailer/container with an empty tractor/flatbed selected queues `LOAD`; out of reach the hauler fast-moves by road
+  to it and then runs the 10 s load. The ninth order-grid cell (`LOAD`/`UNLOAD`, `L`) opens the same right-click
+  target pick as the other console orders; a loaded hauler's `UNLOAD` takes a terrain drop point, drives clear past
+  it by the body separation, runs the 10 s unload and leaves the payload on the clicked spot. Shift+right click
+  appends both to the queue. `RELOCATE` now queues `LOAD` + `UNLOAD`; paired spawns attach immediately and queue
+  `UNLOAD` to the destination.
+- **Indicators**: synced `CommanderState.Carries` drives a world tag over the hauler (`LOAD`, `LOADING 42%`,
+  `TOWING name`, `CARRYING name`, `UNLOADING 42%`), a `TRANSPORT` line on the selection card and a progress bar on
+  the command-card cell.
+- **Spin fix**: a spawned hauler is no longer created held; load/unload hold uses `SetHoldPosition(true)` /
+  `StopImmediately` and never sends the hauler a destination equal to its own position; driving explicitly releases
+  hold before the destination is written.

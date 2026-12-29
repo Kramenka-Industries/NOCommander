@@ -140,6 +140,13 @@ internal sealed class CommanderSelectionCard
         GUI.Label(new Rect(x, y, width, 20f), builder.ToString(), CommanderUiTheme.MutedLabel);
 
         y += 20f;
+        if (CommanderStateService.LocalState != null
+            && CommanderStateService.LocalState.TryGetCarryForHauler(unit.persistentID.Id, out CommanderCarryEntry carry))
+        {
+            GUI.Label(new Rect(x, y, width, 20f), DescribeCarry(carry), CommanderUiTheme.Label);
+            y += 20f;
+        }
+
         builder.Clear();
         // Queued orders (M11-A, M11-B): the head is the order the unit is executing and names its kind, the rest
         // wait their turn. The transport mode is part of that order (O1, M11-F) - MOVE FAST travels by road, every
@@ -291,6 +298,21 @@ internal sealed class CommanderSelectionCard
     internal static float AmmoFraction(Unit? unit)
     {
         return unit != null ? Mathf.Clamp01(unit.GetAmmoLevel()) : 0f;
+    }
+
+    /// <summary>The transport indicator line for a hauler that is loading, carrying, towing or unloading a payload (M17, O51).</summary>
+    private static string DescribeCarry(CommanderCarryEntry carry)
+    {
+        string name = string.IsNullOrEmpty(carry.PayloadName) ? "payload" : carry.PayloadName;
+        return carry.Stage switch
+        {
+            (byte)CommanderCarryStage.Approaching => $"TRANSPORT  driving to load {name}",
+            (byte)CommanderCarryStage.Loading => $"TRANSPORT  LOADING {name}  {Mathf.Clamp01(carry.Progress):P0}",
+            (byte)CommanderCarryStage.Unloading => $"TRANSPORT  UNLOADING {name}  {Mathf.Clamp01(carry.Progress):P0}",
+            _ => carry.Mode == (byte)CommanderCarryMode.Container
+                ? $"TRANSPORT  CARRYING {name}"
+                : $"TRANSPORT  TOWING {name}",
+        };
     }
 
     /// <summary>Hold state is readable for ground vehicles only: the ship's hold flag has no accessor.</summary>

@@ -144,8 +144,31 @@ internal static class CommanderOrderQueueService
             return false;
         }
 
-        // "Attack this unit" (M11-C, O6): the target has to be a live hostile unit.
-        if (targetUnitId != 0u
+        // "Attack this unit" (M11-C, O6): the target has to be a live hostile unit. LOAD (M17, O51) names a
+        // friendly trailer or container instead; UNLOAD needs a clicked ground point.
+        GroundVehicle? loadTarget = null;
+        if (kind == CommanderOrderKind.Load)
+        {
+            if (targetUnitId == 0u
+                || !new PersistentID { Id = targetUnitId }.TryGetUnit(out Unit payloadUnit)
+                || payloadUnit == null
+                || payloadUnit.disabled
+                || payloadUnit is not GroundVehicle payloadVehicle
+                || !CommanderMobileEmplacementService.IsPayloadUnit(payloadVehicle)
+                || !CommanderGameAccess.IsFriendlyUnit(payloadVehicle, hq))
+            {
+                error = "Right-click a friendly trailer or container.";
+                return false;
+            }
+
+            loadTarget = payloadVehicle;
+        }
+        else if (kind == CommanderOrderKind.Unload && !hasGroundDestination)
+        {
+            error = "Right-click the unloading point on the ground.";
+            return false;
+        }
+        else if (targetUnitId != 0u
             && (!new PersistentID { Id = targetUnitId }.TryGetUnit(out Unit targetUnit)
                 || targetUnit == null
                 || targetUnit.disabled
@@ -155,6 +178,8 @@ internal static class CommanderOrderQueueService
             return false;
         }
 
+        CommanderMobileEmplacementService? emplacementService = CommanderMobileEmplacementService.Instance;
+        string lastRefusal = string.Empty;
         unitScratch.Clear();
         for (int i = 0; i < unitIds.Count; i++)
         {
@@ -169,9 +194,44 @@ internal static class CommanderOrderQueueService
                 continue;
             }
 
+            // A payload inside an active carry is not a commandable unit of its own (M17, O51).
+            if (!CommanderMobileEmplacementService.IsHaulerUnit(unit)
+                && emplacementService?.IsPayloadBusy(unit) == true)
+            {
+                continue;
+            }
+
             if (!AcceptsKind(unit, kind, hasGroundDestination, hasWaterDestination))
             {
                 continue;
+            }
+
+            if (kind == CommanderOrderKind.Load)
+            {
+                string loadError = string.Empty;
+                if (emplacementService == null || !emplacementService.CanQueueLoad(hq, unit, loadTarget, out loadError))
+                {
+                    if (loadError.Length > 0)
+                    {
+                        lastRefusal = loadError;
+                    }
+
+                    continue;
+                }
+            }
+            else if (kind == CommanderOrderKind.Unload)
+            {
+                string unloadError = string.Empty;
+                bool allowPendingLoad = HasQueuedLoad(unitId);
+                if (emplacementService == null || !emplacementService.CanQueueUnload(hq, unit, allowPendingLoad, out unloadError))
+                {
+                    if (unloadError.Length > 0)
+                    {
+                        lastRefusal = unloadError;
+                    }
+
+                    continue;
+                }
             }
 
             // A builder on a build order takes the player's order instead (M11-L, O14): the assignment is released
@@ -183,10 +243,6 @@ internal static class CommanderOrderQueueService
             // the disband service sees a retasked unit and drops its entry as well.
             CommanderDisbandService.CancelDisband(unitId);
 
-            // A hauler the towing service is driving takes the player's order instead (M15 revision): the haul is
-            // released and the payload set down where the hauler is, so the hauler answers the order like any unit.
-            CommanderMobileEmplacementService.Instance?.ReleaseForPlayerOrder(unitId);
-
             if (!unitScratch.Contains(unit))
             {
                 unitScratch.Add(unit);
@@ -195,18 +251,34 @@ internal static class CommanderOrderQueueService
 
         if (unitScratch.Count == 0)
         {
-            error = "No unit in the selection can take that order.";
+            error = lastRefusal.Length > 0 ? lastRefusal : "No unit in the selection can take that order.";
             return false;
         }
 
-        CommanderMoveService.ResolveMoveDestinations(
-            hq,
-            unitScratch,
-            groundDestination,
-            hasGroundDestination,
-            waterDestination,
-            hasWaterDestination,
-            targetScratch);
+        if (kind == CommanderOrderKind.Load || kind == CommanderOrderKind.Unload)
+        {
+            // LOAD/UNLOAD drive to exactly the payload / drop point, never a formation slot (M17, O51).
+            targetScratch.Clear();
+            for (int i = 0; i < unitScratch.Count; i++)
+            {
+                Unit unit = unitScratch[i];
+                GlobalPosition destination = kind == CommanderOrderKind.Load && loadTarget != null
+                    ? loadTarget.transform.GlobalPosition()
+                    : groundDestination;
+                targetScratch.Add(new CommanderMoveService.MoveTarget { Unit = unit, Destination = destination });
+            }
+        }
+        else
+        {
+            CommanderMoveService.ResolveMoveDestinations(
+                hq,
+                unitScratch,
+                groundDestination,
+                hasGroundDestination,
+                waterDestination,
+                hasWaterDestination,
+                targetScratch);
+        }
 
         float orderRadius = kind == CommanderOrderKind.FirePos
             ? Mathf.Clamp(radius > 0f ? radius : DefaultFirePosRadiusMeters, 1f, CommanderState.MaxOrderAreaRadius)
@@ -245,6 +317,8 @@ internal static class CommanderOrderQueueService
             CommanderOrderKind.Move => unit is Ship ? hasWater : hasGround,
             CommanderOrderKind.Attack or CommanderOrderKind.FirePos => unit is GroundVehicle && hasGround,
             CommanderOrderKind.MoveFast or CommanderOrderKind.FastAttack or CommanderOrderKind.Reverse => unit is GroundVehicle && hasGround,
+            CommanderOrderKind.Load => unit is GroundVehicle,
+            CommanderOrderKind.Unload => unit is GroundVehicle && hasGround,
             _ => false,
         };
     }
@@ -271,6 +345,7 @@ internal static class CommanderOrderQueueService
             CommanderBuildOrderService.ReleaseBuilderForUnit(unitId, holdForPlayer: true);
             CommanderRepairOrderService.Cancel(unitId);
             CommanderWreckService.Cancel(unitId);
+            CommanderMobileEmplacementService.Instance?.CancelHandlingForOrder(unitId);
             arrivedAttackers.Remove(unitId);
 
             if (queues.Remove(unitId))
@@ -322,6 +397,7 @@ internal static class CommanderOrderQueueService
         queues.Remove(unitId);
         ClearTransportMode(unitId);
         arrivedAttackers.Remove(unitId);
+        CommanderMobileEmplacementService.Instance?.CancelHandlingForOrder(unitId);
         if (queue.Hq != null)
         {
             SyncState(queue.Hq);
@@ -469,6 +545,30 @@ internal static class CommanderOrderQueueService
         QueuedOrder head = queue.Orders[0];
         if (head.AppliedAt <= 0f)
         {
+            ApplyHead(queue, unit);
+            return true;
+        }
+
+        // LOAD / UNLOAD (M17, O51): the towing service owns the 10 s handling and the attached payload; the queue
+        // only drives the hauler to the pickup/staging point and consumes the order when the service is done.
+        if (head.Kind == (byte)CommanderOrderKind.Load || head.Kind == (byte)CommanderOrderKind.Unload)
+        {
+            bool active = head.Kind == (byte)CommanderOrderKind.Load
+                ? TickLoadOrder(unit, head)
+                : TickUnloadOrder(unit, head);
+            if (active)
+            {
+                return true;
+            }
+
+            ClearTransportMode(unit);
+            queue.Orders.RemoveAt(0);
+            headConsumed = true;
+            if (queue.Orders.Count == 0)
+            {
+                return false;
+            }
+
             ApplyHead(queue, unit);
             return true;
         }
@@ -725,6 +825,8 @@ internal static class CommanderOrderQueueService
             (byte)CommanderOrderKind.MoveFast => "MOVE FAST",
             (byte)CommanderOrderKind.FastAttack => "FAST ATTACK",
             (byte)CommanderOrderKind.Reverse => "REVERSE",
+            (byte)CommanderOrderKind.Load => "LOAD",
+            (byte)CommanderOrderKind.Unload => "UNLOAD",
             _ => "MOVE",
         };
     }
@@ -751,7 +853,15 @@ internal static class CommanderOrderQueueService
         try
         {
             ApplyTransportMode(unit, head);
-            if (reverse)
+            if (head.Kind == (byte)CommanderOrderKind.Load)
+            {
+                applied = ApplyLoadHead(queue.Hq, unit, head);
+            }
+            else if (head.Kind == (byte)CommanderOrderKind.Unload)
+            {
+                applied = ApplyUnloadHead(unit, head);
+            }
+            else if (reverse)
             {
                 // REVERSE (O8): the base game cannot back a vehicle up, so the mod does it (CommanderReverseService).
                 // The unit is stopped where it is and holds, so its own steering never drives it forwards meanwhile.
@@ -772,7 +882,212 @@ internal static class CommanderOrderQueueService
 
         // A failed apply (no unit command yet) is retried on the next tick instead of being counted as issued.
         head.AppliedAt = applied ? Time.unscaledTime : 0f;
-        head.TargetDestination = head.Position;
+        if (head.Kind != (byte)CommanderOrderKind.Load && head.Kind != (byte)CommanderOrderKind.Unload)
+        {
+            head.TargetDestination = head.Position;
+        }
+    }
+
+    /// <summary>True when this unit already has a queued LOAD ahead of a new UNLOAD (M17, O51: LOAD then UNLOAD).</summary>
+    private static bool HasQueuedLoad(uint unitId)
+    {
+        if (unitId == 0u || !queues.TryGetValue(unitId, out UnitQueue queue))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < queue.Orders.Count; i++)
+        {
+            if (queue.Orders[i].Kind == (byte)CommanderOrderKind.Load)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Hands a LOAD head to the towing service: approach on the road network, or start the 10 s load.</summary>
+    private static bool ApplyLoadHead(FactionHQ? hq, Unit unit, QueuedOrder head)
+    {
+        CommanderMobileEmplacementService? service = CommanderMobileEmplacementService.Instance;
+        if (service == null || unit is not GroundVehicle hauler)
+        {
+            return true;
+        }
+
+        if (!new PersistentID { Id = head.TargetUnitId }.TryGetUnit(out Unit payloadUnit)
+            || payloadUnit is not GroundVehicle payload
+            || payload.disabled
+            || !service.BeginLoadOrder(hq, hauler, payload))
+        {
+            // Invalid target or pair: let the next tick consume the entry instead of retrying forever.
+            return true;
+        }
+
+        head.Position = payload.transform.GlobalPosition();
+        if (CommanderGameAccess.HorizontalDistance(hauler.transform.position, payload.transform.position) <= CommanderMobileEmplacementService.LoadReachMeters
+            && Mathf.Abs(hauler.speed) <= 3f)
+        {
+            service.TryStartLoading(hauler, out _);
+            return true;
+        }
+
+        GlobalPosition approach = CommanderMobileEmplacementService.GetLoadApproachPoint(hauler, payload);
+        return CommanderGameAccess.TrySetDestination(unit, approach);
+    }
+
+    /// <summary>Hands an UNLOAD head to the towing service: drive clear of the drop point, then start the 10 s unload.</summary>
+    private static bool ApplyUnloadHead(Unit unit, QueuedOrder head)
+    {
+        CommanderMobileEmplacementService? service = CommanderMobileEmplacementService.Instance;
+        if (service == null || unit is not GroundVehicle hauler)
+        {
+            return true;
+        }
+
+        if (!service.TryGetCarriedPayload(hauler, out GroundVehicle payload))
+        {
+            return true;
+        }
+
+        GlobalPosition staging = CommanderMobileEmplacementService.GetUnloadStagingPoint(hauler, payload, head.Position);
+        head.TargetDestination = staging;
+        if (HasArrivedAt(hauler, staging, 5f))
+        {
+            service.TryStartUnloading(hauler, head.Position);
+            return true;
+        }
+
+        return CommanderGameAccess.TrySetDestination(unit, staging);
+    }
+
+    /// <summary>
+    /// One tick of a LOAD head (M17, O51): keeps the marker on the payload, starts the 10 s load when the hauler is
+    /// in reach and drops the entry when the payload is lost or the approach times out.
+    /// </summary>
+    private static bool TickLoadOrder(Unit unit, QueuedOrder head)
+    {
+        CommanderMobileEmplacementService? service = CommanderMobileEmplacementService.Instance;
+        if (service == null || unit is not GroundVehicle hauler)
+        {
+            return false;
+        }
+
+        if (!service.TryGetStage(hauler, out CommanderCarryStage stage))
+        {
+            return false;
+        }
+
+        if (stage == CommanderCarryStage.Carried || stage == CommanderCarryStage.Unloading)
+        {
+            return false;
+        }
+
+        if (stage == CommanderCarryStage.Loading)
+        {
+            if (Time.unscaledTime - head.AppliedAt > OrderTimeoutSeconds)
+            {
+                service.CancelHandlingForOrder(hauler.persistentID.Id);
+                return false;
+            }
+
+            return true;
+        }
+
+        if (!new PersistentID { Id = head.TargetUnitId }.TryGetUnit(out Unit payloadUnit)
+            || payloadUnit is not GroundVehicle payload
+            || payload.disabled)
+        {
+            service.CancelHandlingForOrder(hauler.persistentID.Id);
+            return false;
+        }
+
+        GlobalPosition payloadPosition = payload.transform.GlobalPosition();
+        if (!CommanderGameAccess.ApproximatelyEqual(head.Position, payloadPosition, TargetMarkerFollowMeters))
+        {
+            head.Position = payloadPosition;
+            markerMoved = true;
+        }
+
+        if (CommanderGameAccess.HorizontalDistance(hauler.transform.position, payload.transform.position)
+                <= CommanderMobileEmplacementService.LoadReachMeters
+            && Mathf.Abs(hauler.speed) <= 3f)
+        {
+            if (service.TryStartLoading(hauler, out _))
+            {
+                head.AppliedAt = Time.unscaledTime;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (Time.unscaledTime - head.AppliedAt > OrderTimeoutSeconds)
+        {
+            CommanderPlugin.Log.LogInfo(
+                $"Commander order queue: {CommanderGameAccess.GetUnitLabel(unit)} did not reach the payload to load in {OrderTimeoutSeconds:0} s; skipping it.");
+            service.CancelHandlingForOrder(hauler.persistentID.Id);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// One tick of an UNLOAD head (M17, O51): starts the 10 s unload once the hauler has parked clear of the drop
+    /// point and consumes the entry once the towing service has set the payload down, or after the timeout.
+    /// </summary>
+    private static bool TickUnloadOrder(Unit unit, QueuedOrder head)
+    {
+        CommanderMobileEmplacementService? service = CommanderMobileEmplacementService.Instance;
+        if (service == null || unit is not GroundVehicle hauler || !service.TryGetStage(hauler, out CommanderCarryStage stage))
+        {
+            return false;
+        }
+
+        if (stage == CommanderCarryStage.Unloading)
+        {
+            return service.IsCarrying(hauler);
+        }
+
+        if (stage != CommanderCarryStage.Carried)
+        {
+            return false;
+        }
+
+        if (!service.TryGetCarriedPayload(hauler, out GroundVehicle payload))
+        {
+            return false;
+        }
+
+        GlobalPosition staging = head.TargetDestination;
+        if (HasArrivedAt(hauler, staging, 5f))
+        {
+            if (service.TryStartUnloading(hauler, head.Position))
+            {
+                head.AppliedAt = Time.unscaledTime;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (Time.unscaledTime - head.AppliedAt > OrderTimeoutSeconds)
+        {
+            CommanderPlugin.Log.LogInfo(
+                $"Commander order queue: {CommanderGameAccess.GetUnitLabel(unit)} could not reach the unload point in {OrderTimeoutSeconds:0} s; setting the payload down here.");
+            service.SetDownPayloadSafely(hauler);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasArrivedAt(GroundVehicle vehicle, GlobalPosition destination, float tolerance)
+    {
+        return CommanderGameAccess.HorizontalDistance(vehicle.transform.position, destination.ToLocalPosition()) <= tolerance
+            && Mathf.Abs(vehicle.speed) <= 2f;
     }
 
     private static bool QueueForUnit(
@@ -806,8 +1121,10 @@ internal static class CommanderOrderQueueService
         arrivedAttackers.Remove(unitId);
         if (!append)
         {
-            // A replaced plan drops the previous head's transport mode; the new head sets its own below.
+            // A replaced plan drops the previous head's transport mode and any load/unload handling in progress;
+            // an attached payload stays attached (M17, O51). The new head sets its own mode below.
             ClearTransportMode(unit);
+            CommanderMobileEmplacementService.Instance?.CancelHandlingForOrder(unitId);
             queue.Orders.Clear();
         }
         else if (queue.Orders.Count >= CommanderState.MaxOrdersPerUnit)
@@ -840,7 +1157,9 @@ internal static class CommanderOrderQueueService
     /// </summary>
     private static void ApplyTransportMode(Unit unit, QueuedOrder order)
     {
-        bool useRoads = order.Kind == (byte)CommanderOrderKind.MoveFast || order.Kind == (byte)CommanderOrderKind.FastAttack;
+        bool useRoads = order.Kind == (byte)CommanderOrderKind.MoveFast
+            || order.Kind == (byte)CommanderOrderKind.FastAttack
+            || order.Kind == (byte)CommanderOrderKind.Load;
         CommanderDirectPathService.TrySetCrossCountry(unit, !useRoads);
     }
 

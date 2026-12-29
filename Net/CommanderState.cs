@@ -281,6 +281,70 @@ internal enum CommanderOrderKind : byte
     /// to be lifted when a facing order exists (O8, M11-C).
     /// </summary>
     Reverse = 6,
+
+    /// <summary>
+    /// Load a matching payload (M17, O51): <see cref="CommanderOrderQueueEntry.TargetUnitId"/> names the trailer or
+    /// container. A hauler out of reach fast-moves to it on the road network, handles it for 10 s and attaches it.
+    /// </summary>
+    Load = 7,
+
+    /// <summary>
+    /// Drive the carried payload to the clicked terrain point and set it down there (M17, O51): the hauler stops
+    /// clear of the spot and the 10 s unload puts the payload on it.
+    /// </summary>
+    Unload = 8,
+}
+
+/// <summary>Which attachment a transported payload uses (M17, O51). Mirrored on the wire as a byte.</summary>
+internal enum CommanderCarryMode : byte
+{
+    /// <summary>A listed trailer: brought along behind the tractor on the ground.</summary>
+    Trailer = 0,
+
+    /// <summary>A listed container: carried on top of the flatbed.</summary>
+    Container = 1,
+}
+
+/// <summary>What a hauler is doing with the payload it is tied to (M17, O51): drives the load/unload indicator.</summary>
+internal enum CommanderCarryStage : byte
+{
+    /// <summary>Driving to the payload (an out-of-reach LOAD order).</summary>
+    Approaching = 1,
+
+    /// <summary>Standing still while the 10 s load runs.</summary>
+    Loading = 2,
+
+    /// <summary>The payload is physically attached (towed behind or carried on top).</summary>
+    Carried = 3,
+
+    /// <summary>Standing clear of the drop point while the 10 s unload runs.</summary>
+    Unloading = 4,
+}
+
+/// <summary>
+/// One active payload attachment for the HUD and for every peer's carry visual (M17, O51): the local pointer in
+/// this mod keeps the payload visible on its hauler while the synced entry lets a client draw the same indicator
+/// and follow the same hauler.
+/// </summary>
+internal struct CommanderCarryEntry
+{
+    /// <summary><c>PersistentID.Id</c> of the hauler (tractor or flatbed).</summary>
+    internal uint HaulerUnitId;
+
+    /// <summary><c>PersistentID.Id</c> of the attached trailer or container.</summary>
+    internal uint PayloadUnitId;
+
+    /// <summary>See <see cref="CommanderCarryMode"/>.</summary>
+    internal byte Mode;
+
+    /// <summary>See <see cref="CommanderCarryStage"/>.</summary>
+    internal byte Stage;
+
+    /// <summary>0..1 while loading/unloading, otherwise 0.</summary>
+    internal float Progress;
+
+    /// <summary>Display name of the payload for the indicator (e.g. "HLT-HEL").</summary>
+    internal string PayloadName;
 }
 
 /// <summary>
@@ -328,7 +392,8 @@ internal sealed class CommanderState
     // 14: flares in the snapshot and their intent (M11-E).
     // 15: the rebuild/repair intents (M11-U, M11-V).
     // 16: the salvage intent and the salvaged-wreck entries a client uses to clear its local wreck copy (M13).
-    internal const byte CurrentProtocol = 16;
+    // 17: the LOAD / UNLOAD order kinds and the carried-payload entries (M17, O51).
+    internal const byte CurrentProtocol = 17;
 
     internal const int MaxFactionName = 64;
     internal const int MaxOwnerName = 48;
@@ -348,6 +413,7 @@ internal sealed class CommanderState
     internal const int MaxFlareTextLength = 64;
     internal const int MaxPendingRemovals = 32;
     internal const int MaxSalvagedWrecks = 16;
+    internal const int MaxCarryEntries = 128;
     internal const int MaxAlertTextLength = 64;
     internal const int MaxOrderQueueEntries = 512;
     internal const int MaxOrdersPerUnit = 16;
@@ -415,6 +481,41 @@ internal sealed class CommanderState
 
     /// <summary>Newest salvaged-wreck positions, newest first (M13): every peer clears its local wreck copy.</summary>
     internal List<CommanderSalvageEntry> SalvagedWrecks = new();
+
+    /// <summary>Active trailer/container attachments (M17, O51), read by the HUD indicators and carry visuals.</summary>
+    internal List<CommanderCarryEntry> Carries = new();
+
+    /// <summary>The active carry of one hauler, if it is loaded, loading or unloading (M17, O51).</summary>
+    internal bool TryGetCarryForHauler(uint haulerUnitId, out CommanderCarryEntry carry)
+    {
+        for (int i = 0; i < Carries.Count; i++)
+        {
+            if (Carries[i].HaulerUnitId == haulerUnitId)
+            {
+                carry = Carries[i];
+                return true;
+            }
+        }
+
+        carry = default;
+        return false;
+    }
+
+    /// <summary>The active carry of one payload, if a hauler has it attached (M17, O51).</summary>
+    internal bool TryGetCarryForPayload(uint payloadUnitId, out CommanderCarryEntry carry)
+    {
+        for (int i = 0; i < Carries.Count; i++)
+        {
+            if (Carries[i].PayloadUnitId == payloadUnitId)
+            {
+                carry = Carries[i];
+                return true;
+            }
+        }
+
+        carry = default;
+        return false;
+    }
 
     /// <summary>How many orders are queued for one unit (0 when it has none).</summary>
     internal int QueuedOrderCount(uint unitId)
@@ -491,10 +592,27 @@ internal sealed class CommanderState
             || Alerts.Count > MaxAlerts
             || OrderQueues.Count > MaxOrderQueueEntries
             || PendingRemovals.Count > MaxPendingRemovals
-            || Flares.Count > MaxFlares)
+            || Flares.Count > MaxFlares
+            || Carries.Count > MaxCarryEntries)
         {
-            reason = "a pending-build, dispense-queue, alert, order-queue or pending-removal list exceeds its ceiling";
+            reason = "a pending-build, dispense-queue, alert, order-queue, pending-removal or carry list exceeds its ceiling";
             return false;
+        }
+
+        for (int i = 0; i < Carries.Count; i++)
+        {
+            CommanderCarryEntry carry = Carries[i];
+            if (carry.HaulerUnitId == 0u
+                || carry.PayloadUnitId == 0u
+                || carry.HaulerUnitId == carry.PayloadUnitId
+                || carry.Mode > (byte)CommanderCarryMode.Container
+                || carry.Stage < (byte)CommanderCarryStage.Approaching
+                || carry.Stage > (byte)CommanderCarryStage.Unloading
+                || !IsFinite(carry.Progress) || carry.Progress < 0f || carry.Progress > 1f)
+            {
+                reason = "a carry entry has no hauler or payload, an unknown mode/stage or a bad progress value";
+                return false;
+            }
         }
 
         for (int i = 0; i < Flares.Count; i++)

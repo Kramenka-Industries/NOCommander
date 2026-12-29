@@ -146,6 +146,77 @@ internal sealed class CommanderMoveService
     }
 
     /// <summary>
+    /// Right-click with an empty tractor or flatbed on a matching trailer or container (M17, O51): queue a LOAD
+    /// order for every selected hauler that can take it. Shift appends it behind the current orders, and a payload
+    /// out of reach makes the hauler fast-move there on the road network first. Returns true when at least one
+    /// hauler took the order, so the input controller does not fall through to a move order.
+    /// </summary>
+    internal bool TryIssueLoadOrder(Unit? payload)
+    {
+        CommanderMobileEmplacementService? emplacement = CommanderMobileEmplacementService.Instance;
+        if (emplacement == null || payload == null || payload.disabled || selectionService.SelectedUnits.Count == 0)
+        {
+            return false;
+        }
+
+        if (!CommanderMobileEmplacementService.IsPayloadUnit(payload) || !emplacement.IsMoveablePayload(payload))
+        {
+            return false;
+        }
+
+        FactionHQ? hq = CommanderGameAccess.GetLocalHq();
+        CommanderState? state = CommanderStateService.LocalState;
+        if (state != null && state.TryGetCarryForPayload(payload.persistentID.Id, out _))
+        {
+            return false;
+        }
+
+        var unitIds = new List<uint>();
+        for (int i = 0; i < selectionService.SelectedUnits.Count; i++)
+        {
+            Unit unit = selectionService.SelectedUnits[i];
+            if (unit == null || unit.disabled || !CommanderGameAccess.ShouldAllowCommanderMove(unit))
+            {
+                continue;
+            }
+
+            if (state != null && state.TryGetCarryForHauler(unit.persistentID.Id, out _))
+            {
+                continue;
+            }
+
+            if (!emplacement.CanQueueLoad(hq, unit, payload, out _))
+            {
+                continue;
+            }
+
+            uint unitId = unit.persistentID.Id;
+            if (unitId != 0u && !unitIds.Contains(unitId))
+            {
+                unitIds.Add(unitId);
+            }
+        }
+
+        if (unitIds.Count == 0)
+        {
+            return false;
+        }
+
+        GlobalPosition point = payload.transform.GlobalPosition();
+        CommanderStateService.RequestQueueOrder(
+            unitIds,
+            CommanderOrderKind.Load,
+            point,
+            true,
+            default,
+            false,
+            CommanderShortcutInput.IsPressed(CommanderSettings.AddToSelection),
+            0f,
+            payload.persistentID.Id);
+        return true;
+    }
+
+    /// <summary>
     /// Right-click on the tactical map (M11-C, O10): the same move order the world click issues, from the point the
     /// map cursor projects to. Both points are the same because a map pixel carries no ground/water split.
     /// </summary>

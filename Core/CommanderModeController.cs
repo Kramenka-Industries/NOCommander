@@ -118,6 +118,16 @@ internal sealed class CommanderModeController : MonoBehaviour
         }
     }
 
+    private void LateUpdate()
+    {
+        // Carry visuals run after the transform updates of the frame so the attached payload stays behind / on its
+        // hauler without jitter (M17, O51), on the host and on clients alike.
+        if (CommanderFeatureGate.AdvancedFeaturesEnabled)
+        {
+            CommanderCarryVisualService.Tick();
+        }
+    }
+
     private void OnGUI()
     {
         Matrix4x4 previousMatrix = CommanderUiScale.Begin();

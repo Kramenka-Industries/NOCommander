@@ -71,8 +71,11 @@ that unit's price to the Commander; the base game's automatic `WreckCollector` i
 several (O45, D52).
 **M12-F (the document sweep) delivered**: the root README now describes the current mod and the stale doc lines were
 fixed (O41, O42). **M15 is delivered**: a tractor pulls a listed trailer and a flatbed carries a listed container from the editable
-`classes.yml` list, payloads spawn with their hauler and a hauler gets a contextual `LOAD` / `UNLOAD` cell (O48,
-D53). **M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
+`classes.yml` list, and payloads spawn with their hauler (O48, D53). **M17 is delivered**: the carried payload stays
+visible and frozen behind the tractor / on the flatbed (never intersecting or flung), `LOAD` / `UNLOAD` are
+shift-queueable orders with synced status indicators, right-clicking an empty hauler on a matching payload loads it
+(fast-moving by road when out of reach), and spawned/unloading haulers no longer spin in place (O51, D56, protocol 17).
+**M16 is planned**: fix pass for REVERSE backing and the artillery FIRE POS / ATTACK stand-off (O46, O47, D54, D55).
 
 | Document | Purpose |
 | --- | --- |

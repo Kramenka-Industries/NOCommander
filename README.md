@@ -87,7 +87,11 @@ to cycle by type, `Ctrl+1-0` / `1-0` for ten control groups) and order them with
 - Ground logistics resupply follows the base game's ammo-truck dispatch; a command-card cell on any logistical unit
   (ammo truck, ammo dump, munitions bunker) switches it: `RESUPPLY: ALL / COMMANDER / OFF`. Parking a truck next to
   a unit, or a unit by a dump or bunker, always works in every mode.
-- Mobile emplacements and trailers can be relocated with a nearby tractor or flatbed (**RELOCATE**).
+- Trailers are towed behind a tractor and containers ride on a flatbed, kept visible and frozen while attached so
+  they never intersect or get flung: with an empty hauler selected, right-click the payload to **LOAD** it (it
+  fast-moves there by road when out of reach), and with a loaded hauler use **UNLOAD** then right-click the drop
+  point. Both are Shift-queueable orders with loading/unloading indicators. **RELOCATE** remains the one-click
+  payload move.
 
 ## Camera and map
 

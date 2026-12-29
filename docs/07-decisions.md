@@ -37,9 +37,10 @@ links to the round-2 entry that closed its open point. The ordered work plan is
 | D50 | The mouse contract | Left selects, deselects and works the menus; right issues orders to units on the map; the middle button is camera only (drag rotates, double click resets to the birds-eye view) and never selects or opens a menu; the wheel scrolls, and with the tilt modifier tilts the camera - it never selects a unit. Builder right-clicks: a ruin rebuilds it, a damaged structure repairs it. Artillery lobs 45 degrees or more on ATTACK too |
 | D51 | Wreckage salvage | Builder units can recycle a wreck they are ordered to, removing it and returning 20% of the unit's price to the Commander |
 | D52 | Rapid reinforcement placement | Holding Shift while placing a reinforcement keeps the picked unit armed for the next point, so several reinforcements can be placed with successive right clicks |
-| D53 | Trailer and container classes | A YAML list (`trailers:`, `containers:`) decides what a tractor pulls and what a flatbed carries; a spawned payload arrives with its hauler; a tractor or trailer gets a contextual `LOAD` / `UNLOAD` cell |
+| D53 | Trailer and container classes | A YAML list (`trailers:`, `containers:`) decides what a tractor pulls and what a flatbed carries; a spawned payload arrives with its hauler; `LOAD` / `UNLOAD` are queueable orders on the ninth grid cell (revised in D56/M17) |
 | D54 | REVERSE drives the body | REVERSE must actually move the unit backwards at reverse speed (the M11-H rigidbody drive reported as stuck) |
 | D55 | Artillery fires without the base AI | An owned indirect-fire piece is recognised by its weapon data and fires FIRE POS / ATTACK from stand-off range even without `MobileArtilleryAI` |
+| D56 | Visible payload transport and queued LOAD / UNLOAD | Trailers ride behind the tractor and containers on the flatbed, frozen and collision-free while attached; LOAD and UNLOAD are shift-queueable orders with indicators, and the attached payload is never despawned |
 
 ## Decisions in detail
 
@@ -795,7 +796,8 @@ Consequences:
   payload, where physics flung it away and flipped it), it is commandable (a player order releases the haul and sets
   the payload down), the payload is set down **behind** the hauler at body-length separation (never intersecting it)
   and a plain dispense drives the pair along the depot's exit rail (the old direction could point into water and lose
-  the payload).
+  the payload). **Revised in M17 (D56, O51):** the payload is no longer despawned while carried; it stays visibly
+  attached behind the tractor / on the flatbed, and `LOAD` / `UNLOAD` are queueable orders with synced indicators.
 
 ### D54 - REVERSE is a real backing drive
 
@@ -813,6 +815,42 @@ and the tail - not always the right side - must swing toward the point. Fixed in
 An owned indirect-fire piece is recognised by its weapon data (not by `MobileArtilleryAI` alone), so a modded mortar
 gets the mod's FIRE POS target and lobbed elevation; ATTACK stops it at stand-off range and engages instead of
 driving the clicked point into the enemy. Fixed in the M16-B pass (O47).
+
+### D56 - Visible payload transport and queued LOAD / UNLOAD
+
+> "Trailer and container transport is bugged ... the trailer should stay behind the tractor (like a real trailer),
+> or if that is too difficult it should be despawned and the tractor should have a note that it is transporting
+> something. ... either show the container on the flatbed or have at least an indication ... The load and unload
+> command must be shift-queueable just like any other command ... right clicking with an empty tractor onto a trailer
+> will load the trailer ... A loaded tractor and trailer will have the unload command available ... An indicator on
+> loading and unloading will show the loading and unloading status ... newly spawned tractor and flatbeds are
+> spinning in place, same behaviour when unloading."
+
+Consequences (M17, O51):
+
+- **The payload stays a live object, visible on its hauler**: a trailer is attached behind the tractor and a
+  container on the flatbed deck, positioned from the two prefabs' local renderer bounds with a clear gap/margin.
+  While attached the payload's colliders are disabled and its rigidbody frozen (`isKinematic`, no gravity, no
+  velocity), so it never intersects the hauler and the physics engine cannot throw either vehicle around. Every peer
+  runs the same placement from the synced carry entry.
+- **The carried state is synced** (`CommanderState.Carries`, protocol 17): hauler id, payload id, mode
+  (trailer/container), stage (approaching/loading/carried/unloading), progress and the payload's display name. The
+  world tag, selection card and command-card progress bar all read it, so a client sees the same `LOADING` /
+  `UNLOADING` / `TOWING` / `CARRYING <name>` indicator as the host. This also covers "container invisible with no
+  indication": the container is rendered on the flatbed and named.
+- **`LOAD` and `UNLOAD` are order-queue kinds** (`CommanderOrderKind.Load` / `Unload`), not contextual side
+  actions. `LOAD` names the payload in `TargetUnitId`; out of reach it drives on the road network (fast move) and
+  attaches after a 10 s handling step. `UNLOAD` drives the hauler past the clicked drop point by the body
+  separation so the payload lands on the spot, then sets it down after 10 s. Both use the standard Shift-append
+  rule.
+- **Direct input**: right-clicking a matching trailer/container with an empty tractor/flatbed selected issues a
+  `LOAD` order (Shift queues it); the ninth order-grid cell is `LOAD`/`UNLOAD` (`L`) and opens the same right-click
+  target pick as every other console order.
+- **The payload is never despawned**: the old destroy-on-load / respawn-on-unload path (which lost ammo/ownership
+  and hid the payload) is gone; the attached object keeps its identity, ammo, radar and paid price.
+- **No spin in place**: a spawned or unloading hauler is held with the base game's own `SetHoldPosition(true)` /
+  `StopImmediately` and is never given a destination equal to its own position; a driving hauler is released from
+  hold before its destination is written.
 
 ## Deletion policy
 

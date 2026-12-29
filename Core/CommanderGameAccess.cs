@@ -457,6 +457,47 @@ internal static class CommanderGameAccess
     }
 
     /// <summary>
+    /// The friendly unit (including a trailer or container) under a screen point, used by the LOAD order pick and
+    /// the direct right-click load (M17, O51). Any friendly unit counts; the caller filters by class.
+    /// </summary>
+    internal static bool TryRaycastFriendlyUnit(Vector2 screenPosition, FactionHQ? hq, out Unit unit)
+    {
+        unit = null!;
+        Camera? camera = SceneSingleton<CameraStateManager>.i?.mainCamera;
+        if (camera == null || hq == null)
+        {
+            return false;
+        }
+
+        Ray ray = camera.ScreenPointToRay(screenPosition);
+        RaycastHit[] hits = Physics.RaycastAll(ray, 500000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (hits.Length == 0)
+        {
+            return false;
+        }
+
+        System.Array.Sort(hits, static (a, b) => a.distance.CompareTo(b.distance));
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Unit? hitUnit = hits[i].collider.GetComponentInParent<Unit>();
+            if (hitUnit == null)
+            {
+                hitUnit = hits[i].collider.GetComponentInParent<UnitPart>()?.parentUnit;
+            }
+
+            if (hitUnit == null || hitUnit.disabled || !IsFriendlyUnit(hitUnit, hq))
+            {
+                continue;
+            }
+
+            unit = hitUnit;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The damaged friendly structure under a screen point (M11-V, right-click a builder on a friendly unit): the
     /// nearest collider whose unit is friendly to <paramref name="hq"/>, is something the base game can repair
     /// (<see cref="IRepairable"/>) and is damaged by the mod's own part-health test
